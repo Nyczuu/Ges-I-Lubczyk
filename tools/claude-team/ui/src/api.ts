@@ -12,11 +12,18 @@ export class ApiError extends Error {
   }
 }
 
+let onUnauthorized: () => void = () => {};
+/** Registers what to do when the server rejects the token (it restarted and issued a new one). */
+export function setUnauthorizedHandler(fn: () => void): void {
+  onUnauthorized = fn;
+}
+
 async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-team-token': token };
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = (await res.json().catch(() => null)) as unknown;
+  if (res.status === 401) onUnauthorized();
   if (!res.ok) {
     const error = data && typeof data === 'object' && 'error' in data ? String(data.error) : res.statusText;
     throw new ApiError(res.status, error);
@@ -40,17 +47,25 @@ const RECONNECT_MS = 2000;
 /**
  * Opens the event socket and keeps it open, reconnecting every 2 s after a drop.
  * `onOpen` runs on every (re)connect so the caller can refetch what it missed.
+ * A reconnect that is refused after the socket had worked means the server restarted with a new
+ * token: `onStale` runs and the retry loop stops, because only a page reload gets a valid token.
  * Returns a function that closes the socket for good.
  */
-export function connect(onEvent: (e: TeamEvent) => void, onOpen: () => void): () => void {
+export function connect(onEvent: (e: TeamEvent) => void, onOpen: () => void, onStale: () => void): () => void {
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let everOpened = false;
 
   const open = (): void => {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${scheme}://${location.host}/ws?token=${enc(token)}`);
-    ws.onopen = () => onOpen();
+    let opened = false;
+    ws.onopen = () => {
+      opened = true;
+      everOpened = true;
+      onOpen();
+    };
     ws.onmessage = (m) => {
       try {
         onEvent(JSON.parse(String(m.data)) as TeamEvent);
@@ -59,7 +74,13 @@ export function connect(onEvent: (e: TeamEvent) => void, onOpen: () => void): ()
       }
     };
     ws.onclose = () => {
-      if (!stopped) timer = setTimeout(open, RECONNECT_MS);
+      if (stopped) return;
+      if (everOpened && !opened) {
+        stopped = true;
+        onStale();
+        return;
+      }
+      timer = setTimeout(open, RECONNECT_MS);
     };
   };
 

@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { api, ApiError, connect } from './api.ts';
+import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
 import { initialState, reduce } from './state.ts';
 import { AgreementCard, type Decision } from './components/AgreementCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -15,6 +15,7 @@ function App() {
   const [chatId, setChatId] = useState('');
   const [profileId, setProfileId] = useState('');
   const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -34,7 +35,10 @@ function App() {
   }, []);
 
   // Every (re)connect refetches, so events missed while disconnected are not lost.
-  useEffect(() => connect((e) => dispatch(e), () => void load()), [load]);
+  useEffect(() => {
+    setUnauthorizedHandler(() => setStale(true));
+    return connect((e) => dispatch(e), () => void load(), () => setStale(true));
+  }, [load]);
 
   // Default selections once personas are known.
   useEffect(() => {
@@ -137,7 +141,9 @@ function App() {
           agreements={Object.values(s.agreements).filter((a) => a.persona === profile.id && a.status === 'accepted')}
         />
       )}
-      {error && <div class="toast" role="alert">{error}</div>}
+      {stale
+        ? <div class="toast" role="alert">server restarted — reload the page</div>
+        : error && <div class="toast" role="alert">{error}</div>}
     </div>
   );
 }
