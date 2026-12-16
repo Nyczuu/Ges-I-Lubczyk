@@ -26,11 +26,13 @@ async function setup(uiDir: string | null = null) {
   const agreements = new AgreementStore(p.memoryDir);
   const emitter = new EventEmitter();
   const sent: [string, string][] = [];
+  const noted: { status: string; rule: string }[] = [];
   const router = {
     send: (channel: string, text: string) => {
       sent.push([channel, text]);
       return log.append({ channel, author: 'you', kind: 'text', text });
     },
+    noteAgreement: (a: { status: string; rule: string }) => { noted.push({ status: a.status, rule: a.rule }); },
   } as unknown as Router;
   const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, uiDir, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -42,7 +44,7 @@ async function setup(uiDir: string | null = null) {
       headers: { 'x-team-token': url.startsWith('/internal/') ? INTERNAL : TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
-  return { server, port, base, call, sent, log, emitter, agreements, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
+  return { server, port, base, call, sent, noted, log, emitter, agreements, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('refuses missing token', async () => {
@@ -122,6 +124,7 @@ test('internal propose shows a card and accept writes memory', async () => {
     const id = pending[0].id;
     const ok = await t.call('POST', `/api/agreements/${id}`, { decision: 'accepted' });
     assert.equal(ok.status, 200);
+    assert.deepEqual(t.noted.map((n) => n.status), ['accepted']);
     assert.equal((await t.call('POST', `/api/agreements/${id}`, { decision: 'accepted' })).status, 409);
     assert.equal((await t.call('POST', `/api/agreements/${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`, { decision: 'accepted' })).status, 404);
     assert.equal((await t.call('POST', `/api/agreements/${id}`, { decision: 'maybe' })).status, 400);

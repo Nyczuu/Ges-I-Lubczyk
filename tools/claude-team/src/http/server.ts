@@ -218,6 +218,7 @@ export function createServer(deps: ServerDeps): http.Server {
       try {
         const agreement = deps.agreements.decide(seg[2], decision);
         emit({ type: 'agreement', agreement });
+        deps.router.noteAgreement(agreement);
         return send(res, 200, agreement);
       } catch (e) {
         if (e instanceof NotFound) throw new HttpError(404, 'unknown agreement');

@@ -162,3 +162,40 @@ test('every logged message is emitted and status brackets the turn', async () =>
   const st = events.filter((e) => e.type === 'status').map((e) => e.type === 'status' && e.status);
   assert.deepEqual(st, ['working', 'idle']);
 });
+
+function propose(a: AgreementStore, status: 'accepted' | 'rejected') {
+  const p = a.propose({ persona: 'bartek', rule: 'Rule X', why: 'reason Y', withWhom: 'you', channel: 'dm-bartek' });
+  return a.decide(p.id, status);
+}
+
+test('announces an accepted agreement in the next turn input, once', async () => {
+  const { router, agreements, calls } = setup(() => ({ sessionCreated: true }));
+  router.noteAgreement(propose(agreements, 'accepted'));
+  router.send('dm-bartek', 'hi');
+  router.send('dm-bartek', 'again');
+  await router.idle();
+  assert.equal(calls[0].input, '[team note] The developer accepted this agreement; it is now in force: Rule X (because reason Y).\n\nhi');
+  assert.equal(calls[1].input, 'again');
+});
+
+test('announces a rejected agreement', async () => {
+  const { router, agreements, calls } = setup(() => ({}));
+  router.noteAgreement(propose(agreements, 'rejected'));
+  router.send('dm-bartek', 'hi');
+  await router.idle();
+  assert.equal(calls[0].input, '[team note] The developer rejected the proposed agreement: Rule X.\n\nhi');
+});
+
+test('re-queues notes when the turn fails before a session result', async () => {
+  const { router, agreements, calls } = setup((_o, n) => {
+    if (n === 1) throw new Error('spawn ENOENT');
+    return {};
+  });
+  router.noteAgreement(propose(agreements, 'accepted'));
+  router.send('dm-bartek', 'one');
+  router.send('dm-bartek', 'two');
+  await router.idle();
+  assert.ok(calls[0].input.startsWith('[team note]'));
+  assert.ok(calls[1].input.startsWith('[team note]'));
+  assert.ok(calls[1].input.endsWith('two'));
+});

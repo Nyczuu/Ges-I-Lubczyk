@@ -6,7 +6,7 @@ import { buildSystemPrompt, compactInstruction } from './prompt.ts';
 import type { AgreementStore } from './state/agreements.ts';
 import type { ChannelLog } from './state/channels.ts';
 import type { SessionMap } from './state/sessions.ts';
-import type { Message, Persona, TeamEvent } from './types.ts';
+import type { Agreement, Message, Persona, TeamEvent } from './types.ts';
 
 export interface RouterDeps {
   personas: Persona[];
@@ -26,6 +26,7 @@ export interface RouterDeps {
 export class Router {
   private deps: RouterDeps;
   private chains = new Map<string, Promise<void>>();
+  private notes = new Map<string, string[]>();
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
@@ -45,6 +46,15 @@ export class Router {
     });
     this.chains.set(key, next);
     return message;
+  }
+
+  /** Queues a one-line note about a decided agreement, prefixed to that persona's next direct-channel turn (memory only). */
+  noteAgreement(a: Agreement): void {
+    const line = a.status === 'accepted'
+      ? `[team note] The developer accepted this agreement; it is now in force: ${a.rule} (because ${a.why}).`
+      : `[team note] The developer rejected the proposed agreement: ${a.rule}.`;
+    const key = `${a.persona}::dm-${a.persona}`;
+    this.notes.set(key, [...(this.notes.get(key) ?? []), line]);
   }
 
   /** Resolves when every queue is empty. */
@@ -96,8 +106,14 @@ export class Router {
     const author = (kind: Message['kind'], text: string, who = persona.id) =>
       this.post({ channel, author: who, kind, text });
 
+    const key = `${persona.id}::${channel}`;
+    const taken = this.notes.get(key) ?? [];
+    this.notes.delete(key);
+    const requeue = () => { if (taken.length > 0) this.notes.set(key, [...taken, ...(this.notes.get(key) ?? [])]); };
+
     try {
-      const r = await exec(input);
+      const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
+      if (!r.ok && !r.sessionCreated) requeue();
       if (r.ok) {
         d.sessions.markStarted(persona.id, channel);
         author('text', r.text);
@@ -117,6 +133,7 @@ export class Router {
         }
       }
     } catch (e) {
+      requeue();
       author('system', `${persona.name} could not finish: ${errText(e)}`, 'system');
     } finally {
       d.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
