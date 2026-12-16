@@ -1,0 +1,51 @@
+export type RunEvent =
+  | { kind: 'init' }
+  | { kind: 'activity'; text: string }
+  | { kind: 'assistant-turn' }
+  | { kind: 'usage'; contextTokens: number }
+  | { kind: 'result'; ok: boolean; text: string; costUsd?: number };
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Translate one stream-json line from `claude -p` into zero or more run events. */
+export function parseLine(line: string): RunEvent[] {
+  let obj: any;
+  try {
+    obj = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  if (obj === null || typeof obj !== 'object') return [];
+
+  switch (obj.type) {
+    case 'system':
+      return obj.subtype === 'init' ? [{ kind: 'init' }] : [];
+    case 'assistant': {
+      const u = obj.message?.usage ?? {};
+      const events: RunEvent[] = [
+        { kind: 'usage', contextTokens: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) },
+        { kind: 'assistant-turn' },
+      ];
+      const content = obj.message?.content;
+      if (Array.isArray(content)) {
+        for (const block of content) {
+          if (block?.type === 'tool_use') {
+            events.push({ kind: 'activity', text: `${block.name} ${JSON.stringify(block.input ?? {}).slice(0, 60)}` });
+          }
+        }
+      }
+      return events;
+    }
+    case 'result': {
+      const ev: RunEvent = {
+        kind: 'result',
+        ok: obj.subtype === 'success' && !obj.is_error,
+        text: typeof obj.result === 'string' ? obj.result : '',
+      };
+      if (typeof obj.total_cost_usd === 'number') ev.costUsd = obj.total_cost_usd;
+      return [ev];
+    }
+    default:
+      return [];
+  }
+}

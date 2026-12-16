@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildArgs } from '../src/claude/args.ts';
+import { parseLine } from '../src/claude/stream.ts';
+import type { RunEvent } from '../src/claude/stream.ts';
+import { runTurn } from '../src/claude/runner.ts';
+import type { Persona } from '../src/types.ts';
+
+const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+const FAKE = fixture('fake-claude.mjs');
+
+const persona: Persona = {
+  id: 'bartek', name: 'Bartek', role: 'developer', model: 'sonnet', effort: 'high',
+  tools: ['Read', 'Grep', 'Bash(dotnet build:*)'], uses: [],
+  traits: { plan: 'per-unit', selfReview: 'checklist', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 20, maxActiveTickets: 5 },
+  compactFocus: { keep: [], drop: [] }, character: 'c', duties: 'd', file: 'bartek.md',
+};
+
+const base = { persona, sessionId: 'sid-1', promptFile: 'p.md', mcpConfigFile: 'm.json' };
+
+function run(stream: string, extra: { maxTurns?: number; bin?: string; exit?: string; argvOut?: string; noStream?: boolean } = {}) {
+  const events: RunEvent[] = [];
+  if (extra.noStream) delete process.env.FAKE_STREAM; else process.env.FAKE_STREAM = fixture(stream);
+  process.env.FAKE_EXIT = extra.exit ?? '0';
+  if (extra.argvOut) process.env.FAKE_ARGV_OUT = extra.argvOut; else delete process.env.FAKE_ARGV_OUT;
+  const p = runTurn({
+    bin: extra.bin ?? process.execPath, args: [FAKE], cwd: process.cwd(), input: 'hello',
+    maxTurns: extra.maxTurns ?? 20, onEvent: (e) => events.push(e),
+  });
+  return p.then((r) => ({ r, events }));
+}
+
+test('first turn uses session-id, later resume', () => {
+  const first = buildArgs({ ...base, started: false });
+  assert.ok(first.includes('--session-id'));
+  assert.ok(!first.includes('--resume'));
+  assert.equal(first[first.indexOf('--session-id') + 1], 'sid-1');
+  const later = buildArgs({ ...base, started: true });
+  assert.ok(later.includes('--resume'));
+  assert.ok(!later.includes('--session-id'));
+  assert.equal(first.at(-1), 'mcp__team__propose_agreement');
+  const i = first.indexOf('--allowedTools');
+  assert.deepEqual(first.slice(i + 1), ['Read', 'Grep', 'Bash(dotnet build:*)', 'mcp__team__propose_agreement']);
+  assert.equal(first[0], '-p');
+  assert.deepEqual(first.slice(1, 4), ['--output-format', 'stream-json', '--verbose']);
+  assert.ok(first.join(' ').includes('--model sonnet --effort high --permission-mode dontAsk'));
+  assert.ok(first.join(' ').includes('--mcp-config m.json --strict-mcp-config'));
+  assert.ok(first.join(' ').includes('--append-system-prompt-file p.md'));
+});
+
+test('parses fixture stream', () => {
+  const events = readFileSync(fixture('stream-ok.jsonl'), 'utf8').split('\n').flatMap(parseLine);
+  const activities = events.filter((e) => e.kind === 'activity');
+  assert.equal(activities.length, 1);
+  assert.match((activities[0] as { text: string }).text, /^Read /);
+  assert.equal(events[0].kind, 'init');
+  const last = events.at(-1);
+  assert.deepEqual(last, { kind: 'result', ok: true, text: 'Hi, I am Bartek.', costUsd: 0.01 });
+});
+
+test('parses context usage', () => {
+  const line = JSON.stringify({ type: 'assistant', message: { content: [], usage: { input_tokens: 10, cache_read_input_tokens: 1000, cache_creation_input_tokens: 5 } } });
+  assert.deepEqual(parseLine(line), [{ kind: 'usage', contextTokens: 1015 }, { kind: 'assistant-turn' }]);
+});
+
+test('parseLine ignores garbage and other system lines', () => {
+  assert.deepEqual(parseLine('not json'), []);
+  assert.deepEqual(parseLine(''), []);
+  assert.deepEqual(parseLine('{"type":"system","subtype":"hook"}'), []);
+});
+
+test('runner returns result text', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ct-'));
+  const argvOut = join(dir, 'argv.json');
+  const { r } = await run('stream-ok.jsonl', { argvOut });
+  assert.equal(r.ok, true);
+  assert.equal(r.text, 'Hi, I am Bartek.');
+  assert.equal(r.sessionCreated, true);
+  assert.equal(r.contextTokens, 12324);
+  assert.deepEqual(JSON.parse(readFileSync(argvOut, 'utf8')), []);
+});
+
+test('runner reports error result', async () => {
+  const { r } = await run('stream-error.jsonl');
+  assert.equal(r.ok, false);
+  assert.match(r.text, /usage limit/);
+});
+
+test('runner stops at turn cap', async () => {
+  const { r } = await run('stream-turns.jsonl', { maxTurns: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.text, 'Stopped: turn cap of 1 reached.');
+});
+
+test('runner reports non-zero exit without result', async () => {
+  process.env.FAKE_STDERR = 'boom: bad flag';
+  const { r } = await run('stream-none.jsonl', { exit: '3', noStream: true });
+  delete process.env.FAKE_STDERR;
+  assert.equal(r.ok, false);
+  assert.match(r.text, /boom: bad flag/);
+  assert.equal(r.sessionCreated, false);
+});
+
+test('runner survives missing binary', async () => {
+  const { r } = await run('stream-ok.jsonl', { bin: 'definitely-not-claude' });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /Cannot start claude/);
+  assert.equal(r.sessionCreated, false);
+});
