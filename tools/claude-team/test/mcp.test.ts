@@ -15,6 +15,7 @@ async function withServer(
   status: number,
   fn: (client: Client, seen: Seen) => Promise<void>,
   apiOverride?: string,
+  resBody: unknown = {},
 ): Promise<void> {
   const seen: Seen = {};
   const stub = http.createServer((req, res) => {
@@ -23,9 +24,9 @@ async function withServer(
     req.on('end', () => {
       seen.url = req.url;
       seen.token = req.headers['x-team-token'];
-      seen.body = JSON.parse(raw);
+      seen.body = raw ? JSON.parse(raw) : undefined;
       res.writeHead(status, { 'content-type': 'application/json' });
-      res.end('{}');
+      res.end(JSON.stringify(resBody));
     });
   });
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
@@ -104,4 +105,100 @@ test('returns tool error on network failure without crashing', async () => {
     const again: any = await client.callTool({ name: 'propose_agreement', arguments: { rule: 'r', why: 'w' } });
     assert.equal(again.isError, true);
   }, 'http://127.0.0.1:1');
+});
+
+test('post_message forwards and reports escalation', async () => {
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'post_message', arguments: { type: 'question', to: 'ola', text: 'which?', blocking: true, options: ['a', 'b'] } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Escalated to the developer after two rounds.');
+    assert.equal(seen.url, '/internal/messages');
+    assert.equal(seen.token, 'tok');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', message: { type: 'question', to: 'ola', text: 'which?', blocking: true, options: ['a', 'b'] } });
+  }, undefined, { escalated: true });
+  await withServer(201, async (client) => {
+    const r: any = await client.callTool({ name: 'post_message', arguments: { type: 'status', text: 'done' } });
+    assert.equal(r.content[0].text, 'Posted.');
+  });
+});
+
+test('post_message surfaces backend error text', async () => {
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'post_message', arguments: { type: 'status', text: 'x' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'Message is over 150 words.');
+  }, undefined, { error: 'Message is over 150 words.' });
+});
+
+test('post_message rejects unknown type and huge text before the network', async () => {
+  await withServer(201, async (client, seen) => {
+    const a: any = await client.callTool({ name: 'post_message', arguments: { type: 'ack', text: 'x' } });
+    assert.equal(a.isError, true);
+    const b: any = await client.callTool({ name: 'post_message', arguments: { type: 'status', text: 'x'.repeat(4001) } });
+    assert.equal(b.isError, true);
+    assert.equal(seen.url, undefined);
+  });
+});
+
+test('read_channel renders lines', async () => {
+  const msgs = [
+    { id: '1', channel: 'gil-001', author: 'you', kind: 'text', text: 'hi\nthere', at: '2026-12-16T09:05:00.000Z' },
+    { id: '2', channel: 'gil-001', author: 'ola', kind: 'team', type: 'question', text: 'which?', at: '2026-12-16T09:06:00.000Z' },
+  ];
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'read_channel', arguments: { channel: 'gil-001', limit: 5 } });
+    assert.notEqual(r.isError, true);
+    assert.equal(seen.url, '/internal/channels/gil-001?persona=bartek&limit=5');
+    assert.equal(seen.token, 'tok');
+    const hhmm = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    assert.equal(
+      r.content[0].text,
+      `${hhmm(msgs[0].at)} Developer text: hi there\n${hhmm(msgs[1].at)} Ola question: which?`,
+    );
+  }, undefined, msgs);
+});
+
+test('read_channel defaults to current channel and limit 30', async () => {
+  await withServer(200, async (client, seen) => {
+    await client.callTool({ name: 'read_channel', arguments: {} });
+    assert.equal(seen.url, '/internal/channels/dm-bartek?persona=bartek&limit=30');
+  }, undefined, []);
+});
+
+test('read_channel surfaces backend error text', async () => {
+  await withServer(403, async (client) => {
+    const r: any = await client.callTool({ name: 'read_channel', arguments: { channel: 'gil-009' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'Not a member.');
+  }, undefined, { error: 'Not a member.' });
+});
+
+test('open_ticket returns the key', async () => {
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'open_ticket', arguments: { title: 'Add ingredients' } });
+    assert.equal(r.content[0].text, 'Opened GIL-006 (channel gil-006).');
+    assert.equal(seen.url, '/internal/tickets');
+    assert.deepEqual(seen.body, { persona: 'bartek', title: 'Add ingredients' });
+  }, undefined, { key: 'GIL-006', id: 'gil-006' });
+});
+
+test('open_ticket surfaces 403 and rejects multi-line title', async () => {
+  await withServer(403, async (client) => {
+    const r: any = await client.callTool({ name: 'open_ticket', arguments: { title: 't' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'Only the PM opens tickets.');
+  }, undefined, { error: 'Only the PM opens tickets.' });
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'open_ticket', arguments: { title: 'a\nb' } });
+    assert.equal(r.isError, true);
+    assert.equal(seen.url, undefined);
+  });
+});
+
+test('open_ticket rejects a title over 120 chars', async () => {
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'open_ticket', arguments: { title: 'a'.repeat(121) } });
+    assert.equal(r.isError, true);
+    assert.equal(seen.url, undefined);
+  });
 });

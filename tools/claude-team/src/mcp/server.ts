@@ -19,6 +19,35 @@ const channel = need('TEAM_CHANNEL');
 // Single line: these values are interpolated into the persona's system prompt.
 const field = z.string().min(1).max(300).refine((s) => !/[\r\n]/.test(s), 'must be a single line');
 
+const TIMEOUT_MS = 10_000;
+const MESSAGE_TYPES = ['question', 'answer', 'handoff', 'proposal', 'decision', 'status'] as const;
+const short = z.string().min(1).max(300);
+
+type ToolResult = { isError?: true; content: { type: 'text'; text: string }[] };
+const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] });
+const fail = (t: string): ToolResult => ({ isError: true, content: [{ type: 'text', text: t }] });
+
+// Calls the backend; returns the parsed body on 2xx, or a tool error carrying the backend's `error` text.
+async function callBackend(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<{ ok: true; status: number; json: any } | { ok: false; result: ToolResult }> {
+  try {
+    const res = await fetch(`${api}${path}`, {
+      method: init.method,
+      headers: { 'content-type': 'application/json', 'x-team-token': token },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    let json: any;
+    try { json = await res.json(); } catch { json = undefined; }
+    if (!res.ok) {
+      const msg = typeof json?.error === 'string' ? json.error : `Backend rejected the request: HTTP ${res.status}`;
+      return { ok: false, result: fail(msg) };
+    }
+    return { ok: true, status: res.status, json };
+  } catch (e) {
+    return { ok: false, result: fail(`Could not reach the backend: ${(e as Error).message}`) };
+  }
+}
+
 const server = new McpServer({ name: 'team', version: '0.1.0' });
 
 server.registerTool(
@@ -33,6 +62,7 @@ server.registerTool(
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-team-token': token },
         body: JSON.stringify({ persona, channel, rule, why }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) {
         return { isError: true, content: [{ type: 'text' as const, text: `Backend rejected the proposal: HTTP ${res.status}` }] };
@@ -41,6 +71,68 @@ server.registerTool(
     } catch (e) {
       return { isError: true, content: [{ type: 'text' as const, text: `Could not reach the backend: ${(e as Error).message}` }] };
     }
+  },
+);
+
+server.registerTool(
+  'post_message',
+  {
+    description: 'Post a typed message into the current ticket channel (the only way to pass anything to another persona or the developer).',
+    inputSchema: {
+      type: z.enum(MESSAGE_TYPES),
+      to: short.optional(),
+      text: z.string().min(1).max(4000),
+      blocking: z.boolean().optional(),
+      options: z.array(short).max(4).optional(),
+      replyTo: short.optional(),
+      ref: short.optional(),
+      open: short.optional(),
+      why: short.optional(),
+      rejected: short.optional(),
+    },
+  },
+  async (message) => {
+    const r = await callBackend('/internal/messages', { method: 'POST', body: { persona, channel, message } });
+    if (!r.ok) return r.result;
+    return text(r.json?.escalated === true ? 'Escalated to the developer after two rounds.' : 'Posted.');
+  },
+);
+
+const authorName = (a: string): string => (a === 'you' ? 'Developer' : a.charAt(0).toUpperCase() + a.slice(1));
+const hhmm = (iso: string): string => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+server.registerTool(
+  'read_channel',
+  {
+    description: 'Read recent messages of a channel (default: the current one), oldest first.',
+    inputSchema: { channel: short.optional(), limit: z.number().int().min(1).max(100).optional() },
+  },
+  async ({ channel: ch, limit }) => {
+    const target = ch ?? channel;
+    const qs = `persona=${encodeURIComponent(persona)}&limit=${limit ?? 30}`;
+    const r = await callBackend(`/internal/channels/${encodeURIComponent(target)}?${qs}`, { method: 'GET' });
+    if (!r.ok) return r.result;
+    if (!Array.isArray(r.json)) return fail('Backend returned an unexpected response.');
+    const lines = r.json.map(
+      (m: any) => `${hhmm(m.at)} ${authorName(String(m.author))} ${m.type ?? m.kind}: ${String(m.text).replace(/\s*[\r\n]+\s*/g, ' ')}`,
+    );
+    return text(lines.join('\n'));
+  },
+);
+
+server.registerTool(
+  'open_ticket',
+  {
+    description: 'Open a new ticket and its channel (PM only; the backend enforces this).',
+    inputSchema: { title: field.max(120) },
+  },
+  async ({ title }) => {
+    const r = await callBackend('/internal/tickets', { method: 'POST', body: { persona, title } });
+    if (!r.ok) return r.result;
+    return text(`Opened ${r.json?.key} (channel ${r.json?.id}).`);
   },
 );
 
