@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p ui",
     "start": "node src/main.ts",
     "ui:build": "vite build ui",
     "ui:dev": "vite ui"

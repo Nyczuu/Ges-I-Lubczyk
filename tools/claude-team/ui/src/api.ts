@@ -1,0 +1,72 @@
+import type { Agreement, Message, TeamEvent } from '../../src/types.ts';
+import type { PersonaView } from './state.ts';
+
+// The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
+const token = document.querySelector('meta[name="team-token"]')?.getAttribute('content') ?? '';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { 'x-team-token': token };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) {
+    const error = data && typeof data === 'object' && 'error' in data ? String(data.error) : res.statusText;
+    throw new ApiError(res.status, error);
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  personas: () => call<PersonaView[]>('GET', '/api/personas'),
+  messages: (channel: string) => call<Message[]>('GET', `/api/channels/${enc(channel)}/messages`),
+  send: (channel: string, text: string) => call<Message>('POST', `/api/channels/${enc(channel)}/messages`, { text }),
+  pending: () => call<Agreement[]>('GET', '/api/agreements?status=pending'),
+  accepted: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements`),
+  decide: (id: string, decision: 'accepted' | 'rejected') => call<Agreement>('POST', `/api/agreements/${enc(id)}`, { decision }),
+};
+
+const RECONNECT_MS = 2000;
+
+/**
+ * Opens the event socket and keeps it open, reconnecting every 2 s after a drop.
+ * `onOpen` runs on every (re)connect so the caller can refetch what it missed.
+ * Returns a function that closes the socket for good.
+ */
+export function connect(onEvent: (e: TeamEvent) => void, onOpen: () => void): () => void {
+  let ws: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+
+  const open = (): void => {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${scheme}://${location.host}/ws?token=${enc(token)}`);
+    ws.onopen = () => onOpen();
+    ws.onmessage = (m) => {
+      try {
+        onEvent(JSON.parse(String(m.data)) as TeamEvent);
+      } catch {
+        // Ignore a frame that is not a TeamEvent.
+      }
+    };
+    ws.onclose = () => {
+      if (!stopped) timer = setTimeout(open, RECONNECT_MS);
+    };
+  };
+
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    ws?.close();
+  };
+}

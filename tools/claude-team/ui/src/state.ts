@@ -1,0 +1,90 @@
+// UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
+import type { Agreement, Message, Persona, TeamEvent } from '../../src/types.ts';
+
+/** A persona as GET /api/personas returns it: no file path, plus its direct channel. */
+export type PersonaView = Omit<Persona, 'file'> & { channel: string };
+
+export interface PersonaStatus {
+  status: 'idle' | 'working';
+  channel: string;
+}
+
+export interface UiState {
+  personas: PersonaView[];
+  messages: Record<string, Message[]>;
+  status: Record<string, PersonaStatus>;
+  /** Last activity text per channel while its persona works. */
+  activity: Record<string, string>;
+  pending: Agreement[];
+  /** Every agreement the UI has seen, by id, so inline cards can show their outcome. */
+  agreements: Record<string, Agreement>;
+  unread: Record<string, boolean>;
+  /** The channel on screen, or '' when no chat is on screen. */
+  open: string;
+}
+
+export type UiAction =
+  | TeamEvent
+  | { type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[] }
+  | { type: 'pending'; pending: Agreement[] }
+  | { type: 'open'; channel: string };
+
+export function initialState(): UiState {
+  return { personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, unread: {}, open: '' };
+}
+
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record;
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
+
+function byId(list: Agreement[]): Record<string, Agreement> {
+  return Object.fromEntries(list.map((a) => [a.id, a]));
+}
+
+export function reduce(s: UiState, e: UiAction): UiState {
+  switch (e.type) {
+    case 'loaded': {
+      // Keep messages that arrived over the socket while the fetch was in flight.
+      const messages: Record<string, Message[]> = {};
+      for (const [channel, fetched] of Object.entries(e.messages)) {
+        const ids = new Set(fetched.map((m) => m.id));
+        messages[channel] = [...fetched, ...(s.messages[channel] ?? []).filter((m) => !ids.has(m.id))];
+      }
+      return {
+        ...s,
+        personas: e.personas,
+        messages,
+        pending: e.pending,
+        agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
+      };
+    }
+    case 'open':
+      return { ...s, open: e.channel, unread: e.channel ? without(s.unread, e.channel) : s.unread };
+    case 'message': {
+      const m = e.message;
+      const list = s.messages[m.channel] ?? [];
+      if (list.some((x) => x.id === m.id)) return s;
+      const unread = m.channel !== s.open && m.author !== 'you' ? { ...s.unread, [m.channel]: true } : s.unread;
+      return { ...s, messages: { ...s.messages, [m.channel]: [...list, m] }, unread };
+    }
+    case 'status': {
+      const status = { ...s.status, [e.persona]: { status: e.status, channel: e.channel } };
+      return { ...s, status, activity: e.status === 'idle' ? without(s.activity, e.channel) : s.activity };
+    }
+    case 'activity':
+      return { ...s, activity: { ...s.activity, [e.channel]: e.text } };
+    case 'agreement': {
+      const a = e.agreement;
+      const rest = s.pending.filter((p) => p.id !== a.id);
+      const pending = a.status === 'pending'
+        ? (rest.length === s.pending.length ? [...s.pending, a] : s.pending.map((p) => (p.id === a.id ? a : p)))
+        : rest;
+      return { ...s, pending, agreements: { ...s.agreements, [a.id]: a } };
+    }
+    case 'pending':
+      return { ...s, pending: e.pending, agreements: { ...s.agreements, ...byId(e.pending) } };
+  }
+}
