@@ -17,13 +17,15 @@ export function buildDigest(
   currentChannel: string,
   tickets: Ticket[],
   logOf: (channel: string) => Message[],
+  nameOf: (personaId: string) => string = displayName,
 ): string {
   const lines = tickets
     .filter((t) => t.members.includes(personaId) && t.id !== currentChannel)
     .map((t) => {
       const last = lastTeamMessage(logOf(t.id));
       const tail = last
-        ? `last ${last.type ?? 'status'} by ${displayName(last.author)}: ${last.text.slice(0, 100)}`
+        // Collapsed to one line: a snippet must not be able to start a heading in the system prompt.
+        ? `last ${last.type ?? 'status'} by ${nameOf(last.author)}: ${last.text.replace(/\s+/g, ' ').trim().slice(0, 100)}`
         : 'no messages yet';
       return `- ${t.key} ${t.title} (${t.status}): ${tail}`;
     });

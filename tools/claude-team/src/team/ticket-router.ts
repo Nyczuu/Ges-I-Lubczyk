@@ -1,0 +1,206 @@
+import { NotFound } from '../state/agreements.ts';
+import { nextTicketKey } from '../state/tickets.ts';
+import type { RouterDeps } from '../router.ts';
+import type { Message, Persona, Ticket } from '../types.ts';
+import { renderForInput, validateTeamMessage } from './messages.ts';
+
+/** The caller is not allowed to do this (HTTP 403). */
+export class Forbidden extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'Forbidden';
+  }
+}
+
+/** The request does not fit the current state (HTTP 409). */
+export class Conflict extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'Conflict';
+  }
+}
+
+export type PostTeamResult =
+  | { ok: true; message: Message; escalated: boolean }
+  | { ok: false; error: string; status: 400 | 403 };
+
+/** What the desk needs from the Router: storing (and emitting) a message, and queueing a persona turn. */
+export interface DeskHost {
+  deps: RouterDeps;
+  post(m: Omit<Message, 'id' | 'at'>): Message;
+  enqueue(persona: Persona, channel: string, input: string): void;
+}
+
+const CAP_EXTENSION = 30;
+const READY_FOR_GATE = 'Ready for the spec gate';
+const MENTION = /^@([a-z0-9][a-z0-9-]*)(?:\s+|$)/;
+
+/** A question to the developer that no later developer message or answer points at. */
+function isOpenQuestionToYou(q: Message, log: Message[]): boolean {
+  return q.kind === 'team' && q.type === 'question' && q.to === 'you'
+    && !log.some((m) => m.replyTo === q.id && (m.author === 'you' || m.type === 'answer'));
+}
+
+/** Ticket-channel rules: who a message goes to, membership, questions to the developer, and the turn cap. */
+export class TicketDesk {
+  private host: DeskHost;
+
+  constructor(host: DeskHost) {
+    this.host = host;
+  }
+
+  private get d(): RouterDeps {
+    return this.host.deps;
+  }
+
+  private persona(id: string): Persona | undefined {
+    return this.d.personas.find((p) => p.id === id);
+  }
+
+  private name(id: string): string {
+    return this.persona(id)?.name ?? id;
+  }
+
+  private emitTicket(ticket: Ticket): void {
+    this.d.emit({ type: 'ticket', ticket });
+  }
+
+  private system(channel: string, kind: 'system' | 'status', text: string, replyTo?: string): Message {
+    return this.host.post({ channel, author: 'system', kind, text, ...(replyTo ? { replyTo } : {}) });
+  }
+
+  private join(ticket: Ticket, persona: string): Ticket {
+    if (ticket.members.includes(persona)) return ticket;
+    const updated = this.d.tickets.addMember(ticket.id, persona);
+    this.emitTicket(updated);
+    return updated;
+  }
+
+  private existing(id: string): Ticket {
+    const t = this.d.tickets.get(id);
+    if (!t) throw new NotFound(id);
+    return t;
+  }
+
+  open(author: string, title: string): Ticket {
+    if (this.persona(author)?.role !== 'PM') throw new Forbidden('only the PM can open a ticket');
+    const key = nextTicketKey(this.d.ticketPrefix, this.d.specsDir, this.d.tickets.list());
+    const ticket = this.d.tickets.open({ key, title, openedBy: author, turnCap: this.d.ticketTurnCap });
+    this.emitTicket(ticket);
+    return ticket;
+  }
+
+  /** Developer message: to the asker when it answers an open question, else to a leading `@<id>`, else to the PM. */
+  developerMessage(ticket: Ticket, text: string, replyTo?: string): Message {
+    const log = this.d.log.list(ticket.id);
+    const ref = replyTo ? log.find((m) => m.id === replyTo) : undefined;
+    const question = ref && isOpenQuestionToYou(ref, log) && this.persona(ref.author) ? ref : undefined;
+
+    let to = ticket.members[0]!;
+    let body = text;
+    if (question) {
+      to = question.author;
+    } else {
+      const m = MENTION.exec(text);
+      if (m && this.persona(m[1]!)) {
+        to = m[1]!;
+        body = text.slice(m[0].length);
+      }
+    }
+    const persona = this.persona(to);
+    if (!persona) throw new Error(`unknown persona: ${to}`);
+
+    const message = this.host.post({
+      channel: ticket.id, author: 'you', kind: 'text', text: body, to, ...(replyTo ? { replyTo } : {}),
+    });
+    const current = this.join(ticket, to);
+    this.host.enqueue(persona, ticket.id, renderForInput(message, { personas: this.d.personas, ticket: current, question }));
+    return message;
+  }
+
+  postTeam(author: string, channel: string, input: unknown): PostTeamResult {
+    const ticket = this.d.tickets.get(channel);
+    if (!ticket) return { ok: false, status: 400, error: `unknown channel ${channel}` };
+    const persona = this.persona(author);
+    if (!persona || !ticket.members.includes(author)) {
+      return { ok: false, status: 403, error: `not a member of ${ticket.key}` };
+    }
+    if (ticket.status === 'stopped') return { ok: false, status: 403, error: `${ticket.key} is stopped` };
+
+    const log = this.d.log.list(channel);
+    const v = validateTeamMessage(input, { author: persona, ticket, personas: this.d.personas, channelLog: log });
+    if (!v.ok) return { ok: false, status: 400, error: v.error };
+
+    // A root question is stored without `thread`; threadOf() reads it as its own id.
+    const message = this.host.post(v.message);
+    let current = ticket;
+    const target = message.to && message.to !== 'you' ? this.persona(message.to) : undefined;
+    if (target) {
+      current = this.join(current, target.id);
+      const question = message.replyTo ? log.find((m) => m.id === message.replyTo) : undefined;
+      this.host.enqueue(target, channel, renderForInput(message, { personas: this.d.personas, ticket: current, question }));
+    }
+
+    if (message.type === 'question' && message.to === 'you') {
+      if (message.escalatedFrom) {
+        this.system(channel, 'system', `Escalated to you after two rounds between ${persona.name} and ${this.name(message.escalatedFrom)}.`);
+      }
+      this.system(`dm-${current.members[0]}`, 'status', `${persona.name} asks you in ${current.key}: ${message.text.slice(0, 120)}`);
+    }
+
+    if (message.type === 'status' && author === current.members[0] && message.text.startsWith(READY_FOR_GATE)
+      && current.status !== 'ready-for-gate') {
+      this.emitTicket(this.d.tickets.setStatus(channel, 'ready-for-gate'));
+    }
+    return { ok: true, message, escalated: message.escalatedFrom !== undefined };
+  }
+
+  /**
+   * Called at the start of every ticket turn. Returns false when the turn must not run: the ticket is
+   * stopped, or it has just reached its cap (then it is stopped and the developer asked, once).
+   */
+  admit(persona: Persona, ticketId: string): boolean {
+    const t = this.existing(ticketId);
+    if (t.status !== 'stopped' && t.turnsUsed < t.turnCap) return true;
+    if (t.status !== 'stopped') {
+      const stopped = this.d.tickets.setStatus(t.id, 'stopped');
+      this.host.post({
+        channel: t.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true,
+        text: `${t.key} reached its turn cap (${t.turnCap}). Continue with ${CAP_EXTENSION} more turns, or stop the ticket?`,
+        options: ['continue', 'stop'],
+      });
+      this.emitTicket(stopped);
+    }
+    this.system(t.id, 'system', `Dropped a turn for ${persona.name}: the ticket is stopped.`);
+    return false;
+  }
+
+  countTurn(ticketId: string): void {
+    this.emitTicket(this.d.tickets.countTurn(ticketId));
+  }
+
+  continueTicket(id: string): Ticket {
+    this.stoppedTicket(id);
+    const updated = this.d.tickets.extendCap(id, CAP_EXTENSION);
+    this.system(id, 'status', `Ticket continued with ${CAP_EXTENSION} more turns.`, this.lastCapCard(id));
+    this.emitTicket(updated);
+    return updated;
+  }
+
+  stopTicket(id: string): Ticket {
+    const t = this.stoppedTicket(id);
+    this.system(id, 'status', 'Ticket stopped by the developer.', this.lastCapCard(id));
+    this.emitTicket(t);
+    return t;
+  }
+
+  private stoppedTicket(id: string): Ticket {
+    const t = this.existing(id);
+    if (t.status !== 'stopped') throw new Conflict(`${t.key} is not stopped`);
+    return t;
+  }
+
+  private lastCapCard(id: string): string | undefined {
+    return this.d.log.list(id).findLast((m) => m.author === 'system' && m.kind === 'team' && m.type === 'question')?.id;
+  }
+}

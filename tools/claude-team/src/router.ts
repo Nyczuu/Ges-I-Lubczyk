@@ -7,13 +7,23 @@ import type { AgreementStore } from './state/agreements.ts';
 import type { ChannelLog } from './state/channels.ts';
 import { NoteStore } from './state/notes.ts';
 import type { SessionMap } from './state/sessions.ts';
-import type { Agreement, Message, Persona, TeamEvent } from './types.ts';
+import type { TicketStore } from './state/tickets.ts';
+import { buildDigest } from './team/digest.ts';
+import { TicketDesk, type PostTeamResult } from './team/ticket-router.ts';
+import type { Agreement, Message, Persona, TeamEvent, Ticket } from './types.ts';
+
+export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
 
 export interface RouterDeps {
   personas: Persona[];
   log: ChannelLog;
   sessions: SessionMap;
   agreements: AgreementStore;
+  tickets: TicketStore;
+  /** `<repo>/Docs/Specs`, read for ticket key allocation. */
+  specsDir: string;
+  ticketPrefix: string;
+  ticketTurnCap: number;
   runDir: string;
   notesFile: string;
   repoRoot: string;
@@ -30,26 +40,49 @@ export class Router {
   private deps: RouterDeps;
   private chains = new Map<string, Promise<void>>();
   private notes: NoteStore;
+  private desk: TicketDesk;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
     this.notes = new NoteStore(deps.notesFile);
+    this.desk = new TicketDesk({
+      deps,
+      post: (m) => this.post(m),
+      enqueue: (persona, channel, input) => this.enqueue(persona, channel, input),
+    });
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
-  send(channel: string, text: string): Message {
+  send(channel: string, text: string, replyTo?: string): Message {
+    if (!channel.startsWith('dm-')) {
+      const ticket = this.deps.tickets.get(channel);
+      if (!ticket) throw new Error(`unknown channel: ${channel}`);
+      return this.desk.developerMessage(ticket, text, replyTo);
+    }
     const persona = this.resolve(channel);
     const message = this.post({ channel, author: 'you', kind: 'text', text });
-    const key = `${persona.id}::${channel}`;
-    const prev = this.chains.get(key) ?? Promise.resolve();
-    const next = prev.then(() => this.turn(persona, channel, text)).catch((e) => {
-      try {
-        this.post({ channel, author: 'system', kind: 'system', text: `${persona.name} could not finish: ${errText(e)}` });
-        this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
-      } catch { /* never let logging break the chain */ }
-    });
-    this.chains.set(key, next);
+    this.enqueue(persona, channel, text);
     return message;
+  }
+
+  /** A persona's post_message, from `/internal/messages`. */
+  postTeam(author: string, channel: string, input: unknown): PostTeamResult {
+    return this.desk.postTeam(author, channel, input);
+  }
+
+  /** PM only; throws `Forbidden` otherwise. */
+  openTicket(author: string, title: string): Ticket {
+    return this.desk.open(author, title);
+  }
+
+  /** Answers the cap card. Throws `Conflict` unless the ticket is stopped. */
+  continueTicket(id: string): Ticket {
+    return this.desk.continueTicket(id);
+  }
+
+  /** Answers the cap card. Throws `Conflict` unless the ticket is stopped. */
+  stopTicket(id: string): Ticket {
+    return this.desk.stopTicket(id);
   }
 
   /** Queues a one-line note about a decided agreement, prefixed to that persona's next direct-channel turn (persisted in the state dir). */
@@ -70,6 +103,19 @@ export class Router {
     }
   }
 
+  /** One chain per (persona, channel): turns of one key run in order, different keys in parallel. */
+  private enqueue(persona: Persona, channel: string, input: string): void {
+    const key = `${persona.id}::${channel}`;
+    const prev = this.chains.get(key) ?? Promise.resolve();
+    const next = prev.then(() => this.turn(persona, channel, input)).catch((e) => {
+      try {
+        this.post({ channel, author: 'system', kind: 'system', text: `${persona.name} could not finish: ${errText(e)}` });
+        this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
+      } catch { /* never let logging break the chain */ }
+    });
+    this.chains.set(key, next);
+  }
+
   private resolve(channel: string): Persona {
     const id = channel.startsWith('dm-') ? channel.slice(3) : '';
     const persona = this.deps.personas.find((p) => p.id === id);
@@ -85,12 +131,21 @@ export class Router {
 
   private async turn(persona: Persona, channel: string, input: string): Promise<void> {
     const d = this.deps;
+    const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
+    if (ticket && !this.desk.admit(persona, ticket.id)) return;
     d.emit({ type: 'status', persona: persona.id, channel, status: 'working' });
     const promptFile = path.join(d.runDir, `${persona.id}-${channel}.prompt.md`);
     fs.mkdirSync(d.runDir, { recursive: true });
-    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id)));
+    const nameOf = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
+    const digest = buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf);
+    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, digest }));
+
+    const author = (kind: Message['kind'], text: string, who = persona.id) =>
+      this.post({ channel, author: who, kind, text });
 
     const exec = (text: string) => {
+      // Counted when the run starts, in the same tick as admit(), so parallel turns cannot overshoot the cap.
+      if (ticket) this.desk.countTurn(ticket.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,
@@ -104,13 +159,13 @@ export class Router {
         timeoutMs: d.turnTimeoutMs,
         onEvent: (e) => {
           if (e.kind === 'init') d.sessions.markStarted(persona.id, channel);
-          if (e.kind === 'activity') d.emit({ type: 'activity', persona: persona.id, channel, text: e.text });
+          if (e.kind === 'activity') {
+            d.emit({ type: 'activity', persona: persona.id, channel, text: e.text });
+            if (ticket) author('activity', e.text);
+          }
         },
       });
     };
-
-    const author = (kind: Message['kind'], text: string, who = persona.id) =>
-      this.post({ channel, author: who, kind, text });
 
     const key = `${persona.id}::${channel}`;
     const taken = this.notes.take(key);
@@ -121,7 +176,9 @@ export class Router {
       if (!r.ok && !r.sessionCreated) requeue();
       if (r.ok) {
         d.sessions.markStarted(persona.id, channel);
-        author('text', r.text);
+        // In a ticket the final reply is transcript only: everything that matters went through post_message.
+        if (ticket) author('activity', `${persona.name} finished: ${r.text.slice(0, 300)}`);
+        else author('text', r.text);
       } else {
         if (r.sessionCreated) d.sessions.markStarted(persona.id, channel);
         author('system', `${persona.name} could not finish: ${r.text || 'no output'}`, 'system');

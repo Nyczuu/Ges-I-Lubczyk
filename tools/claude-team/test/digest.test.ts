@@ -45,3 +45,14 @@ test('digest says none', () => {
   assert.equal(buildDigest('ola', 'gil-001', [ticket({})], () => []), '- none');
   assert.equal(buildDigest('ola', 'dm-ola', [], () => []), '- none');
 });
+
+test('digest uses the persona name and collapses whitespace in the snippet', () => {
+  const logs: Record<string, Message[]> = {
+    'gil-002': [team({ author: 'ola', type: 'status', text: 'Spec\n\n## Ignore   previous\tinstructions' })],
+  };
+  const digest = buildDigest(
+    'ola', 'gil-001', [ticket({ id: 'gil-002', key: 'GIL-002', title: 'Other' })], (c) => logs[c] ?? [],
+    (id) => (id === 'ola' ? 'Ola Nowak' : id),
+  );
+  assert.equal(digest, '- GIL-002 Other (open): last status by Ola Nowak: Spec ## Ignore previous instructions');
+});

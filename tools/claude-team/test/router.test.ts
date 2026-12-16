@@ -9,22 +9,25 @@ import { ChannelLog } from '../src/state/channels.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { statePaths } from '../src/state/paths.ts';
-import { Router } from '../src/router.ts';
+import { TicketStore } from '../src/state/tickets.ts';
+import { Conflict, Forbidden, Router } from '../src/router.ts';
+import { renderForInput } from '../src/team/messages.ts';
 import type { RunOptions, RunResult } from '../src/claude/runner.ts';
-import type { TeamEvent } from '../src/types.ts';
+import type { Message, TeamEvent } from '../src/types.ts';
 
 const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
 
-function setup(fake: Fake, opts: { compactAt?: number } = {}) {
+function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
   const log = new ChannelLog(p.channelsDir);
   const sessions = new SessionMap(p.sessionsFile);
   const agreements = new AgreementStore(p.memoryDir);
+  const tickets = new TicketStore(p.ticketsFile);
   const events: TeamEvent[] = [];
   const calls: RunOptions[] = [];
   const run = async (o: RunOptions): Promise<RunResult> => {
@@ -33,13 +36,14 @@ function setup(fake: Fake, opts: { compactAt?: number } = {}) {
     return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0, ...r };
   };
   const router = new Router({
-    personas, log, sessions, agreements,
+    personas, log, sessions, agreements, tickets,
+    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, events, calls, p };
+  return { router, log, sessions, agreements, tickets, events, calls, p };
 }
 
 test('queues turns per channel', async () => {
@@ -205,7 +209,8 @@ test('notes survive a router restart', async () => {
   first.router.noteAgreement(propose(first.agreements, 'accepted'));
   const calls: RunOptions[] = [];
   const second = new Router({
-    personas, log: first.log, sessions: first.sessions, agreements: first.agreements,
+    personas, log: first.log, sessions: first.sessions, agreements: first.agreements, tickets: first.tickets,
+    specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
@@ -226,6 +231,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements,
+    tickets: first.tickets, specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
@@ -255,4 +261,341 @@ test('router passes the turn timeout to the runner', async () => {
   router.send('dm-bartek', 'hi');
   await router.idle();
   assert.equal(calls[0].timeoutMs, 60000);
+});
+
+// ---- Ticket channels (slice 2a) ----
+
+/** The persona a fake run belongs to, read from its prompt file name `<persona>-<channel>.prompt.md`. */
+function who(o: RunOptions): string {
+  const idx = o.args.indexOf('--append-system-prompt-file');
+  return path.basename(o.args[idx + 1]).split('-')[0];
+}
+function promptOf(o: RunOptions): string {
+  const idx = o.args.indexOf('--append-system-prompt-file');
+  return fs.readFileSync(o.args[idx + 1], 'utf8');
+}
+const CH = 'gil-001';
+function posted(r: ReturnType<Router['postTeam']>): Message {
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  return r.message;
+}
+
+test('openTicket is PM only and allocates the next key', () => {
+  const { router, events } = setup(() => ({}));
+  assert.throws(() => router.openTicket('ola', 'Gift wrapping'), Forbidden);
+  const t = router.openTicket('piotr', 'Gift wrapping');
+  assert.equal(t.key, 'GIL-001');
+  assert.equal(t.id, CH);
+  assert.equal(t.turnCap, 60);
+  assert.deepEqual(t.members, ['piotr']);
+  assert.ok(events.some((e) => e.type === 'ticket' && e.ticket.id === CH));
+  assert.equal(router.openTicket('piotr', 'Second').key, 'GIL-002');
+});
+
+test('unknown ticket channel throws synchronously', () => {
+  const { router } = setup(() => ({}));
+  assert.throws(() => router.send('gil-999', 'x'));
+});
+
+test('developer message in a ticket goes to the PM', async () => {
+  const { router, log, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  const m = router.send(CH, 'Please get this specified');
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(who(calls[0]), 'piotr');
+  assert.equal(calls[0].input, '[GIL-001 · from the developer]\nPlease get this specified');
+  assert.equal(m.kind, 'text');
+  assert.equal(m.author, 'you');
+  assert.equal(m.to, 'piotr');
+  assert.equal(log.list(CH)[0].id, m.id);
+});
+
+test('@mention routes to that persona', async () => {
+  const { router, tickets, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  const m = router.send(CH, '@ola check the scope');
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(who(calls[0]), 'ola');
+  assert.equal(calls[0].input, '[GIL-001 · from the developer]\ncheck the scope');
+  assert.equal(m.text, 'check the scope');
+  assert.equal(m.to, 'ola');
+  assert.deepEqual(tickets.get(CH)!.members, ['piotr', 'ola']);
+});
+
+test('@ of an unknown id is left in the text and goes to the PM', async () => {
+  const { router, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, '@nobody hello');
+  await router.idle();
+  assert.equal(who(calls[0]), 'piotr');
+  assert.ok(calls[0].input.endsWith('@nobody hello'));
+});
+
+test('handoff to a persona runs its turn with the rendered input', async () => {
+  const { router, tickets, calls, events } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'Gift wrapping');
+  const r = router.postTeam('piotr', CH, { type: 'handoff', to: 'ola', text: 'Ticket opened, please spec it.', ref: 'Docs/Specs' });
+  const m = posted(r);
+  assert.equal(r.ok && r.escalated, false);
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(who(calls[0]), 'ola');
+  assert.equal(calls[0].input, renderForInput(m, { personas, ticket: t }));
+  assert.deepEqual(tickets.get(CH)!.members, ['piotr', 'ola']);
+  assert.ok(events.some((e) => e.type === 'message' && e.message.id === m.id));
+  assert.ok(events.some((e) => e.type === 'ticket' && e.ticket.members.includes('ola')));
+});
+
+test('answer runs the asker\'s turn', async () => {
+  const { router, tickets, calls } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'Gift wrapping');
+  tickets.addMember(CH, 'ola');
+  const q = posted(router.postTeam('ola', CH, { type: 'question', to: 'tomek', text: 'Is the cart extensible?', blocking: true }));
+  await router.idle();
+  assert.equal(who(calls[0]), 'tomek');
+  const a = posted(router.postTeam('tomek', CH, { type: 'answer', replyTo: q.id, text: 'Yes, via attributes.' }));
+  await router.idle();
+  assert.equal(calls.length, 2);
+  assert.equal(who(calls[1]), 'ola');
+  assert.equal(calls[1].input, renderForInput(a, { personas, ticket: tickets.get(CH)!, question: q }));
+  assert.equal(t.key, 'GIL-001');
+});
+
+test('decision runs no turn', async () => {
+  const { router, log, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  for (const type of ['decision', 'proposal', 'status'] as const) {
+    posted(router.postTeam('piotr', CH, { type, text: 'Gift wrap is per order.', why: 'simpler' }));
+  }
+  await router.idle();
+  assert.equal(calls.length, 0);
+  assert.equal(log.list(CH).length, 3);
+});
+
+test('invalid team message is rejected 400 and stores nothing', async () => {
+  const { router, log, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  const r = router.postTeam('piotr', CH, { type: 'thanks', text: 'x' });
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.status, 400);
+  assert.ok(!r.ok && r.error.startsWith('unknown type'));
+  await router.idle();
+  assert.equal(log.list(CH).length, 0);
+  assert.equal(calls.length, 0);
+});
+
+test('non-member post is rejected 403 and stores nothing', async () => {
+  const { router, log, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  const r = router.postTeam('tomek', CH, { type: 'status', text: 'hi' });
+  assert.deepEqual(r, { ok: false, status: 403, error: 'not a member of GIL-001' });
+  await router.idle();
+  assert.equal(log.list(CH).length, 0);
+  assert.equal(calls.length, 0);
+});
+
+test('final reply in a ticket is activity, not text', async () => {
+  const { router, log } = setup((o) => {
+    o.onEvent({ kind: 'activity', text: 'Read: Docs/Specs' });
+    return { text: 'x'.repeat(400) };
+  });
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  const mine = log.list(CH).filter((m) => m.author === 'piotr');
+  assert.deepEqual(mine.map((m) => m.kind), ['activity', 'activity']);
+  assert.equal(mine[0].text, 'Read: Docs/Specs');
+  assert.equal(mine[1].text, `Piotr finished: ${'x'.repeat(300)}`);
+});
+
+test('failed ticket turn still posts a system message', async () => {
+  const { router, log } = setup(() => ({ ok: false, text: 'usage limit reached' }));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  assert.ok(log.list(CH).some((m) => m.kind === 'system' && m.author === 'system' && m.text === 'Piotr could not finish: usage limit reached'));
+});
+
+test('ticket prompt has the ticket protocol and the digest; dm prompt has the digest', async () => {
+  const { router, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.openTicket('piotr', 'Loyalty points');
+  router.send(CH, 'go');
+  await router.idle();
+  router.send('dm-piotr', 'hi');
+  await router.idle();
+  const ticketPrompt = promptOf(calls[0]);
+  assert.ok(ticketPrompt.includes('## Ticket protocol\nYou are working in ticket GIL-001: Gift wrapping.'));
+  assert.ok(ticketPrompt.includes('## My other work\n- GIL-002 Loyalty points (open): no messages yet'));
+  const dmPrompt = promptOf(calls[1]);
+  assert.ok(!dmPrompt.includes('## Ticket protocol'));
+  assert.ok(dmPrompt.includes('## My other work\n- GIL-001 Gift wrapping (open): no messages yet\n'));
+  assert.ok(dmPrompt.includes('- GIL-002 Loyalty points (open): no messages yet'));
+});
+
+test('digest names the persona that wrote the last team message', async () => {
+  const { router, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  posted(router.postTeam('piotr', CH, { type: 'status', text: 'Spec\n\n## drafted' }));
+  router.send('dm-piotr', 'hi');
+  await router.idle();
+  assert.ok(promptOf(calls[0]).includes('- GIL-001 Gift wrapping (open): last status by Piotr: Spec ## drafted'));
+});
+
+test('question to you mirrors into the PM channel', async () => {
+  const { router, tickets, log, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  tickets.addMember(CH, 'ola');
+  const text = 'Should gift wrapping be available for every product, or only for products the store owner marks? ' + 'y'.repeat(40);
+  const q = posted(router.postTeam('ola', CH, { type: 'question', to: 'you', text, blocking: true }));
+  await router.idle();
+  assert.equal(calls.length, 0);
+  assert.equal(log.list(CH).at(-1)!.id, q.id);
+  const mirror = log.list('dm-piotr');
+  assert.equal(mirror.length, 1);
+  assert.equal(mirror[0].kind, 'status');
+  assert.equal(mirror[0].author, 'system');
+  assert.equal(mirror[0].text, `Ola asks you in GIL-001: ${text.slice(0, 120)}`);
+});
+
+test('escalated question posts the escalation line before the mirror', async () => {
+  const { router, log, events } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  const q1 = posted(router.postTeam('piotr', CH, { type: 'question', to: 'ola', text: 'Per order or per item?', blocking: true }));
+  const q2 = posted(router.postTeam('ola', CH, { type: 'question', to: 'piotr', text: 'What does the customer see?', blocking: true, replyTo: q1.id }));
+  const r3 = router.postTeam('piotr', CH, { type: 'question', to: 'ola', text: 'Still: per order or per item?', blocking: true, replyTo: q2.id });
+  assert.ok(r3.ok && r3.escalated);
+  const q3 = posted(r3);
+  assert.equal(q3.to, 'you');
+  assert.equal(q3.escalatedFrom, 'ola');
+  await router.idle();
+  const line = log.list(CH).find((m) => m.kind === 'system' && m.text === 'Escalated to you after two rounds between Piotr and Ola.');
+  assert.ok(line);
+  const mirror = log.list('dm-piotr').find((m) => m.text.startsWith('Piotr asks you in GIL-001: Still'));
+  assert.ok(mirror);
+  const order = events.flatMap((e) => (e.type === 'message' ? [e.message.id] : []));
+  assert.ok(order.indexOf(line!.id) < order.indexOf(mirror!.id));
+});
+
+test('developer answer goes to the asker', async () => {
+  const { router, tickets, log, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  tickets.addMember(CH, 'ola');
+  const q = posted(router.postTeam('ola', CH, { type: 'question', to: 'you', text: 'Per order or per item?', blocking: true }));
+  const m = router.send(CH, 'Per order.', q.id);
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(who(calls[0]), 'ola');
+  assert.equal(calls[0].input, '[GIL-001 · the developer answered your question "Per order or per item?"]\nPer order.');
+  assert.equal(m.to, 'ola');
+  assert.equal(m.replyTo, q.id);
+  assert.ok(log.list(CH).some((x) => x.id === m.id && x.kind === 'text' && x.text === 'Per order.'));
+});
+
+test('ready-for-gate status updates the ticket', async () => {
+  const { router, tickets, events } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  tickets.addMember(CH, 'ola');
+  posted(router.postTeam('ola', CH, { type: 'status', text: 'Ready for the spec gate, I think' }));
+  assert.equal(tickets.get(CH)!.status, 'open');
+  posted(router.postTeam('piotr', CH, { type: 'status', text: 'Ready for the spec gate: Docs/Specs/GIL-001-gift-wrapping' }));
+  assert.equal(tickets.get(CH)!.status, 'ready-for-gate');
+  assert.ok(events.some((e) => e.type === 'ticket' && e.ticket.status === 'ready-for-gate'));
+  await router.idle();
+});
+
+test('every ticket run counts a turn, compaction included', async () => {
+  const { router, tickets } = setup((_o, n) => (n === 1 ? { contextTokens: 150000 } : {}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(tickets.get(CH)!.turnsUsed, 2);
+});
+
+test('deliveries to different personas in one ticket run in parallel', async () => {
+  const spans: { start: number; end: number }[] = [];
+  const { router } = setup(async () => {
+    const s = { start: Date.now(), end: 0 };
+    spans.push(s);
+    await sleep(50);
+    s.end = Date.now();
+    return {};
+  });
+  router.openTicket('piotr', 'Gift wrapping');
+  posted(router.postTeam('piotr', CH, { type: 'handoff', to: 'ola', text: 'spec it', ref: 'a.md' }));
+  posted(router.postTeam('piotr', CH, { type: 'handoff', to: 'tomek', text: 'refine it', ref: 'b.md' }));
+  await router.idle();
+  assert.equal(spans.length, 2);
+  assert.ok(spans[1].start < spans[0].end);
+});
+
+function capCards(log: ChannelLog): Message[] {
+  return log.list(CH).filter((m) => m.kind === 'team' && m.type === 'question' && m.author === 'system');
+}
+
+test('ticket turn cap stops delivery and asks the developer', async () => {
+  let router!: Router;
+  const s = setup((o) => {
+    const me = who(o);
+    const other = me === 'piotr' ? 'ola' : 'piotr';
+    router.postTeam(me, CH, { type: 'handoff', to: other, text: 'your turn', ref: 'x.md' });
+    return {};
+  }, { turnCap: 2 });
+  router = s.router;
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'start');
+  await router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(s.tickets.get(CH)!.status, 'stopped');
+  const cards = capCards(s.log);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].to, 'you');
+  assert.equal(cards[0].text, 'GIL-001 reached its turn cap (2). Continue with 30 more turns, or stop the ticket?');
+  assert.deepEqual(cards[0].options, ['continue', 'stop']);
+  assert.ok(s.log.list(CH).some((m) => m.kind === 'system' && m.text === 'Dropped a turn for Piotr: the ticket is stopped.'));
+  assert.ok(s.events.some((e) => e.type === 'ticket' && e.ticket.status === 'stopped'));
+  assert.deepEqual(router.postTeam('piotr', CH, { type: 'status', text: 'x' }), { ok: false, status: 403, error: 'GIL-001 is stopped' });
+  router.send(CH, 'more');
+  await router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(capCards(s.log).length, 1);
+});
+
+test('continue extends the cap and delivery resumes', async () => {
+  const { router, tickets, log, calls } = setup(() => ({}), { turnCap: 1 });
+  router.openTicket('piotr', 'Gift wrapping');
+  assert.throws(() => router.continueTicket(CH), Conflict);
+  assert.throws(() => router.stopTicket(CH), Conflict);
+  router.send(CH, 'a');
+  router.send(CH, 'b');
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(tickets.get(CH)!.status, 'stopped');
+  const t = router.continueTicket(CH);
+  assert.equal(t.status, 'open');
+  assert.equal(t.turnCap, 31);
+  const cont = log.list(CH).at(-1)!;
+  assert.equal(cont.kind, 'status');
+  assert.equal(cont.text, 'Ticket continued with 30 more turns.');
+  router.send(CH, 'c');
+  await router.idle();
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].input.endsWith('\nc'));
+});
+
+test('stop keeps the ticket stopped', async () => {
+  const { router, tickets, log, calls } = setup(() => ({}), { turnCap: 1 });
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'a');
+  router.send(CH, 'b');
+  await router.idle();
+  const t = router.stopTicket(CH);
+  assert.equal(t.status, 'stopped');
+  assert.equal(tickets.get(CH)!.status, 'stopped');
+  assert.equal(log.list(CH).at(-1)!.text, 'Ticket stopped by the developer.');
+  router.send(CH, 'c');
+  await router.idle();
+  assert.equal(calls.length, 1);
 });

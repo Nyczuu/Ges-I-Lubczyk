@@ -15,6 +15,7 @@ import { AgreementStore } from './state/agreements.ts';
 import { ChannelLog } from './state/channels.ts';
 import { repoId, statePaths } from './state/paths.ts';
 import { SessionMap } from './state/sessions.ts';
+import { inferPrefix, TicketStore } from './state/tickets.ts';
 import type { TeamEvent } from './types.ts';
 
 const { values } = parseArgs({
@@ -71,12 +72,17 @@ const emit = (e: TeamEvent): void => { emitter.emit('event', e); };
 const log = new ChannelLog(paths.channelsDir);
 const sessions = new SessionMap(paths.sessionsFile);
 const agreements = new AgreementStore(paths.memoryDir);
+const tickets = new TicketStore(paths.ticketsFile);
+// Task 6 adds --ticket-prefix and --ticket-turn-cap; these are their defaults.
+const specsDir = path.join(repoRoot, 'Docs', 'Specs');
+const ticketPrefix = inferPrefix(specsDir) ?? 'T';
+const ticketTurnCap = 60;
 
 // Filled in once the real port is known (port 0 is allowed).
 let api = '';
 
 const router = new Router({
-  personas, log, sessions, agreements,
+  personas, log, sessions, agreements, tickets, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot,
