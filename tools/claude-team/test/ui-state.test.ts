@@ -136,11 +136,13 @@ test('question to you appears in questions until answered', () => {
   assert.equal(waitsOnYou(s, 'gil-006'), false);
 });
 
-test('a stopped ticket waits on you even after its cap card is answered', () => {
+test('a ticket waits on you only while a cap card or a question is open, not merely because it is stopped', () => {
   let s = reduce(loaded(), { type: 'ticket', ticket: ticket({ status: 'stopped' }) });
   assert.deepEqual(s.questions, []);
+  assert.equal(waitsOnYou(s, 'gil-006'), false);
+  s = reduce(s, { type: 'message', message: question('cap', { author: 'system', options: ['continue', 'stop'] }) });
   assert.equal(waitsOnYou(s, 'gil-006'), true);
-  s = reduce(s, { type: 'ticket', ticket: ticket({ status: 'open' }) });
+  s = reduce(s, { type: 'message', message: { ...msg('st', 'gil-006', 'system'), kind: 'status', replyTo: 'cap' } });
   assert.equal(waitsOnYou(s, 'gil-006'), false);
 });
 

@@ -3,7 +3,7 @@ import { nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Message, Persona, Ticket } from '../types.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
-import { isOpenQuestionToYou } from './questions.ts';
+import { isCapCard, isOpenQuestionToYou } from './questions.ts';
 
 /** The caller is not allowed to do this (HTTP 403). */
 export class Forbidden extends Error {
@@ -180,10 +180,12 @@ export class TicketDesk {
     this.emitTicket(this.d.tickets.countTurn(ticketId));
   }
 
+  /** Reopens any stopped ticket (by the cap or by the developer) with more turns. */
   continueTicket(id: string): Ticket {
     this.stoppedTicket(id);
+    const card = this.openCapCard(id);
     const updated = this.d.tickets.extendCap(id, CAP_EXTENSION);
-    this.system(id, 'status', `Ticket continued with ${CAP_EXTENSION} more turns.`, this.lastCapCard(id));
+    this.system(id, 'status', `Ticket continued with ${CAP_EXTENSION} more turns.`, card);
     this.emitTicket(updated);
     // Turns dropped while stopped are gone, so the PM picks the work up again.
     const pm = this.persona(updated.members[0]!);
@@ -193,11 +195,18 @@ export class TicketDesk {
     return updated;
   }
 
+  /**
+   * Stops an open ticket (queued turns are then dropped, as at the cap), or answers an open cap card with stop.
+   * A ticket already stopped with no cap card waiting is a conflict.
+   */
   stopTicket(id: string): Ticket {
-    const t = this.stoppedTicket(id);
-    this.system(id, 'status', 'Ticket stopped by the developer.', this.lastCapCard(id));
-    this.emitTicket(t);
-    return t;
+    const t = this.existing(id);
+    const card = this.openCapCard(id);
+    if (t.status === 'stopped' && !card) throw new Conflict(`${t.key} is already stopped`);
+    const stopped = t.status === 'stopped' ? t : this.d.tickets.setStatus(id, 'stopped');
+    this.system(id, 'status', 'Ticket stopped by the developer.', card);
+    this.emitTicket(stopped);
+    return stopped;
   }
 
   private stoppedTicket(id: string): Ticket {
@@ -206,7 +215,9 @@ export class TicketDesk {
     return t;
   }
 
-  private lastCapCard(id: string): string | undefined {
-    return this.d.log.list(id).findLast((m) => m.author === 'system' && m.kind === 'team' && m.type === 'question')?.id;
+  /** The id of the ticket's unanswered cap card, if any. */
+  private openCapCard(id: string): string | undefined {
+    const log = this.d.log.list(id);
+    return log.findLast((m) => isCapCard(m) && isOpenQuestionToYou(m, log))?.id;
   }
 }

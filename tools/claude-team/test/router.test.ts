@@ -577,7 +577,6 @@ test('continue extends the cap and delivery resumes', async () => {
   const { router, tickets, log, calls } = setup(() => ({}), { turnCap: 1 });
   router.openTicket('piotr', 'Gift wrapping');
   assert.throws(() => router.continueTicket(CH), Conflict);
-  assert.throws(() => router.stopTicket(CH), Conflict);
   router.send(CH, 'a');
   router.send(CH, 'b');
   await router.idle();
@@ -772,4 +771,29 @@ test('the idle line waits for the automatic continuation', async () => {
   // Posted after the continuation's own final line.
   assert.ok(all.findIndex((m) => m.id === lines[0].id) > all.findIndex((m) => m.text.startsWith('Piotr could not finish')));
   assert.equal(all.at(-1)!.id, lines[0].id);
+});
+
+test('stop works on an open ticket and drops its queued turns', async () => {
+  const { router, tickets, log, calls, events } = setup(async () => { await sleep(30); return {}; });
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'a');
+  router.send(CH, 'b');
+  await sleep(5);
+  const t = router.stopTicket(CH);
+  assert.equal(t.status, 'stopped');
+  assert.ok(events.some((e) => e.type === 'ticket' && e.ticket.status === 'stopped'));
+  await router.idle();
+  // The running turn finishes; the queued one is dropped as with the cap.
+  assert.equal(calls.length, 1);
+  assert.equal(tickets.get(CH)!.status, 'stopped');
+  const stop = log.list(CH).find((m) => m.text === 'Ticket stopped by the developer.')!;
+  assert.equal(stop.kind, 'status');
+  assert.equal(stop.replyTo, undefined);
+  assert.ok(log.list(CH).some((m) => m.text === 'Dropped a turn for Piotr: the ticket is stopped.'));
+  // No cap card: the developer stopped it. Stopping it again is a conflict; continue reopens it.
+  assert.equal(capCards(log).length, 0);
+  assert.throws(() => router.stopTicket(CH), Conflict);
+  assert.equal(router.continueTicket(CH).status, 'open');
+  await router.idle();
+  assert.equal(calls.length, 2);
 });

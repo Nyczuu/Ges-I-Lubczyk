@@ -384,16 +384,19 @@ test('open questions endpoint excludes answered ones', async () => {
   } finally { await t.close(); }
 });
 
-test('cap continue only when stopped', async () => {
+test('cap: stop from open or stopped-by-cap, continue only when stopped', async () => {
   const t = await setupTeam();
   try {
     const ticket = await t.open();
     const cap = (id: string, action: unknown) => t.call('POST', `/api/tickets/${id}/cap`, { action });
     assert.equal((await cap(ticket.id, 'continue')).status, 409);
-    assert.equal((await cap(ticket.id, 'stop')).status, 409);
     assert.equal((await cap(ticket.id, 'later')).status, 400);
     assert.equal((await cap('gil-999', 'continue')).status, 404);
-    t.tickets.setStatus(ticket.id, 'stopped');
+    // Stop works on an open ticket; a second stop is a conflict; continue works on any stopped ticket.
+    const stop = await cap(ticket.id, 'stop');
+    assert.equal(stop.status, 200);
+    assert.equal(((await stop.json()) as { status: string }).status, 'stopped');
+    assert.equal((await cap(ticket.id, 'stop')).status, 409);
     const r = await cap(ticket.id, 'continue');
     assert.equal(r.status, 200);
     const body = await r.json() as { status: string; turnCap: number };

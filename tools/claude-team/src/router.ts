@@ -79,12 +79,12 @@ export class Router {
     return this.desk.open(author, title);
   }
 
-  /** Answers the cap card. Throws `Conflict` unless the ticket is stopped. */
+  /** Reopens a stopped ticket (answering its cap card, if open). Throws `Conflict` unless the ticket is stopped. */
   continueTicket(id: string): Ticket {
     return this.desk.continueTicket(id);
   }
 
-  /** Answers the cap card. Throws `Conflict` unless the ticket is stopped. */
+  /** Stops an open ticket or answers its cap card. Throws `Conflict` when it is already stopped with no cap card open. */
   stopTicket(id: string): Ticket {
     return this.desk.stopTicket(id);
   }

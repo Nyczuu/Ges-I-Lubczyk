@@ -67,6 +67,9 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   `system`. Answer it with `continue` (adds 30 turns and gives the PM a turn to hand the work on) or `stop`, via the card in the UI or
   `POST /api/tickets/<id>/cap {"action":"continue"|"stop"}`. A normal reply to it is refused. Like other questions to
   you, it is mirrored into `dm-piotr`.
+- **Stop and continue.** The ticket header has a `stop` button (click it again, as `stop ticket`, to confirm); a
+  stopped ticket's queued turns are dropped, as at the cap. A stopped ticket shows `continue` in its header, which
+  calls the same cap API. A ticket's waiting dot shows only while a cap card or a question to you is open.
 - **Per-turn limit.** A persona turn also stops at its `turnsPerTask` (CLI max turns). The channel then gets a `system`
   line ("could not finish") and, in a ticket, the persona gets one automatic continuation turn (counted against the
   ticket cap). If that continuation hits the limit too, nothing else happens until you message the persona, for

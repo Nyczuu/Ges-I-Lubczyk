@@ -62,9 +62,12 @@ export function visibleMessages(list: Message[], mode: FeedMode): Message[] {
   return mode === 'transcript' ? list : list.filter((m) => TIMELINE.has(m.kind));
 }
 
-/** True when the ticket has an open question to the developer or is stopped (its cap reached or stopped by you). */
+/**
+ * True while the ticket has an open question to the developer, its cap card included. A stopped ticket alone does
+ * not wait: its header shows a continue button.
+ */
 export function waitsOnYou(s: UiState, ticketId: string): boolean {
-  return s.tickets[ticketId]?.status === 'stopped' || s.questions.some((q) => q.channel === ticketId);
+  return s.questions.some((q) => q.channel === ticketId);
 }
 
 const MIRROR = / asks you in ([A-Za-z][A-Za-z0-9]*-\d{3,}): /;

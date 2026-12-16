@@ -115,14 +115,15 @@ function App() {
     }
   }, [openChannel]);
 
-  // The cap card is answered only through the cap API; the WS `ticket` and `message` events update state.
+  // The cap card and the header's stop / continue go through the cap API; the WS `ticket` and `message` events update state.
   const cap = useCallback(async (action: CapAction) => {
     if (!ticket) return;
     try {
       await api.cap(ticket.id, action);
       setError('');
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? `${ticket.key} is not stopped` : `could not ${action}: ${(e as Error).message}`);
+      // A 409 carries the server's reason, e.g. "GIL-006 is not stopped" or "GIL-006 is already stopped".
+      setError(e instanceof ApiError && e.status === 409 ? e.message : `could not ${action}: ${(e as Error).message}`);
     }
   }, [ticket]);
 

@@ -40,7 +40,7 @@ export const api = {
     call<Message>('POST', `/api/channels/${enc(channel)}/messages`, replyTo ? { text, replyTo } : { text }),
   tickets: () => call<Ticket[]>('GET', '/api/tickets'),
   questions: () => call<Message[]>('GET', '/api/questions?status=open'),
-  /** Answers a ticket's turn-cap card; 409 when the ticket is not stopped. */
+  /** Stops a ticket or continues a stopped one (answering its cap card, if open); 409 when that does not fit its status. */
   cap: (ticket: string, action: 'continue' | 'stop') => call<Ticket>('POST', `/api/tickets/${enc(ticket)}/cap`, { action }),
   pending: () => call<Agreement[]>('GET', '/api/agreements?status=pending'),
   accepted: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements`),

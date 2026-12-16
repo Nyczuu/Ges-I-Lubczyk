@@ -110,7 +110,7 @@ export function Chat(props: Props) {
   return (
     <main class="chat" aria-label={label}>
       {ticket ? (
-        <TicketHeader ticket={ticket} mode={mode} onToggle={props.onToggleFeed} />
+        <TicketHeader ticket={ticket} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} />
       ) : (
         <header class="hd">
           <h1>{persona?.name}</h1>
