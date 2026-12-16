@@ -345,6 +345,20 @@ of the developer tracking that alone.
   - the overlap check result;
   - its source (marketplace and plugin);
   - *add / skip*.
+- **Sources beyond installed marketplaces.** R&D searches these in addition to the developer's
+  installed marketplaces:
+  - GitHub repositories tagged with plugin and skill topics (e.g. `claude-code-plugin`), and
+    repositories that carry `.claude-plugin/marketplace.json`, searched read-only with `gh search`;
+  - the organisation's plugin catalog, where available;
+  - curated lists and articles found by web search.
+- **Trending is measured, not read off a page.** Each sweep stores star and last-push snapshots per
+  repository. "Trending" is the growth between sweeps; an absolute star count alone is not trending.
+- **Trust check before anything is suggested.** Stars can be gamed, and plugins from outside the known
+  marketplaces are untrusted code that runs with the developer's permissions.
+  - The AI Engineer reads the plugin's source (hooks, scripts, MCP servers, requested permissions) before
+    suggesting it.
+  - The card shows a trust level: known marketplace / reviewed third party / unreviewed. Unreviewed
+    plugins are never suggested.
 - **Accepting a card.** An added skill becomes a `uses` pointer in the persona file, and the change log
   records it.
 - **Installing is the developer's step.** Installing third-party plugin code changes the developer's
