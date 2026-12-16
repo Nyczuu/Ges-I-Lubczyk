@@ -184,6 +184,11 @@ export class TicketDesk {
     const updated = this.d.tickets.extendCap(id, CAP_EXTENSION);
     this.system(id, 'status', `Ticket continued with ${CAP_EXTENSION} more turns.`, this.lastCapCard(id));
     this.emitTicket(updated);
+    // Turns dropped while stopped are gone, so the PM picks the work up again.
+    const pm = this.persona(updated.members[0]!);
+    if (pm) {
+      this.host.enqueue(pm, id, `[${updated.key} · team note] The developer continued the ticket after the turn cap. Use read_channel and hand the work on.`);
+    }
     return updated;
   }
 

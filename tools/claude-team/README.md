@@ -64,7 +64,7 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   line, tagged with the asking persona and the ticket, also appears in `dm-piotr`. Answer with a reply to the
   question (`replyTo`); the asking persona runs next.
 - **Cap card.** At `--ticket-turn-cap` persona turns the ticket stops and the channel gets a cap question from
-  `system`. Answer it with `continue` (adds 30 turns) or `stop`, via the card in the UI or
+  `system`. Answer it with `continue` (adds 30 turns and gives the PM a turn to hand the work on) or `stop`, via the card in the UI or
   `POST /api/tickets/<id>/cap {"action":"continue"|"stop"}`. A normal reply to it is refused.
 - **Per-turn limit.** A persona turn also stops at its `turnsPerTask` (CLI max turns). The channel then gets a `system`
   line ("could not finish") and, in a ticket, the persona gets one automatic continuation turn (counted against the

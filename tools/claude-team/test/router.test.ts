@@ -583,10 +583,15 @@ test('continue extends the cap and delivery resumes', async () => {
   const cont = log.list(CH).at(-1)!;
   assert.equal(cont.kind, 'status');
   assert.equal(cont.text, 'Ticket continued with 30 more turns.');
+  await router.idle();
+  // Continuing resumes the ticket through the PM.
+  assert.equal(calls.length, 2);
+  assert.equal(who(calls[1]), 'piotr');
+  assert.equal(calls[1].input, '[GIL-001 · team note] The developer continued the ticket after the turn cap. Use read_channel and hand the work on.');
   router.send(CH, 'c');
   await router.idle();
-  assert.equal(calls.length, 2);
-  assert.ok(calls[1].input.endsWith('\nc'));
+  assert.equal(calls.length, 3);
+  assert.ok(calls[2].input.endsWith('\nc'));
 });
 
 test('stop keeps the ticket stopped', async () => {
