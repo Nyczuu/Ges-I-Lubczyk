@@ -2,13 +2,6 @@ name: Lint AI Harness
 
 on:
   pull_request:
-    paths:
-      - '.claude/**'
-      - 'Docs/**'
-      - 'AGENTS.md'
-      - 'CLAUDE.md'
-      - '.github/scripts/lint-ai-harness.py'
-      - '.github/workflows/05.lint-ai-harness.yml'
   push:
     branches: [ develop ]
     paths:
@@ -24,7 +17,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check for relevant changes
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            harness:
+              - '.claude/**'
+              - 'Docs/**'
+              - 'AGENTS.md'
+              - 'CLAUDE.md'
+              - '.github/scripts/lint-ai-harness.py'
+              - '.github/workflows/05.lint-ai-harness.yml'
       - name: Install PyYAML
+        if: steps.filter.outputs.harness == 'true'
         run: pip install pyyaml
       - name: Lint harness files
+        if: steps.filter.outputs.harness == 'true'
         run: python3 .github/scripts/lint-ai-harness.py
