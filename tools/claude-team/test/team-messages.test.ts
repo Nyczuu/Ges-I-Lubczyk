@@ -66,8 +66,8 @@ test('rejects missing field', () => {
 });
 
 test('rejects unknown addressee and self-address', () => {
-  assert.deepEqual(validateTeamMessage({ type: 'question', to: 'zed', text: 'q', blocking: true }, ctx(a)), { ok: false, error: 'unknown addressee "zed"' });
-  assert.deepEqual(validateTeamMessage({ type: 'handoff', to: 'you', text: 'q', ref: 'r' }, ctx(a)), { ok: false, error: 'unknown addressee "you"' });
+  assert.deepEqual(validateTeamMessage({ type: 'question', to: 'zed', text: 'q', blocking: true }, ctx(a)), { ok: false, error: 'unknown addressee "zed"; use one of: a, b, you' });
+  assert.deepEqual(validateTeamMessage({ type: 'handoff', to: 'you', text: 'q', ref: 'r' }, ctx(a)), { ok: false, error: 'unknown addressee "you"; use one of: a, b' });
   const self = validateTeamMessage({ type: 'question', to: 'a', text: 'q', blocking: true }, ctx(a));
   assert.equal(self.ok, false);
 });
