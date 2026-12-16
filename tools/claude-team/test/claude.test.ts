@@ -137,3 +137,19 @@ test('runner kills a hung turn after the timeout and resolves once', async () =>
   assert.equal(r.text, 'Stopped: turn timed out after 1 min.');
   assert.ok(Date.now() - started < 5000);
 });
+
+test('a throwing onEvent consumer does not crash the runner', async () => {
+  process.env.FAKE_STREAM = fixture('stream-ok.jsonl');
+  process.env.FAKE_EXIT = '0';
+  delete process.env.FAKE_HANG;
+  delete process.env.FAKE_ARGV_OUT;
+  const seen: string[] = [];
+  const r = await runTurn({
+    bin: process.execPath, args: [FAKE], cwd: process.cwd(), input: 'hello', maxTurns: 20,
+    onEvent: (e) => { seen.push(e.kind); if (e.kind === 'init') throw new Error('EBUSY: rename locked'); },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.text, 'Hi, I am Bartek.');
+  assert.equal(r.sessionCreated, true);
+  assert.ok(seen.includes('result'));
+});

@@ -71,7 +71,13 @@ export function runTurn(o: RunOptions): Promise<RunResult> {
         const newTurn = e.kind === 'assistant-turn' && (e.id === undefined || e.id !== lastTurnId);
         if (e.kind === 'assistant-turn') lastTurnId = e.id;
         if (newTurn) turns++;
-        o.onEvent(e);
+        // A consumer failure (e.g. a locked state file on Windows) must not crash the server
+        // or leave the turn unresolved; the turn's own outcome still decides the result.
+        try {
+          o.onEvent(e);
+        } catch (err) {
+          console.error(`claude-team: event handler failed: ${(err as Error).message}`);
+        }
         if (newTurn && turns > o.maxTurns) {
           finish({ ok: false, text: `Stopped: turn cap of ${o.maxTurns} reached.` });
           rl.close();
