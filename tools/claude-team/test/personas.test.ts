@@ -34,11 +34,23 @@ Calm.
 Works.
 `;
 
-test('loads repo personas', () => {
+test('loads all six personas', () => {
   const ps = loadPersonas('personas');
-  assert.deepEqual(ps.map((p) => p.id), ['bartek', 'kasia']);
-  assert.equal(ps[0].traits.selfReview, 'full-reviewer');
-  assert.ok(ps[0].character.includes('Asks why'));
+  assert.deepEqual(ps.map((p) => p.id), ['ada', 'bartek', 'kasia', 'ola', 'piotr', 'tomek']);
+  const bartek = ps.find((p) => p.id === 'bartek')!;
+  assert.equal(bartek.traits.selfReview, 'full-reviewer');
+  assert.ok(bartek.character.includes('Asks why'));
+  const roles = Object.fromEntries(ps.map((p) => [p.id, p.role]));
+  assert.deepEqual(roles, { ada: 'Architect', bartek: 'Developer', kasia: 'QA', ola: 'PO', piotr: 'PM', tomek: 'TechLead' });
+});
+
+test('handoff contracts end the duties of piotr, ola and tomek', () => {
+  const ps = loadPersonas('personas');
+  const duties = (id: string) => ps.find((p) => p.id === id)!.duties;
+  assert.match(duties('piotr'), /Handoff contract: to PO, the goal in the developer's words and links to related tickets\.$/);
+  assert.match(duties('ola'), /Handoff contract: to TechLead, the spec at Status Ready \(`ref` = the spec file\) plus the open questions in `open`\.$/);
+  assert.match(duties('tomek'), /Handoff contract: to PM, the refined spec \(`ref`\) plus the decisions taken\.$/);
+  assert.match(duties('ada'), /never edits files\.$/);
 });
 
 test('parses a valid persona', () => {

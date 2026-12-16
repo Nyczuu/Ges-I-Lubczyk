@@ -95,6 +95,7 @@ test('renders identity, character, duties and harness pointers in order', () => 
     '## How you work',
     '## Harness you use',
     '## Agreements in force',
+    '## My other work',
     '## Team protocol',
   ]);
   assert.ok(prompt.includes('Asks why before changing an approach.'));
@@ -126,4 +127,27 @@ test('compact instruction uses the persona focus', () => {
     compactInstruction(bartek),
     '/compact Keep: current plan step; files touched; failing tests; in-progress decisions with their why. Drop: raw tool output; full diffs.',
   );
+});
+
+const ticketCtx = {
+  ticket: {
+    id: 'gil-006', key: 'GIL-006', title: 'Ingredients', openedBy: 'piotr', at: '2026-12-16T10:00:00.000Z',
+    status: 'open' as const, members: ['piotr', 'ola'], turnsUsed: 0, turnCap: 60,
+  },
+  digest: '- GIL-007 Other (open): no messages yet',
+};
+
+test('ticket prompt has the protocol section', () => {
+  const prompt = buildSystemPrompt(persona('ola'), [], ticketCtx);
+  const text = 'You are working in ticket GIL-006: Ingredients. Nothing in your final reply reaches anyone; pass everything through post_message. Use exactly one type per message: question (to a persona or the developer), answer (reply to a question), handoff (what is done, where it is, what is still open), proposal or decision (what, why, which alternative you rejected), status. Point at files instead of summarising them. Keep each message under 150 words. Never acknowledge or thank; there is no message type for that.';
+  assert.ok(prompt.endsWith(`## Ticket protocol\n${text}`));
+  const headings = prompt.split('\n').filter((l) => l.startsWith('#'));
+  assert.deepEqual(headings.slice(-3), ['## My other work', '## Team protocol', '## Ticket protocol']);
+  assert.ok(prompt.includes('## My other work\n- GIL-007 Other (open): no messages yet\n'));
+});
+
+test('dm prompt has no ticket section', () => {
+  const prompt = buildSystemPrompt(bartek, []);
+  assert.ok(!prompt.includes('## Ticket protocol'));
+  assert.ok(prompt.includes('## Agreements in force\n- none yet\n\n## My other work\n- none\n\n## Team protocol'));
 });

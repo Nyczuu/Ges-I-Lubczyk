@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildArgs } from '../src/claude/args.ts';
+import { buildArgs, teamTools } from '../src/claude/args.ts';
 import { parseLine } from '../src/claude/stream.ts';
 import type { RunEvent } from '../src/claude/stream.ts';
 import { runTurn } from '../src/claude/runner.ts';
@@ -43,9 +43,11 @@ test('first turn uses session-id, later resume', () => {
   const later = buildArgs({ ...base, started: true });
   assert.ok(later.includes('--resume'));
   assert.ok(!later.includes('--session-id'));
-  assert.equal(first.at(-1), 'mcp__team__propose_agreement');
   const i = first.indexOf('--allowedTools');
-  assert.deepEqual(first.slice(i + 1), ['Read', 'Grep', 'Bash(dotnet build:*)', 'mcp__team__propose_agreement']);
+  assert.deepEqual(first.slice(i + 1), [
+    'Read', 'Grep', 'Bash(dotnet build:*)',
+    'mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel',
+  ]);
   assert.equal(first[0], '-p');
   assert.deepEqual(first.slice(1, 4), ['--output-format', 'stream-json', '--verbose']);
   assert.ok(first.join(' ').includes('--model sonnet --effort high --permission-mode dontAsk'));
@@ -152,4 +154,11 @@ test('a throwing onEvent consumer does not crash the runner', async () => {
   assert.equal(r.text, 'Hi, I am Bartek.');
   assert.equal(r.sessionCreated, true);
   assert.ok(seen.includes('result'));
+});
+
+test('PM gets open_ticket, others do not', () => {
+  const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel'];
+  assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket']);
+  assert.deepEqual(teamTools({ ...persona, role: 'PO' }), common);
+  assert.deepEqual(teamTools(persona), common);
 });

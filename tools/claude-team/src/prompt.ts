@@ -1,4 +1,4 @@
-import type { Agreement, Persona, Traits } from './types.ts';
+import type { Agreement, Persona, Ticket, Traits } from './types.ts';
 
 const PLAN_LINES: Record<Traits['plan'], string | undefined> = {
   'per-unit': 'Before changing code, post a short plan naming the files you will change.',
@@ -41,7 +41,19 @@ function agreementLine(a: Agreement): string {
   return `- ${a.rule} (because ${a.why}; agreed with ${a.withWhom} in ${a.channel}, ${a.at.slice(0, 10)})`;
 }
 
-export function buildSystemPrompt(p: Persona, accepted: Agreement[]): string {
+function ticketProtocol(t: Ticket): string {
+  return `You are working in ticket ${t.key}: ${t.title}. Nothing in your final reply reaches anyone; pass everything through post_message. `
+    + 'Use exactly one type per message: question (to a persona or the developer), answer (reply to a question), '
+    + 'handoff (what is done, where it is, what is still open), proposal or decision (what, why, which alternative you rejected), status. '
+    + 'Point at files instead of summarising them. Keep each message under 150 words. '
+    + 'Never acknowledge or thank; there is no message type for that.';
+}
+
+export function buildSystemPrompt(
+  p: Persona,
+  accepted: Agreement[],
+  ctx?: { ticket?: Ticket; digest: string },
+): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
     'These are pointers; read them, do not restate them.',
@@ -55,7 +67,9 @@ export function buildSystemPrompt(p: Persona, accepted: Agreement[]): string {
     `## How you work\n${howYouWork(p)}`,
     `## Harness you use\n${harness}`,
     `## Agreements in force\n${agreements}`,
+    `## My other work\n${ctx?.digest ?? '- none'}`,
     `## Team protocol\n${TEAM_PROTOCOL}`,
+    ...(ctx?.ticket ? [`## Ticket protocol\n${ticketProtocol(ctx.ticket)}`] : []),
   ].join('\n\n');
 }
 

@@ -8,6 +8,16 @@ export interface ArgsInput {
   mcpConfigFile: string;
 }
 
+/** MCP tools every persona gets; the PM additionally opens tickets. */
+export function teamTools(p: Persona): string[] {
+  return [
+    'mcp__team__propose_agreement',
+    'mcp__team__post_message',
+    'mcp__team__read_channel',
+    ...(p.role === 'PM' ? ['mcp__team__open_ticket'] : []),
+  ];
+}
+
 /** CLI args for one headless turn. The message itself goes to stdin, never argv. */
 export function buildArgs(o: ArgsInput): string[] {
   return [
@@ -19,6 +29,6 @@ export function buildArgs(o: ArgsInput): string[] {
     '--permission-mode', 'dontAsk',
     '--mcp-config', o.mcpConfigFile, '--strict-mcp-config',
     // Each tool is its own argv entry: tools contain spaces, e.g. "Bash(dotnet build:*)".
-    '--allowedTools', ...o.persona.tools, 'mcp__team__propose_agreement',
+    '--allowedTools', ...o.persona.tools, ...teamTools(o.persona),
   ];
 }
