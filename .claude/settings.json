@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \".claude/hooks/block-raw-scripting.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-raw-scripting.mjs\""
           }
         ]
       },
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \".claude/hooks/block-forbidden-stack.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-forbidden-stack.mjs\""
           }
         ]
       }

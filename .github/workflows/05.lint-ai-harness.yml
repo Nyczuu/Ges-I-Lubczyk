@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.claude/**'
+      - '.harness/**'
       - 'Docs/**'
       - 'AGENTS.md'
       - 'CLAUDE.md'
@@ -13,6 +14,7 @@ on:
     branches: [ develop ]
     paths:
       - '.claude/**'
+      - '.harness/**'
       - 'Docs/**'
       - 'AGENTS.md'
       - 'CLAUDE.md'

@@ -1,8 +1,9 @@
 # Harness overrides
 
 Deliberate deviations from the shared harness and standards, for this repository only.
-Read at step 0b of every pipeline entry point; validated in CI by
-`$PIPELINE/scripts/lint-config.py`.
+Read at step 0b of every pipeline entry point. Not checked in CI: run
+`$PIPELINE/scripts/lint-config.py` locally after editing (rule IDs resolve only where the
+standards are synced).
 
 Two levels:
 
@@ -33,6 +34,7 @@ NUnit). Rules that hold as written are not listed. A rule marked for another `ar
 - LAYER-3 (Core building blocks) — REPLACE: Docs/Architecture/rules/01-architecture-and-standards.md#Layer map (dependencies point inward only) — Reason: Entity<TId>, handlers, outbox, Minimal API and endpoint filters do not exist here.
 - LAYER-4 (Class type allocation) — REPLACE: Docs/Architecture/rules/02-extensibility-and-plugins.md#Decision tree: where does new functionality go? — Reason: no Modules/*.Common layout; plugin-first placement under src/Plugins/Nop.Plugin.{Group}.{Name}.
 - LAYER-5 (Where do I put this) — REPLACE: Docs/Architecture/rules/02-extensibility-and-plugins.md#Decision tree: where does new functionality go? — Reason: nopCommerce extension points decide placement.
+- LAYER-6 (Behaviour placement (profile-dependent)) — REPLACE: Docs/Architecture/rules/01-architecture-and-standards.md#Layer map (dependencies point inward only) — Reason: the service-orchestrated half holds, but there is no pipeline behaviour owning the transaction and no outbox; services save through IRepository<T>, which publishes the entity events after the write.
 
 ## $STANDARDS — CORE (core concepts)
 
@@ -44,6 +46,7 @@ NUnit). Rules that hold as written are not listed. A rule marked for another `ar
 - ENT-2 (Invariants and domain exceptions) — REPLACE: Docs/Architecture/rules/01-architecture-and-standards.md#Layer map; Docs/Architecture/framework/08-settings-permissions-validation.md#Validation — Reason: entities carry no behaviour; rules are enforced in Nop.Services and validators.
 - ENT-3 (State mutation methods) — REPLACE: Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md#Core building blocks — Reason: entities expose public get/set properties mapped by NopEntityBuilder; services mutate them.
 - ENT-4 (Typed IDs) — DISABLE — Reason: int identity Ids from BaseEntity; no typed GUIDs.
+- ENT-7 (External I/O from the application layer) — REPLACE: Docs/Architecture/rules/01-architecture-and-standards.md#Layer map (dependencies point inward only) — Reason: services do the I/O, as the rule says, but entities have no methods or domain events to call; the outbox order does not apply.
 - ENT-8 (Examples) — DISABLE — Reason: examples built on Entity<TId> and provider method injection.
 
 ## $STANDARDS — HND (application handlers)
@@ -248,6 +251,8 @@ NUnit). Rules that hold as written are not listed. A rule marked for another `ar
 ## $STANDARDS — AUDIT (audit trail)
 
 - AUDIT-2 (Traceability: correlation and actor) — DISABLE — Reason: no CorrelationId chain or actor-bearing domain events; actor traces are nopCommerce's order notes and activity log.
+- AUDIT-1 (What counts as a financial record) — REPLACE: Docs/Architecture/rules/06-technical-considerations.md#Aspects to check here (11. Financial records) — Reason: in a shop every product carries a price; orders, payments, refunds and gift-card balances are financial, catalog prices, discounts and settings are configuration.
+- AUDIT-3 (Financial records are not deleted) — REPLACE: Docs/Architecture/rules/06-technical-considerations.md#Aspects to check here (11. Financial records) — Reason: holds for orders and payments, which nopCommerce already keeps (orders copy their prices); catalog prices are edited in place by design.
 
 ## $STANDARDS — SDK / DOC (SDK design, documentation compliance)
 
@@ -285,6 +290,8 @@ NUnit). Rules that hold as written are not listed. A rule marked for another `ar
 - CONV-7 (Infrastructure as code) — DISABLE — Reason: no infrastructure as code in the repository.
 - CMT-2 (What to remove / avoid) — REPLACE: Docs/Architecture/framework/12-coding-standards.md#Conventions the shared engineering standards would get wrong here (Comments) — Reason: XML docs on every public member and short why-comments are the established convention in core and the repo's plugins.
 - CMT-1 (Scope) — REPLACE: Docs/Architecture/framework/12-coding-standards.md#Conventions the shared engineering standards would get wrong here (Comments) — Reason: production code here is documented, as nopCommerce core is; the rule's scope would strip every file.
+- CMT-3 (Exceptions (keep minimal)) — REPLACE: Docs/Architecture/framework/12-coding-standards.md#Conventions the shared engineering standards would get wrong here (Comments) — Reason: its "no XML docs inside a module" contradicts the documented XML-doc and why-comment convention.
+- CMT-5 (Preferred alternatives to comments in production code) — REPLACE: Docs/Architecture/framework/12-coding-standards.md#Conventions the shared engineering standards would get wrong here (Comments) — Reason: comments are not a last resort here; naming still comes first, but XML docs stay.
 - CMT-4 (Proactive behaviour) — REPLACE: Docs/Architecture/framework/12-coding-standards.md#Conventions the shared engineering standards would get wrong here (Comments) — Reason: a new public type or member gets its XML doc like its siblings, without being asked.
 
 ## $STANDARDS — PS / PROJ / PKG / LIB (scripts, projects, packages)

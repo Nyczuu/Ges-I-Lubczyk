@@ -41,7 +41,9 @@ contains `: ` (YAML parses it as a new mapping), which makes Claude Code drop th
 restart, this is the first thing to check.
 
 CI enforces this via `.github/scripts/lint-ai-harness.py` (`05.lint-ai-harness.yml`), which also checks
-name-to-filename match, tool validity, and that every referenced doc/skill path actually exists.
+name-to-filename match, tool validity, that every skill or agent named in prose resolves, that every `Docs/` path
+referenced from `AGENTS.md`, `CLAUDE.md`, `.claude/` and `.harness/` exists, and that every hook file exists.
+It does not run the plugin's `lint-config.py` (rule IDs in `.harness/overrides.md`): run that locally.
 
 ## Skills are gates, not references
 

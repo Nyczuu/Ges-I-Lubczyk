@@ -18,7 +18,8 @@ tracker:
   # No external tracker: the repository is the tracker. Each ticket is the folder
   # Docs/Specs/<parent folders>/<KEY>/ holding <KEY>.md, with stage artifacts beside it as
   # <KEY>-<stage>.md ($PIPELINE/references/tracker.md, "kind: none"). Keys come from one
-  # repo-wide sequence, GIL-<n>; an Epic's children take GIL-<epic-n>-<nn>.
+  # repo-wide sequence, three digits (GIL-001; the next is the highest existing + 1); an Epic's
+  # children take GIL-<epic>-<nn> (GIL-003-04).
   kind: none
   project: GIL
   fieldNames:
@@ -44,13 +45,23 @@ release:
 # The nopCommerce skills under .claude/skills/, added to what each scope label selects
 # ($PIPELINE/references/task-scope.md §2). The persistence and api labels already reach them
 # through the shadowing routers database-standards-check and api-standards-enforcer. Plugins,
-# theming and deployment have no label of their own, so they load for every Task; each skill
+# theming and deployment have no label of their own, and the api label's changed-file pattern
+# (app.Map*) never matches an MVC controller, so a missed api label is never added later: those
+# skills, and the admin-ui, localization and security checks, load for every Task. Each skill
 # says when it applies and is a no-op otherwise.
 scope:
   skills:
     all:
-      before: [plugin-standards-check, theming-standards-check, deployment-standards-check]
+      before:
+        - plugin-standards-check
+        - theming-standards-check
+        - deployment-standards-check
+        - admin-ui-standards-check
+        - localization-standards-check
+        - security-permissions-check
       after: [upgrade-safety-detector]
+    persistence:
+      after: [migration-standards-check, data-access-standards-check]
     domain:
       before: [entity-extension-check]
     events:

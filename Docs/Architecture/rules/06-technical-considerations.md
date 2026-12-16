@@ -5,7 +5,7 @@
 ## At a glance
 
 - Governs: the nopCommerce-specific technical aspects a Task's refinement must address before it reads `Ready`, on top of the harness checklist.
-- Deviates from: none — repo-specific rules with no shared counterpart.
+- Deviates from: `AUDIT-1` and `AUDIT-3` (audit trail), narrowed by aspect 11 to the shop's money records; the other aspects have no shared counterpart.
 - The one thing to remember: each aspect gets either how it is addressed or `N/A` with a one-line reason, never silence.
 
 Cross-cutting technical aspects a Task in this repo must also address before its refinement reads
@@ -65,6 +65,13 @@ owner instead of restating the rules:
     ships the mechanism — `ProductTag`, `SpecificationAttribute`, `ProductAttribute`, `GenericAttribute`,
     an existing widget zone? Catching this at refinement is the point; `reviewer` catches the same pattern
     at PR review, but by then it is already implemented.
+
+11. **Financial records.** In this shop a financial record is an order, its items and totals, a
+    payment, a refund or a gift-card balance: they are never physically deleted, and a change to one
+    is traced through the order notes or the activity log. Catalog prices, discounts and settings are
+    configuration, edited in place as nopCommerce does; a change to them is not `financial` for the
+    pipeline profile, though a refinement still says whether past orders keep the value they were
+    placed with (they do, since an order copies its prices).
 
 For each item the refinement's `## Technical considerations` states either how it is addressed, or an explicit `N/A` with a one-line
 reason — not silence. Silence is what `refinement-verifier` flags as a gap.

@@ -174,7 +174,7 @@ for source in name_ref_sources:
 # standards doc) by declaring it: <!-- lint-allow-missing: Docs/path/to/file.md -->
 DOC_REF = re.compile(r"Docs/[A-Za-z0-9_\-./]+\.(?:md|mmd)")
 ALLOW_MISSING = re.compile(r"<!--\s*lint-allow-missing:\s*(Docs/[A-Za-z0-9_\-./]+\.(?:md|mmd))\s*-->")
-ref_sources = [ROOT / "AGENTS.md", ROOT / "CLAUDE.md"]
+ref_sources = [ROOT / "AGENTS.md", ROOT / "CLAUDE.md", *sorted((ROOT / ".harness").glob("*.md"))]
 # Compare parts relative to ROOT — the repo itself may be checked out inside a
 # .claude/worktrees/ directory, which must not disable the scan.
 ref_sources += sorted(

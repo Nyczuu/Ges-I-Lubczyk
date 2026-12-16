@@ -32,8 +32,14 @@ process.stdin.on("end", () => {
   // Matches `python3 -c`, `python -c`, `node -e`, `node --eval` as a standalone
   // invocation (start of command or after a shell separator), not as a substring of an
   // unrelated word.
+  // Quoted text (a grep pattern, a commit message, a heredoc body) is data, not a command:
+  // blank it out first so a grep pattern naming one of these is not mistaken for a call.
+  const unquoted = command
+    .replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, " ")
+    .replace(/'[^']*'/g, "''")
+    .replace(/"(?:\\.|[^"\\])*"/g, '""');
   const pattern = /(^\s*|[;&]\s*|\|\|\s*|&&\s*|\|\s*)(python(?:3(?:\.\d+)?)?|node)\s+(-c\b|-e\b|--eval\b)/;
-  if (pattern.test(command)) {
+  if (pattern.test(unquoted)) {
     console.log(
       JSON.stringify({
         hookSpecificOutput: {
@@ -41,10 +47,10 @@ process.stdin.on("end", () => {
           permissionDecision: "deny",
           permissionDecisionReason:
             "Raw python/node one-liners (-c/-e/--eval) are blocked for data " +
-            "processing, parsing, or computation in this repo - use context-mode's " +
-            "ctx_execute or ctx_batch_execute instead, which keeps raw tool output " +
-            "out of the conversation (this is exactly the case context-mode exists " +
-            "for). If this genuinely isn't data processing (e.g. checking an " +
+            "processing, parsing, or computation in this repo. Use context-mode's " +
+            "ctx_execute or ctx_batch_execute when it is installed; otherwise write " +
+            "the script to a file (or feed it through a heredoc: python - <<'EOF') " +
+            "and run that. If this genuinely isn't data processing (e.g. checking an " +
             "installed version), rephrase the command without -c/-e/--eval.",
         },
       }),
