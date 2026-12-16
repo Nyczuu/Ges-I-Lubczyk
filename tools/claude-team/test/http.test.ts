@@ -374,6 +374,8 @@ test('open questions endpoint excludes answered ones', async () => {
     const answered = ask('answered');
     const open = ask('still open');
     t.log.append({ channel: ticket.id, author: 'you', kind: 'text', text: 'yes', replyTo: answered.id });
+    // A system line pointing at a persona's question does not close it.
+    t.log.append({ channel: ticket.id, author: 'system', kind: 'status', text: 'noted', replyTo: open.id });
     t.log.append({ channel: ticket.id, author: 'piotr', kind: 'team', type: 'question', to: 'ola', blocking: false, text: 'to a persona' });
     const r = await t.call('GET', '/api/questions?status=open');
     assert.equal(r.status, 200);

@@ -148,10 +148,35 @@ test('loaded questions drop the ones already answered in the fetched log', () =>
   let s = reduce(loaded(), { type: 'message', message: question('q3') });
   s = reduce(s, {
     type: 'loaded', personas: s.personas, pending: [], accepted: [], tickets: [ticket()],
-    messages: { 'gil-006': [question('q1'), question('q3'), { ...msg('r3', 'gil-006', 'system'), kind: 'status', replyTo: 'q3' }] },
+    messages: { 'gil-006': [question('q1'), question('q3'), { ...msg('r3', 'gil-006', 'you'), replyTo: 'q3' }] },
     questions: [question('q1')],
   });
   assert.deepEqual(s.questions.map((q) => q.id), ['q1']);
+});
+
+test('only your reply, an answer, or a system line on the cap card closes a question (same rule as the server)', () => {
+  let s = reduce(loaded(), { type: 'ticket', ticket: ticket() });
+  s = reduce(s, { type: 'message', message: question('q1') });
+  // A system line or a persona's follow-up pointing at a persona's question leaves it open.
+  s = reduce(s, { type: 'message', message: { ...msg('s1', 'gil-006', 'system'), kind: 'status', replyTo: 'q1' } });
+  s = reduce(s, { type: 'message', message: question('f1', { author: 'ola', to: 'bartek', replyTo: 'q1' }) });
+  assert.deepEqual(s.questions.map((q) => q.id), ['q1']);
+  s = reduce(s, { type: 'message', message: { ...question('a1', { author: 'ola', to: 'bartek' }), type: 'answer', replyTo: 'q1' } });
+  assert.deepEqual(s.questions, []);
+
+  // The cap card closes on the system line that answers it.
+  s = reduce(s, { type: 'message', message: question('cap', { author: 'system', options: ['continue', 'stop'] }) });
+  assert.deepEqual(s.questions.map((q) => q.id), ['cap']);
+  s = reduce(s, { type: 'message', message: { ...msg('s2', 'gil-006', 'system'), kind: 'status', replyTo: 'cap' } });
+  assert.deepEqual(s.questions, []);
+
+  // A reload applies the same rule to the fetched log.
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, pending: [], accepted: [], tickets: [ticket()],
+    messages: { 'gil-006': [question('q9'), { ...msg('s9', 'gil-006', 'system'), kind: 'status', replyTo: 'q9' }] },
+    questions: [question('q9')],
+  });
+  assert.deepEqual(s.questions.map((q) => q.id), ['q9']);
 });
 
 test('feed mode toggles per channel', () => {

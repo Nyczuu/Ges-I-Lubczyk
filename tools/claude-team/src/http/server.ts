@@ -9,6 +9,7 @@ import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import type { ChannelLog } from '../state/channels.ts';
 import type { TicketStore } from '../state/tickets.ts';
+import { isOpenQuestionToYou } from '../team/questions.ts';
 import type { Message, Persona, TeamEvent, Ticket } from '../types.ts';
 
 export interface ServerDeps {
@@ -91,8 +92,6 @@ export function createServer(deps: ServerDeps): http.Server {
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'body must be an object');
     return v as Record<string, unknown>;
   };
-  const isOpenQuestion = (q: Message, log: Message[]): boolean =>
-    q.kind === 'team' && q.type === 'question' && q.to === 'you' && !log.some((m) => m.replyTo === q.id);
 
   const send = (res: http.ServerResponse, status: number, body: unknown): void => {
     const data = JSON.stringify(body);
@@ -239,7 +238,7 @@ export function createServer(deps: ServerDeps): http.Server {
       const open: Message[] = [];
       for (const t of deps.tickets.list()) {
         const log = deps.log.list(t.id);
-        open.push(...log.filter((m) => isOpenQuestion(m, log)));
+        open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
       }
       return send(res, 200, open);
     }

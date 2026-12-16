@@ -1,5 +1,9 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
 import type { Agreement, Message, Persona, TeamEvent, Ticket } from '../../src/types.ts';
+// The open-question rule is shared with the server: src/team/questions.ts is its one definition.
+import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
+
+export { isCapCard, isQuestionToYou };
 
 /** A persona as GET /api/personas returns it: no file path, plus its direct channel. */
 export type PersonaView = Omit<Persona, 'file'> & { channel: string };
@@ -58,16 +62,6 @@ export function visibleMessages(list: Message[], mode: FeedMode): Message[] {
   return mode === 'transcript' ? list : list.filter((m) => TIMELINE.has(m.kind));
 }
 
-/** A typed question addressed to the developer. */
-export function isQuestionToYou(m: Message): boolean {
-  return m.kind === 'team' && m.type === 'question' && m.to === 'you';
-}
-
-/** The system's turn-cap question; answered only through the cap API. */
-export function isCapCard(m: Message): boolean {
-  return isQuestionToYou(m) && m.author === 'system';
-}
-
 /** True when the ticket has an open question to the developer or is stopped (its cap reached or stopped by you). */
 export function waitsOnYou(s: UiState, ticketId: string): boolean {
   return s.tickets[ticketId]?.status === 'stopped' || s.questions.some((q) => q.channel === ticketId);
@@ -82,9 +76,9 @@ export function mirrorTicket(m: Message, tickets: Record<string, Ticket>): Ticke
   return key ? Object.values(tickets).find((t) => t.key === key) : undefined;
 }
 
-/** Drops every question some message in `messages` replies to. */
+/** Drops every question some message in `messages` closes. */
 function stillOpen(questions: Message[], messages: Record<string, Message[]>): Message[] {
-  return questions.filter((q) => !(messages[q.channel] ?? []).some((m) => m.replyTo === q.id));
+  return questions.filter((q) => !(messages[q.channel] ?? []).some((m) => closesQuestion(m, q)));
 }
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -129,8 +123,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
       const unread = m.channel !== s.open && m.author !== 'you' && m.kind !== 'activity'
         ? { ...s.unread, [m.channel]: true }
         : s.unread;
-      let questions = m.replyTo ? s.questions.filter((q) => q.id !== m.replyTo) : s.questions;
-      if (isQuestionToYou(m) && !list.some((x) => x.replyTo === m.id)) questions = [...questions, m];
+      let questions = m.replyTo ? s.questions.filter((q) => !closesQuestion(m, q)) : s.questions;
+      if (isQuestionToYou(m) && !list.some((x) => closesQuestion(x, m))) questions = [...questions, m];
       return { ...s, messages: { ...s.messages, [m.channel]: [...list, m] }, unread, questions };
     }
     case 'status': {

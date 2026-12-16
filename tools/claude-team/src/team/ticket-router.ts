@@ -3,6 +3,7 @@ import { nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Message, Persona, Ticket } from '../types.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
+import { isOpenQuestionToYou } from './questions.ts';
 
 /** The caller is not allowed to do this (HTTP 403). */
 export class Forbidden extends Error {
@@ -34,12 +35,6 @@ export interface DeskHost {
 const CAP_EXTENSION = 30;
 const READY_FOR_GATE = 'Ready for the spec gate';
 const MENTION = /^@([a-z0-9][a-z0-9-]*)(?:\s+|$)/;
-
-/** A question to the developer that no later developer message or answer points at. */
-function isOpenQuestionToYou(q: Message, log: Message[]): boolean {
-  return q.kind === 'team' && q.type === 'question' && q.to === 'you'
-    && !log.some((m) => m.replyTo === q.id && (m.author === 'you' || m.type === 'answer'));
-}
 
 /** Ticket-channel rules: who a message goes to, membership, questions to the developer, and the turn cap. */
 export class TicketDesk {

@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts", "../src/types.ts"]
+  "include": ["src", "vite.config.ts", "../src/types.ts", "../src/team/questions.ts"]
 }
