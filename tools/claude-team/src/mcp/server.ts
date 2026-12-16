@@ -95,7 +95,9 @@ server.registerTool(
   async ({ channel: ch, ...message }) => {
     const r = await callBackend('/internal/messages', { method: 'POST', body: { persona, channel: ch ?? channel, message } });
     if (!r.ok) return r.result;
-    return text(r.json?.escalated === true ? 'Escalated to the developer after two rounds.' : 'Posted.');
+    // The id lets the persona point a later answer or follow-up (`replyTo`) at this message.
+    const id = String(r.json?.message?.id ?? '');
+    return text(r.json?.escalated === true ? `Escalated to the developer after two rounds (${id}).` : `Posted ${id}.`);
   },
 );
 
@@ -108,7 +110,7 @@ const hhmm = (iso: string): string => {
 server.registerTool(
   'read_channel',
   {
-    description: 'Read recent messages of a channel (default: the current one), oldest first.',
+    description: 'Read recent messages of a channel (default: the current one), oldest first. Each line starts with the message id, for replyTo.',
     inputSchema: { channel: short.optional(), limit: z.number().int().min(1).max(100).optional() },
   },
   async ({ channel: ch, limit }) => {
@@ -118,7 +120,7 @@ server.registerTool(
     if (!r.ok) return r.result;
     if (!Array.isArray(r.json)) return fail('Backend returned an unexpected response.');
     const lines = r.json.map(
-      (m: any) => `${hhmm(m.at)} ${authorName(String(m.author))} ${m.type ?? m.kind}: ${String(m.text).replace(/\s*[\r\n]+\s*/g, ' ')}`,
+      (m: any) => `${m.id} ${hhmm(m.at)} ${authorName(String(m.author))} ${m.type ?? m.kind}: ${String(m.text).replace(/\s*[\r\n]+\s*/g, ' ')}`,
     );
     return text(lines.join('\n'));
   },

@@ -111,15 +111,15 @@ test('post_message forwards and reports escalation', async () => {
   await withServer(201, async (client, seen) => {
     const r: any = await client.callTool({ name: 'post_message', arguments: { type: 'question', to: 'ola', text: 'which?', blocking: true, options: ['a', 'b'] } });
     assert.notEqual(r.isError, true);
-    assert.equal(r.content[0].text, 'Escalated to the developer after two rounds.');
+    assert.equal(r.content[0].text, 'Escalated to the developer after two rounds (m-9).');
     assert.equal(seen.url, '/internal/messages');
     assert.equal(seen.token, 'tok');
     assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', message: { type: 'question', to: 'ola', text: 'which?', blocking: true, options: ['a', 'b'] } });
-  }, undefined, { escalated: true });
+  }, undefined, { escalated: true, message: { id: 'm-9' } });
   await withServer(201, async (client) => {
     const r: any = await client.callTool({ name: 'post_message', arguments: { type: 'status', text: 'done' } });
-    assert.equal(r.content[0].text, 'Posted.');
-  });
+    assert.equal(r.content[0].text, 'Posted m-10.');
+  }, undefined, { escalated: false, message: { id: 'm-10' } });
 });
 
 test('post_message posts to an explicit channel', async () => {
@@ -165,7 +165,7 @@ test('read_channel renders lines', async () => {
     const hhmm = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
     assert.equal(
       r.content[0].text,
-      `${hhmm(msgs[0].at)} Developer text: hi there\n${hhmm(msgs[1].at)} Ola question: which?`,
+      `1 ${hhmm(msgs[0].at)} Developer text: hi there\n2 ${hhmm(msgs[1].at)} Ola question: which?`,
     );
   }, undefined, msgs);
 });

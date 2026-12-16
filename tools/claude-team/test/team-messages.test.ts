@@ -121,24 +121,24 @@ test('third question in a thread escalates to the developer', () => {
 test('renders handoff for the addressee input', () => {
   const m = msg({ id: 'h', type: 'handoff', author: 'a', to: 'b', text: 'Spec is ready.', ref: 'Docs/Specs/GIL-006/spec.md', open: 'naming' });
   assert.equal(renderForInput(m, { personas, ticket }),
-    '[GIL-006 · from Ala (PM) · handoff]\nSpec is ready.\nref: Docs/Specs/GIL-006/spec.md\nopen: naming');
+    '[GIL-006 · id h · from Ala (PM) · handoff]\nSpec is ready.\nref: Docs/Specs/GIL-006/spec.md\nopen: naming');
 });
 
 test('renders question with options and reply context', () => {
   const qm = msg({ id: 'q1', type: 'question', text: 'Which?' });
   const m = msg({ id: 'a1', type: 'answer', author: 'b', text: 'First.', replyTo: 'q1' });
   assert.equal(renderForInput(m, { personas, ticket, question: qm }),
-    '[GIL-006 · from Bob (Developer) · answer]\nFirst.\nin reply to: "Which?"');
+    '[GIL-006 · id a1 · from Bob (Developer) · answer]\nFirst.\nin reply to: "Which?"');
   const q = msg({ id: 'q2', type: 'question', text: 'Pick', blocking: true, options: ['x', 'y'] });
   assert.equal(renderForInput(q, { personas, ticket }),
-    '[GIL-006 · from Ala (PM) · question]\nPick\nblocking: yes\noptions: x | y');
+    '[GIL-006 · id q2 · from Ala (PM) · question]\nPick\nblocking: yes\noptions: x | y');
 });
 
 test('renders developer message and developer answer', () => {
   const dev = msg({ id: 'd1', author: 'you', kind: 'text', text: 'Go ahead.' });
-  assert.equal(renderForInput(dev, { personas, ticket }), '[GIL-006 · from the developer]\nGo ahead.');
+  assert.equal(renderForInput(dev, { personas, ticket }), '[GIL-006 · id d1 · from the developer]\nGo ahead.');
   const qm = msg({ id: 'q1', type: 'question', text: 'q'.repeat(100) });
   const ans = msg({ id: 'd2', author: 'you', kind: 'text', text: 'Option 2', replyTo: 'q1' });
   assert.equal(renderForInput(ans, { personas, ticket, question: qm }),
-    `[GIL-006 · the developer answered your question "${'q'.repeat(80)}"]\nOption 2`);
+    `[GIL-006 · id d2 · the developer answered your question "${'q'.repeat(80)}"]\nOption 2`);
 });

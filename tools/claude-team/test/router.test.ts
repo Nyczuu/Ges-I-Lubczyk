@@ -304,7 +304,7 @@ test('developer message in a ticket goes to the PM', async () => {
   await router.idle();
   assert.equal(calls.length, 1);
   assert.equal(who(calls[0]), 'piotr');
-  assert.equal(calls[0].input, '[GIL-001 · from the developer]\nPlease get this specified');
+  assert.equal(calls[0].input, `[GIL-001 · id ${m.id} · from the developer]\nPlease get this specified`);
   assert.equal(m.kind, 'text');
   assert.equal(m.author, 'you');
   assert.equal(m.to, 'piotr');
@@ -318,7 +318,7 @@ test('@mention routes to that persona', async () => {
   await router.idle();
   assert.equal(calls.length, 1);
   assert.equal(who(calls[0]), 'ola');
-  assert.equal(calls[0].input, '[GIL-001 · from the developer]\ncheck the scope');
+  assert.equal(calls[0].input, `[GIL-001 · id ${m.id} · from the developer]\ncheck the scope`);
   assert.equal(m.text, 'check the scope');
   assert.equal(m.to, 'ola');
   assert.deepEqual(tickets.get(CH)!.members, ['piotr', 'ola']);
@@ -488,7 +488,7 @@ test('developer answer goes to the asker', async () => {
   await router.idle();
   assert.equal(calls.length, 1);
   assert.equal(who(calls[0]), 'ola');
-  assert.equal(calls[0].input, '[GIL-001 · the developer answered your question "Per order or per item?"]\nPer order.');
+  assert.equal(calls[0].input, `[GIL-001 · id ${m.id} · the developer answered your question "Per order or per item?"]\nPer order.`);
   assert.equal(m.to, 'ola');
   assert.equal(m.replyTo, q.id);
   assert.ok(log.list(CH).some((x) => x.id === m.id && x.kind === 'text' && x.text === 'Per order.'));
@@ -598,4 +598,39 @@ test('stop keeps the ticket stopped', async () => {
   router.send(CH, 'c');
   await router.idle();
   assert.equal(calls.length, 1);
+});
+
+/** The message id a persona sees in its rendered input header `[KEY · id <id> · ...]`. */
+function idIn(input: string): string {
+  const m = /^\[[A-Z0-9]+-\d+ · id ([^ ]+) · /.exec(input);
+  assert.ok(m, `no id in input: ${input}`);
+  return m[1]!;
+}
+
+test('personas reply by the id in their input, and three rounds escalate', async () => {
+  let router!: Router;
+  const s = setup((o) => {
+    const me = who(o);
+    const id = idIn(o.input);
+    if (me === 'ola') {
+      // Ola answers the question she was sent, by its id.
+      posted(router.postTeam('ola', CH, { type: 'answer', replyTo: id, text: 'Per order.' }));
+    } else if (me === 'piotr') {
+      // Piotr follows up on the answer he was sent, by its id.
+      router.postTeam('piotr', CH, { type: 'question', to: 'ola', text: 'And the price?', blocking: true, replyTo: id });
+    }
+    return {};
+  });
+  router = s.router;
+  router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'ola');
+  posted(router.postTeam('piotr', CH, { type: 'question', to: 'ola', text: 'Per order or per item?', blocking: true }));
+  await router.idle();
+  // ola answers, piotr asks again (round 2), ola answers, piotr's third question escalates.
+  assert.deepEqual(s.calls.map(who), ['ola', 'piotr', 'ola', 'piotr']);
+  const team = s.log.list(CH).filter((m) => m.kind === 'team');
+  assert.deepEqual(team.map((m) => `${m.author}:${m.type}:${m.to}`), [
+    'piotr:question:ola', 'ola:answer:piotr', 'piotr:question:ola', 'ola:answer:piotr', 'piotr:question:you',
+  ]);
+  assert.equal(team.at(-1)!.escalatedFrom, 'ola');
 });

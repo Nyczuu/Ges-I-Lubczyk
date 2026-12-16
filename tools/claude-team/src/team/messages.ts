@@ -126,17 +126,18 @@ export function validateTeamMessage(input: unknown, ctx: Ctx): Result {
 
 const quote = (s: string) => s.slice(0, 80);
 
+/** A persona's turn input for one message; the header carries the message id so the persona can reply to it. */
 export function renderForInput(m: Message, ctx: { personas: Persona[]; ticket: Ticket; question?: Message }): string {
   const key = ctx.ticket.key;
   if (m.author === 'you') {
     if (m.replyTo && ctx.question) {
-      return `[${key} · the developer answered your question "${quote(ctx.question.text)}"]\n${m.text}`;
+      return `[${key} · id ${m.id} · the developer answered your question "${quote(ctx.question.text)}"]\n${m.text}`;
     }
-    return `[${key} · from the developer]\n${m.text}`;
+    return `[${key} · id ${m.id} · from the developer]\n${m.text}`;
   }
   const p = ctx.personas.find((x) => x.id === m.author);
   const who = p ? `${p.name} (${p.role})` : m.author;
-  const lines = [`[${key} · from ${who} · ${m.type ?? m.kind}]`, m.text];
+  const lines = [`[${key} · id ${m.id} · from ${who} · ${m.type ?? m.kind}]`, m.text];
   if (m.ref) lines.push(`ref: ${m.ref}`);
   if (m.open) lines.push(`open: ${m.open}`);
   if (m.why) lines.push(`why: ${m.why}`);
