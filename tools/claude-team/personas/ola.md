@@ -14,7 +14,7 @@ traits:
   selfReview: checklist
   tests: gates
   asksWhen: any-ambiguity
-  turnsPerTask: 30
+  turnsPerTask: 80
   maxActiveTickets: 5
 compact_focus:
   keep:

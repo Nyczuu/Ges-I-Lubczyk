@@ -67,7 +67,9 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   `system`. Answer it with `continue` (adds 30 turns) or `stop`, via the card in the UI or
   `POST /api/tickets/<id>/cap {"action":"continue"|"stop"}`. A normal reply to it is refused.
 - **Per-turn limit.** A persona turn also stops at its `turnsPerTask` (CLI max turns). The channel then gets a `system`
-  line ("could not finish") and nothing else happens until you message the persona, for example `@ola continue`.
+  line ("could not finish") and, in a ticket, the persona gets one automatic continuation turn (counted against the
+  ticket cap). If that continuation hits the limit too, nothing else happens until you message the persona, for
+  example `@ola continue`.
 - **Where it ends.** In 2a the team stops at the status `Ready for the spec gate.` posted by Piotr once Tomek hands
   back a refined ticket. Nothing is implemented; the ticket becomes `ready-for-gate`.
 - **Spec files land in your working tree.** Ola and Tomek write and edit spec files under `Docs/Specs/<KEY>-*/` in the

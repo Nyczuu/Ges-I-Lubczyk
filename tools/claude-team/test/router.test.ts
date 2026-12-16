@@ -653,3 +653,55 @@ test('a proposal or decision with `to` runs that persona\'s turn', async () => {
   assert.equal(who(calls[1]), 'tomek');
   assert.deepEqual(tickets.get(CH)!.members, ['piotr', 'ola', 'tomek']);
 });
+
+const CONTINUE = '[GIL-001 · team note] You hit your per-turn limit; continue where you left off.';
+
+test('ola and tomek get 80 turns per task', () => {
+  assert.equal(personas.find((p) => p.id === 'ola')!.traits.turnsPerTask, 80);
+  assert.equal(personas.find((p) => p.id === 'tomek')!.traits.turnsPerTask, 80);
+});
+
+test('a ticket turn that hits its per-turn limit continues once automatically', async () => {
+  const { router, tickets, calls } = setup((_o, n) => (n <= 2 ? { ok: false, text: 'Stopped: turn cap of 20 reached.' } : {}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  // The first run hits the limit, the automatic continuation hits it again: no third run.
+  assert.equal(calls.length, 2);
+  assert.equal(who(calls[1]), 'piotr');
+  assert.equal(calls[1].input, CONTINUE);
+  assert.equal(tickets.get(CH)!.turnsUsed, 2);
+  // After a turn that is not an automatic continuation, the next limit hit continues again.
+  router.send(CH, 'again');
+  await router.idle();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].input.endsWith('again'), true);
+});
+
+test('a limit hit after a normal continuation auto-continues again', async () => {
+  const { router, calls } = setup((_o, n) => (n === 1 || n === 3 ? { ok: false, text: 'Stopped: turn cap of 20 reached.' } : {}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(calls.length, 2);
+  router.send(CH, 'more');
+  await router.idle();
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].input, CONTINUE);
+});
+
+test('the automatic continuation counts against the ticket cap', async () => {
+  const { router, log, calls } = setup(() => ({ ok: false, text: 'Stopped: turn cap of 20 reached.' }), { turnCap: 1 });
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(capCards(log).length, 1);
+});
+
+test('direct channels do not auto-continue', async () => {
+  const { router, calls } = setup(() => ({ ok: false, text: 'Stopped: turn cap of 20 reached.' }));
+  router.send('dm-piotr', 'go');
+  await router.idle();
+  assert.equal(calls.length, 1);
+});

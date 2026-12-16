@@ -39,6 +39,8 @@ export interface RouterDeps {
 export class Router {
   private deps: RouterDeps;
   private chains = new Map<string, Promise<void>>();
+  /** `persona::channel` keys with an automatic per-turn-limit continuation queued and not yet run. */
+  private autoQueued = new Set<string>();
   private notes: NoteStore;
   private desk: TicketDesk;
 
@@ -103,11 +105,17 @@ export class Router {
     }
   }
 
-  /** One chain per (persona, channel): turns of one key run in order, different keys in parallel. */
-  private enqueue(persona: Persona, channel: string, input: string): void {
+  /**
+   * One chain per (persona, channel): turns of one key run in order, different keys in parallel.
+   * `auto` marks the automatic continuation after a per-turn limit; it never continues itself.
+   */
+  private enqueue(persona: Persona, channel: string, input: string, auto = false): void {
     const key = `${persona.id}::${channel}`;
     const prev = this.chains.get(key) ?? Promise.resolve();
-    const next = prev.then(() => this.turn(persona, channel, input)).catch((e) => {
+    const next = prev.then(() => {
+      if (auto) this.autoQueued.delete(key);
+      return this.turn(persona, channel, input, auto);
+    }).catch((e) => {
       try {
         this.post({ channel, author: 'system', kind: 'system', text: `${persona.name} could not finish: ${errText(e)}` });
         this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
@@ -129,7 +137,7 @@ export class Router {
     return message;
   }
 
-  private async turn(persona: Persona, channel: string, input: string): Promise<void> {
+  private async turn(persona: Persona, channel: string, input: string, auto: boolean): Promise<void> {
     const d = this.deps;
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
@@ -174,6 +182,11 @@ export class Router {
     try {
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
       if (!r.ok && !r.sessionCreated) requeue();
+      if (ticket && !r.ok && r.text.startsWith(PER_TURN_LIMIT) && !auto && !this.autoQueued.has(key)) {
+        // One automatic continuation, counted against the ticket cap like any turn; a second limit hit in a row stops here.
+        this.autoQueued.add(key);
+        this.enqueue(persona, channel, `[${ticket.key} · team note] You hit your per-turn limit; continue where you left off.`, true);
+      }
       if (r.ok) {
         d.sessions.markStarted(persona.id, channel);
         // In a ticket the final reply is transcript only: everything that matters went through post_message.
@@ -202,6 +215,9 @@ export class Router {
     }
   }
 }
+
+/** How the runner's result text starts when a turn stops at the persona's `turnsPerTask`. */
+const PER_TURN_LIMIT = 'Stopped: turn cap of';
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
