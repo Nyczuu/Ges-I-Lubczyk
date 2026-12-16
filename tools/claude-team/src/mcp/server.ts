@@ -77,8 +77,9 @@ server.registerTool(
 server.registerTool(
   'post_message',
   {
-    description: 'Post a typed message into the current ticket channel (the only way to pass anything to another persona or the developer).',
+    description: 'Post a typed message into a ticket channel (default: the current one; pass `channel` when you are in a direct channel, e.g. right after open_ticket). The only way to pass anything to another persona or the developer.',
     inputSchema: {
+      channel: short.optional(),
       type: z.enum(MESSAGE_TYPES),
       to: short.optional(),
       text: z.string().min(1).max(4000),
@@ -91,8 +92,8 @@ server.registerTool(
       rejected: short.optional(),
     },
   },
-  async (message) => {
-    const r = await callBackend('/internal/messages', { method: 'POST', body: { persona, channel, message } });
+  async ({ channel: ch, ...message }) => {
+    const r = await callBackend('/internal/messages', { method: 'POST', body: { persona, channel: ch ?? channel, message } });
     if (!r.ok) return r.result;
     return text(r.json?.escalated === true ? 'Escalated to the developer after two rounds.' : 'Posted.');
   },

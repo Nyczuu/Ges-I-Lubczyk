@@ -122,6 +122,18 @@ test('post_message forwards and reports escalation', async () => {
   });
 });
 
+test('post_message posts to an explicit channel', async () => {
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'post_message', arguments: { channel: 'gil-007', type: 'handoff', to: 'ola', text: 'goal', ref: 'x' } });
+    assert.notEqual(r.isError, true);
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'gil-007', message: { type: 'handoff', to: 'ola', text: 'goal', ref: 'x' } });
+  });
+  await withServer(201, async (client, seen) => {
+    await client.callTool({ name: 'post_message', arguments: { type: 'status', text: 'done' } });
+    assert.equal((seen.body as any).channel, 'dm-bartek');
+  });
+});
+
 test('post_message surfaces backend error text', async () => {
   await withServer(400, async (client) => {
     const r: any = await client.callTool({ name: 'post_message', arguments: { type: 'status', text: 'x' } });
