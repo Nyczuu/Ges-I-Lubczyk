@@ -236,3 +236,16 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   assert.ok(calls[0].args.includes('--resume'));
   assert.ok(!calls[0].args.includes('--session-id'));
 });
+
+test('a failed result without a created session restores queued notes exactly once', async () => {
+  const { router, agreements, calls } = setup((_o, n) => (n === 1 ? { ok: false, text: 'nope', sessionCreated: false } : {}));
+  router.noteAgreement(propose(agreements, 'accepted'));
+  router.send('dm-bartek', 'one');
+  router.send('dm-bartek', 'two');
+  router.send('dm-bartek', 'three');
+  await router.idle();
+  assert.ok(calls[0].input.startsWith('[team note]'));
+  assert.ok(calls[1].input.startsWith('[team note]'));
+  assert.equal(calls[1].input.split('[team note]').length, 2);
+  assert.ok(!calls[2].input.includes('[team note]'));
+});
