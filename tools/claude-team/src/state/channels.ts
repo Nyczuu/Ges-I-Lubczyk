@@ -28,6 +28,17 @@ export class ChannelLog {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw e;
     }
-    return raw.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l) as Message);
+    const out: Message[] = [];
+    let skipped = false;
+    for (const l of raw.split('\n')) {
+      if (!l.trim()) continue;
+      try {
+        out.push(JSON.parse(l) as Message);
+      } catch {
+        skipped = true;
+      }
+    }
+    if (skipped) console.warn(`claude-team: skipped unreadable line(s) in ${path.basename(this.file(channel))}`);
+    return out;
   }
 }

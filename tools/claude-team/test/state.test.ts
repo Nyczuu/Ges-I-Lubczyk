@@ -56,3 +56,20 @@ test('decide is idempotent-safe', () => {
   assert.equal(store.pending().length, 0);
   assert.deepEqual(store.accepted('nobody'), []);
 });
+
+test('channel log skips a torn trailing line and warns once', () => {
+  const dir = tmp();
+  const log = new ChannelLog(dir);
+  log.append({ channel: 'general', author: 'you', kind: 'text', text: 'one' });
+  fs.appendFileSync(path.join(dir, 'general.jsonl'), '{"id":"x","text":"tru');
+  const warnings: string[] = [];
+  const orig = console.warn;
+  console.warn = (m: string) => { warnings.push(m); };
+  try {
+    assert.deepEqual(log.list('general').map((m) => m.text), ['one']);
+  } finally {
+    console.warn = orig;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /general\.jsonl/);
+});
