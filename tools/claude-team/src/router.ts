@@ -41,6 +41,8 @@ export class Router {
   private chains = new Map<string, Promise<void>>();
   /** `persona::channel` keys with an automatic per-turn-limit continuation queued and not yet run. */
   private autoQueued = new Set<string>();
+  /** Turns queued or running per channel. */
+  private inFlight = new Map<string, number>();
   private notes: NoteStore;
   private desk: TicketDesk;
 
@@ -112,6 +114,7 @@ export class Router {
   private enqueue(persona: Persona, channel: string, input: string, auto = false): void {
     const key = `${persona.id}::${channel}`;
     const prev = this.chains.get(key) ?? Promise.resolve();
+    this.inFlight.set(channel, (this.inFlight.get(channel) ?? 0) + 1);
     const next = prev.then(() => {
       if (auto) this.autoQueued.delete(key);
       return this.turn(persona, channel, input, auto);
@@ -120,6 +123,8 @@ export class Router {
         this.post({ channel, author: 'system', kind: 'system', text: `${persona.name} could not finish: ${errText(e)}` });
         this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
       } catch { /* never let logging break the chain */ }
+    }).finally(() => {
+      this.inFlight.set(channel, (this.inFlight.get(channel) ?? 1) - 1);
     });
     this.chains.set(key, next);
   }
@@ -142,6 +147,7 @@ export class Router {
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
     d.emit({ type: 'status', persona: persona.id, channel, status: 'working' });
+    const logStart = ticket ? d.log.list(channel).length : 0;
     const promptFile = path.join(d.runDir, `${persona.id}-${channel}.prompt.md`);
     fs.mkdirSync(d.runDir, { recursive: true });
     const nameOf = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
@@ -211,8 +217,24 @@ export class Router {
       requeue();
       author('system', `${persona.name} could not finish: ${errText(e)}`, 'system');
     } finally {
+      if (ticket) this.signalIdle(persona, ticket, logStart);
       d.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
     }
+  }
+
+  /**
+   * After a ticket turn that stored no team message, with no other turn of the ticket queued or running (this one
+   * still counts itself), nothing will move the ticket on: tell the developer instead of going quiet.
+   */
+  private signalIdle(persona: Persona, ticket: Ticket, logStart: number): void {
+    const d = this.deps;
+    if ((this.inFlight.get(ticket.id) ?? 0) > 1) return;
+    if (d.tickets.get(ticket.id)?.status !== 'open') return;
+    if (d.log.list(ticket.id).slice(logStart).some((m) => m.author === persona.id && m.kind === 'team')) return;
+    this.post({
+      channel: ticket.id, author: 'system', kind: 'system',
+      text: `${persona.name} finished without passing anything on; ${ticket.key} is idle. @mention someone to resume.`,
+    });
   }
 }
 

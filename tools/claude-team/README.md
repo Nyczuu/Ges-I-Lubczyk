@@ -70,6 +70,9 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   line ("could not finish") and, in a ticket, the persona gets one automatic continuation turn (counted against the
   ticket cap). If that continuation hits the limit too, nothing else happens until you message the persona, for
   example `@ola continue`.
+- **Idle ticket.** When a ticket turn ends without the persona posting any typed message and no other turn of the
+  ticket is queued or running, the channel gets a `system` line saying the ticket is idle; `@mention` a persona to
+  resume.
 - **Where it ends.** In 2a the team stops at the status `Ready for the spec gate.` posted by Piotr once Tomek hands
   back a refined ticket. Nothing is implemented; the ticket becomes `ready-for-gate`.
 - **Spec files land in your working tree.** Ola and Tomek write and edit spec files under `Docs/Specs/<KEY>-*/` in the

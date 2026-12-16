@@ -705,3 +705,60 @@ test('direct channels do not auto-continue', async () => {
   await router.idle();
   assert.equal(calls.length, 1);
 });
+
+const idleLines = (log: ChannelLog) => log.list(CH).filter((m) => m.kind === 'system' && m.text.includes(' is idle.'));
+
+test('a ticket turn that passes nothing on, with nothing else queued, says the ticket is idle', async () => {
+  const { router, log } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  const lines = idleLines(log);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].author, 'system');
+  assert.equal(lines[0].text, 'Piotr finished without passing anything on; GIL-001 is idle. @mention someone to resume.');
+});
+
+test('no idle line when the turn posted a team message', async () => {
+  let router!: Router;
+  const s = setup((o) => {
+    if (who(o) === 'piotr') posted(router.postTeam('piotr', CH, { type: 'handoff', to: 'ola', text: 'spec it', ref: CH }));
+    else posted(router.postTeam('ola', CH, { type: 'status', text: 'Drafting.' }));
+    return {};
+  });
+  router = s.router;
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(idleLines(s.log).length, 0);
+});
+
+test('no idle line while another turn of the ticket is still queued or running', async () => {
+  const { router, log, calls } = setup(async (o) => {
+    await sleep(who(o) === 'piotr' ? 10 : 60);
+    return {};
+  });
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  router.send(CH, '@ola look too');
+  await router.idle();
+  assert.equal(calls.length, 2);
+  const lines = idleLines(log);
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].text.startsWith('Ola finished'));
+});
+
+test('the idle line waits for the automatic continuation', async () => {
+  const { router, log, calls } = setup((_o, n) => (n === 1 ? { ok: false, text: 'Stopped: turn cap of 20 reached.' } : {}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(calls.length, 2);
+  const all = log.list(CH);
+  const lines = idleLines(log);
+  assert.equal(lines.length, 1);
+  // Posted after the continuation's own final line.
+  assert.ok(all.findIndex((m) => m.id === lines[0].id) > all.findIndex((m) => m.text.startsWith('Piotr could not finish')));
+  assert.equal(all.at(-1)!.id, lines[0].id);
+});
