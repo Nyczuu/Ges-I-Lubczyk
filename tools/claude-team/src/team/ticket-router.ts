@@ -64,6 +64,11 @@ export class TicketDesk {
     return this.host.post({ channel, author: 'system', kind, text, ...(replyTo ? { replyTo } : {}) });
   }
 
+  /** The PM-channel line for a question to the developer, tagged with who asks and the ticket. */
+  private mirror(ticket: Ticket, asker: string, text: string): void {
+    this.system(`dm-${ticket.members[0]}`, 'status', `${asker} asks you in ${ticket.key}: ${text.slice(0, 120)}`);
+  }
+
   private join(ticket: Ticket, persona: string): Ticket {
     if (ticket.members.includes(persona)) return ticket;
     const updated = this.d.tickets.addMember(ticket.id, persona);
@@ -140,7 +145,7 @@ export class TicketDesk {
       if (message.escalatedFrom) {
         this.system(channel, 'system', `Escalated to you after two rounds between ${persona.name} and ${this.name(message.escalatedFrom)}.`);
       }
-      this.system(`dm-${current.members[0]}`, 'status', `${persona.name} asks you in ${current.key}: ${message.text.slice(0, 120)}`);
+      this.mirror(current, persona.name, message.text);
     }
 
     if (message.type === 'status' && author === current.members[0] && message.text.startsWith(READY_FOR_GATE)
@@ -159,11 +164,12 @@ export class TicketDesk {
     if (t.status !== 'stopped' && t.turnsUsed < t.turnCap) return true;
     if (t.status !== 'stopped') {
       const stopped = this.d.tickets.setStatus(t.id, 'stopped');
-      this.host.post({
+      const card = this.host.post({
         channel: t.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true,
         text: `${t.key} reached its turn cap (${t.turnCap}). Continue with ${CAP_EXTENSION} more turns, or stop the ticket?`,
         options: ['continue', 'stop'],
       });
+      this.mirror(t, 'Turn cap', card.text);
       this.emitTicket(stopped);
     }
     this.system(t.id, 'system', `Dropped a turn for ${persona.name}: the ticket is stopped.`);

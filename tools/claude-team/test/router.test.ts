@@ -558,6 +558,12 @@ test('ticket turn cap stops delivery and asks the developer', async () => {
   assert.equal(cards[0].to, 'you');
   assert.equal(cards[0].text, 'GIL-001 reached its turn cap (2). Continue with 30 more turns, or stop the ticket?');
   assert.deepEqual(cards[0].options, ['continue', 'stop']);
+  // Like every question to you, the cap card is mirrored into the PM's direct channel.
+  const mirror = s.log.list('dm-piotr').filter((m) => m.text.startsWith('Turn cap asks you in GIL-001: '));
+  assert.equal(mirror.length, 1);
+  assert.equal(mirror[0].kind, 'status');
+  assert.equal(mirror[0].author, 'system');
+  assert.equal(mirror[0].text, `Turn cap asks you in GIL-001: ${cards[0].text.slice(0, 120)}`);
   assert.ok(s.log.list(CH).some((m) => m.kind === 'system' && m.text === 'Dropped a turn for Piotr: the ticket is stopped.'));
   assert.ok(s.events.some((e) => e.type === 'ticket' && e.ticket.status === 'stopped'));
   assert.deepEqual(router.postTeam('piotr', CH, { type: 'status', text: 'x' }), { ok: false, status: 403, error: 'GIL-001 is stopped' });
