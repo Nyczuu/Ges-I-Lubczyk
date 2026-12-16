@@ -17,6 +17,7 @@ import type { TeamEvent } from '../src/types.ts';
 
 const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
 const TOKEN = 'tok-123';
+const INTERNAL = 'int-456';
 
 async function setup(uiDir: string | null = null) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-'));
@@ -31,14 +32,14 @@ async function setup(uiDir: string | null = null) {
       return log.append({ channel, author: 'you', kind: 'text', text });
     },
   } as unknown as Router;
-  const server: http.Server = createServer({ token: TOKEN, personas, log, agreements, router, uiDir, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, uiDir, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
   const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
     fetch(base + url, {
       method,
-      headers: { 'x-team-token': TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
+      headers: { 'x-team-token': url.startsWith('/internal/') ? INTERNAL : TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
   return { server, port, base, call, sent, log, emitter, agreements, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
@@ -145,6 +146,7 @@ test('internal propose validates body', async () => {
       assert.equal((await t.call('POST', '/internal/agreements', bad)).status, 400, JSON.stringify(bad));
     }
     assert.equal((await t.call('POST', '/internal/agreements', good, { 'x-team-token': 'x' })).status, 401);
+    assert.equal((await t.call('POST', '/internal/agreements', good, { 'x-team-token': TOKEN })).status, 401);
     assert.equal(t.agreements.pending().length, 0);
   } finally { await t.close(); }
 });
@@ -202,5 +204,38 @@ test('no uiDir means 404 for the index', async () => {
   const t = await setup(null);
   try {
     assert.equal((await fetch(t.base + '/')).status, 404);
+  } finally { await t.close(); }
+});
+
+test('tokens are not interchangeable', async () => {
+  const t = await setup();
+  try {
+    const good = { persona: 'bartek', channel: 'dm-bartek', rule: 'r', why: 'w' };
+    assert.equal((await t.call('POST', '/internal/agreements', good, { 'x-team-token': TOKEN })).status, 401);
+    assert.equal((await t.call('GET', '/api/personas', undefined, { 'x-team-token': INTERNAL })).status, 401);
+    assert.equal((await t.call('POST', '/internal/agreements', good)).status, 201);
+    const ws = new WebSocket(`ws://127.0.0.1:${t.port}/ws?token=${INTERNAL}`);
+    const code = await new Promise<number>((resolve) => {
+      ws.on('unexpected-response', (_q, res) => { resolve(res.statusCode ?? 0); ws.terminate(); });
+      ws.on('open', () => { resolve(101); ws.close(); });
+      ws.on('error', () => {});
+    });
+    assert.equal(code, 401);
+  } finally { await t.close(); }
+});
+
+test('static responses forbid framing', async () => {
+  const ui = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-'));
+  fs.writeFileSync(path.join(ui, 'index.html'), '__TEAM_TOKEN__');
+  fs.writeFileSync(path.join(ui, 'app.js'), '1');
+  const t = await setup(ui);
+  try {
+    for (const p of ['/', '/app.js']) {
+      const r = await fetch(t.base + p);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('x-frame-options'), 'DENY');
+      assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'none'");
+      await r.text();
+    }
   } finally { await t.close(); }
 });

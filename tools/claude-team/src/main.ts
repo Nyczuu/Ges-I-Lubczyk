@@ -63,6 +63,7 @@ const uiDir = fs.existsSync(path.join(uiCandidate, 'index.html')) ? uiCandidate 
 if (!uiDir) console.error('claude-team: no UI build found; run `npm run ui:build` in tools/claude-team to get the web UI');
 
 const token = randomBytes(24).toString('hex');
+const internalToken = randomBytes(24).toString('hex');
 const emitter = new EventEmitter();
 const emit = (e: TeamEvent): void => { emitter.emit('event', e); };
 const log = new ChannelLog(paths.channelsDir);
@@ -79,7 +80,7 @@ const router = new Router({
   mcpConfig: (persona, channel) => {
     fs.mkdirSync(paths.runDir, { recursive: true });
     const file = path.join(paths.runDir, `${persona}-${channel}.mcp.json`);
-    fs.writeFileSync(file, JSON.stringify(mcpConfigFor({ api, token, persona, channel, serverPath })), { mode: 0o600 });
+    fs.writeFileSync(file, JSON.stringify(mcpConfigFor({ api, token: internalToken, persona, channel, serverPath })), { mode: 0o600 });
     return file;
   },
   run: runTurn,
@@ -89,7 +90,7 @@ const router = new Router({
   emit,
 });
 
-const server = createServer({ token, personas, log, agreements, router, uiDir, emitter });
+const server = createServer({ token, internalToken, personas, log, agreements, router, uiDir, emitter });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);

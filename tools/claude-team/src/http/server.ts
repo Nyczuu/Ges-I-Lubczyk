@@ -12,6 +12,8 @@ import type { Persona, TeamEvent } from '../types.ts';
 
 export interface ServerDeps {
   token: string;
+  /** Accepted only on /internal/*; handed to persona MCP children. */
+  internalToken: string;
   personas: Persona[];
   log: ChannelLog;
   agreements: AgreementStore;
@@ -21,6 +23,7 @@ export interface ServerDeps {
   emitter: EventEmitter;
 }
 
+const NO_FRAMING = { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" };
 const MAX_BODY = 64 * 1024;
 const MAX_FIELD = 300;
 const UUID = /^[0-9a-f-]{36}$/;
@@ -53,9 +56,11 @@ function digest(s: string): Buffer {
 
 export function createServer(deps: ServerDeps): http.Server {
   const wss = new WebSocketServer({ noServer: true });
-  const tokenDigest = digest(deps.token);
-  const tokenOk = (given: string | undefined | null): boolean =>
-    typeof given === 'string' && timingSafeEqual(digest(given), tokenDigest);
+  const uiDigest = digest(deps.token);
+  const internalDigest = digest(deps.internalToken);
+  const matches = (given: string | undefined | null, want: Buffer): boolean =>
+    typeof given === 'string' && timingSafeEqual(digest(given), want);
+  const tokenOk = (given: string | undefined | null): boolean => matches(given, uiDigest);
 
   const server = http.createServer();
 
@@ -138,9 +143,9 @@ export function createServer(deps: ServerDeps): http.Server {
     const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
     if (path.basename(file) === 'index.html' && inside === 'index.html') {
       data = Buffer.from(data.toString('utf8').split('__TEAM_TOKEN__').join(deps.token));
-      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', ...NO_FRAMING });
     } else {
-      res.writeHead(200, { 'content-type': type });
+      res.writeHead(200, { 'content-type': type, ...NO_FRAMING });
     }
     res.end(data);
   };
@@ -156,7 +161,8 @@ export function createServer(deps: ServerDeps): http.Server {
       return serveStatic(res, pathname);
     }
     const header = req.headers['x-team-token'];
-    if (!tokenOk(typeof header === 'string' ? header : undefined)) return send(res, 401, { error: 'unauthorized' });
+    const want = pathname.startsWith('/internal/') ? internalDigest : uiDigest;
+    if (!matches(typeof header === 'string' ? header : undefined, want)) return send(res, 401, { error: 'unauthorized' });
 
     const seg = pathname.split('/').slice(1).map((s) => { try { return decodeURIComponent(s); } catch { return '\0'; } });
 
