@@ -45,7 +45,7 @@ typed it yourself. Opus personas with high effort use them quickly.
 
 - Direct channels only (`dm-<persona>`). No ticket channels, no persona-to-persona chat.
 - Persona edits land in the **current working tree** of `--repo`, because worktree isolation arrives with ticket
-  channels. Personas cannot push (no `git push`, `gh` or network tools).
+  channels. Bartek can `git add` and `git commit` onto the current branch of `--repo`. Personas cannot push (no `git push`, `gh` or network tools).
 - Personas only *propose* agreements; they are written to memory after you accept them in the UI.
 
 ## Adding a persona
@@ -62,12 +62,12 @@ effort: high           # low | medium | high | xhigh | max
 tools: [Read, Grep, Glob, "Bash(git diff:*)"]   # each entry is an --allowedTools value
 uses: [Docs/ai-harness/00-system-instructions.md] # pointers to harness parts, never copies
 traits:
-  plan: none | per-unit
-  selfReview: none | checklist | full-reviewer
-  tests: gates | edge-cases
-  asksWhen: blocked | any-ambiguity
-  turnsPerTask: 20
-  maxActiveTickets: 5
+  plan: per-unit             # none | per-unit
+  selfReview: checklist      # none | checklist | full-reviewer
+  tests: gates               # gates | edge-cases
+  asksWhen: blocked          # blocked | any-ambiguity
+  turnsPerTask: 20           # positive integer
+  maxActiveTickets: 5        # positive integer (unused in slice 1)
 compact_focus:
   keep: [current plan step]
   drop: [raw tool output]
