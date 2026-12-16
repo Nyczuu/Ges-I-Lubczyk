@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { repoId } from '../src/state/paths.ts';
+import { ChannelLog } from '../src/state/channels.ts';
+import { SessionMap } from '../src/state/sessions.ts';
+import { AgreementStore, NotFound, AlreadyDecided } from '../src/state/agreements.ts';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'claude-team-'));
+
+test('repoId is stable and path-based', () => {
+  const a = path.join(os.tmpdir(), 'proj-a');
+  const b = path.join(os.tmpdir(), 'proj-b');
+  assert.equal(repoId(a), repoId(a));
+  assert.notEqual(repoId(a), repoId(b));
+  assert.ok(repoId(a).startsWith('proj-a-'));
+  assert.match(repoId(a), /^proj-a-[0-9a-f]{12}$/);
+});
+
+test('channel log round-trips in order', () => {
+  const dir = tmp();
+  const log = new ChannelLog(dir);
+  for (const text of ['one', 'two', 'three']) {
+    log.append({ channel: 'general', author: 'you', kind: 'text', text });
+  }
+  const got = log.list('general');
+  assert.deepEqual(got.map((m) => m.text), ['one', 'two', 'three']);
+  assert.ok(got[0].id && got[0].at);
+  assert.deepEqual(new ChannelLog(dir).list('general'), got);
+  assert.deepEqual(log.list('empty'), []);
+});
+
+test('session map persists across instances', () => {
+  const file = path.join(tmp(), 'sessions.json');
+  const s1 = new SessionMap(file).get('bartek', 'dm-bartek');
+  assert.equal(s1.started, false);
+  const map = new SessionMap(file);
+  map.markStarted('bartek', 'dm-bartek');
+  const s2 = new SessionMap(file).get('bartek', 'dm-bartek');
+  assert.equal(s2.sessionId, s1.sessionId);
+  assert.equal(s2.started, true);
+});
+
+test('decide is idempotent-safe', () => {
+  const dir = tmp();
+  const store = new AgreementStore(dir);
+  const a = store.propose({ persona: 'bartek', rule: 'r', why: 'w', withWhom: 'you', channel: 'dm-bartek' });
+  assert.equal(a.status, 'pending');
+  assert.equal(store.pending().length, 1);
+  assert.equal(store.decide(a.id, 'accepted').status, 'accepted');
+  assert.throws(() => store.decide(a.id, 'rejected'), AlreadyDecided);
+  assert.throws(() => store.decide('nope', 'accepted'), NotFound);
+  assert.equal(new AgreementStore(dir).accepted('bartek').length, 1);
+  assert.equal(store.pending().length, 0);
+  assert.deepEqual(store.accepted('nobody'), []);
+});
