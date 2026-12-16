@@ -1,0 +1,30 @@
+{
+  "name": "claude-team",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p .",
+    "start": "node src/main.ts",
+    "ui:build": "vite build ui",
+    "ui:dev": "vite ui"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.3",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "preact": "^11.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}
