@@ -49,6 +49,9 @@ Site-wide asset (CSS/JS on every page)        → _Root.Head.cshtml in the theme
 
 - [ ] CSS/JS registered through `NopHtml.AddCssFileParts` / `AddScriptParts` with an explicit
       `ResourceLocation`, not a raw `<link>`/`<script>` tag dropped into a view.
+- [ ] A stylesheet that overrides the base `styles.css` is registered with `AddCssFileParts` (appends),
+      not `AppendCssFileParts` (inserts at the start — the names read backwards). Check the rendered
+      bundle order, not the call order. See the full doc's "Resource files" section.
 - [ ] Plugin assets referenced from the plugin's output directory under `~/Plugins/{Group}.{Name}/`.
 - [ ] `excludeFromBundle` set deliberately for anything that must not be bundled.
 

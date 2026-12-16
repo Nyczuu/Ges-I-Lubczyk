@@ -45,6 +45,14 @@ top menu (`Views/Shared/Components/TopMenu/Default.cshtml`) and footer
 with `@NopHtml.GenerateScripts(ResourceLocation.Footer)` in the layout. For an inline external
 `<script src>` that must not be touched by the tag helper, opt out per-element with `!`.
 
+**`Add…` appends, `Append…` prepends** — the names read backwards. `AddCssFileParts` adds to the *end*
+of the CSS list; `AppendCssFileParts` inserts at the *start* (`_cssParts.Insert(0, …)`)
+[verified: `src/Presentation/Nop.Web.Framework/UI/NopHtmlHelper.cs`, `AppendCssFileParts`]. A theme's
+`Head.cshtml` registers the base `styles.css` with `Append…`, so a stylesheet meant to override it must
+use `Add…`; registering it with `Append…` too loads `styles.css` *after* it, and every equal-specificity
+override silently loses. This shipped once (GIL-003): the brand theme rendered mostly as DefaultClean
+until the calls were switched.
+
 ## Practical guidance for a gastronomy storefront theme
 
 - Freshness/expiry badges, allergen icons, dietary tags on the PDP/PLP → a widget targeting

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="pl" class="scroll-smooth motion-reduce:scroll-auto">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,7 +8,7 @@
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;0,9..144,600;0,9..144,700;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
     <!-- Tailwind CSS CDN z dopasowaną subtelną paletą ziołową -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -19,16 +19,19 @@
                     colors: {
                         herbal: {
                             sage: '#455E4F',         /* Subtelna zieleń lubczykowa */
-                            sageLight: '#597564',    /* Jaśniejsza zieleń akcentowa */
+                            sageLight: '#597564',    /* Jaśniejsza zieleń akcentowa (hover) */
                             sageSoft: '#E8EEE9',     /* Bardzo delikatne tło ziołowe */
-                            leaf: '#8BA593',         /* Pastelowy liść */
+                            leaf: '#8BA593',         /* Pastelowy liść – tylko dekoracja, nie tekst */
                             cream: '#FCFAF6',        /* Ciepłe mleczne tło */
                             linen: '#F6F2EB',        /* Naturalny len */
                             linenDark: '#E9E2D5',    /* Kontur i podziały */
-                            clay: '#C57056',         /* Ciepła terakota */
-                            gold: '#CD9752',         /* Złocisty miód / mosiądz */
+                            clay: '#C57056',         /* Ciepła terakota – duży tekst (≥24px) i dekoracja */
+                            clayDeep: '#A85A40',     /* Terakota do małego tekstu i tła przycisków (AA 4.8:1 na cream, 5:1 z białym) */
+                            gold: '#CD9752',         /* Złocisty miód – tylko wypełnienia (pasek, kropka), nie tekst */
+                            goldDeep: '#8F6526',     /* Miód do tekstu na jasnym tle (AA 5:1 na cream) */
+                            goldLight: '#EDD3A6',    /* Miód do tekstu na zieleni sage (AA 4.9:1) */
                             ink: '#2A332E',          /* Zmiękczona czerń / grafit */
-                            muted: '#68776F'         /* Stonowany opis */
+                            muted: '#5E6D65'         /* Stonowany opis – przyciemniony z #68776F, by spełnić AA na linen/sageSoft */
                         }
                     },
                     fontFamily: {
@@ -39,127 +42,195 @@
             }
         }
     </script>
+
+    <!-- Wspólne wzorce komponentów: jedna definicja zamiast powtarzanych list klas -->
+    <style type="text/tailwindcss">
+        @layer components {
+            .eyebrow {
+                @apply block text-xs font-bold uppercase tracking-[0.14em] text-herbal-clayDeep;
+            }
+            .btn-primary {
+                @apply inline-flex items-center justify-center gap-2 min-h-[44px] rounded-full bg-herbal-sage px-6 py-3 text-sm font-semibold text-herbal-cream shadow-sm transition-colors duration-200 hover:bg-herbal-sageLight active:scale-[0.98] motion-reduce:active:scale-100;
+            }
+            .btn-secondary {
+                @apply inline-flex items-center justify-center gap-2 min-h-[44px] rounded-full border border-herbal-sage/30 px-6 py-3 text-sm font-semibold text-herbal-sage transition-colors duration-200 hover:bg-herbal-sageSoft;
+            }
+            .btn-accent {
+                @apply inline-flex items-center justify-center gap-2 min-h-[44px] rounded-full bg-herbal-clayDeep px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors duration-200 hover:bg-[#8F4B35];
+            }
+            .chip {
+                @apply min-h-[40px] rounded-full border px-4 py-2 text-sm font-semibold transition-colors duration-200;
+            }
+            .chip[aria-pressed="false"] {
+                @apply border-herbal-linenDark bg-herbal-cream text-herbal-sage hover:border-herbal-leaf hover:bg-herbal-sageSoft;
+            }
+            .chip[aria-pressed="true"] {
+                @apply border-herbal-sage bg-herbal-sage text-herbal-cream;
+            }
+            .icon-btn {
+                @apply inline-flex h-11 w-11 items-center justify-center rounded-full text-herbal-muted transition-colors hover:bg-herbal-linen hover:text-herbal-ink;
+            }
+        }
+    </style>
+
     <style>
+        /* Sticky header (80px) nie zasłania nagłówka sekcji po kliknięciu kotwicy */
+        html { scroll-padding-top: 6rem; }
+
+        /* Widoczny, markowy pierścień fokusu dla klawiatury */
+        :focus-visible {
+            outline: 2px solid #A85A40;
+            outline-offset: 3px;
+            border-radius: 9999px;
+        }
+        footer :focus-visible { outline-color: #EDD3A6; }
+
         .glass-panel {
             background: rgba(246, 242, 235, 0.92);
             backdrop-filter: blur(10px);
         }
-        ::-webkit-scrollbar {
-            width: 7px;
+
+        /* Delikatna faktura papieru/lnu – ciepło zamiast płaskiego cyfrowego tła */
+        .paper-texture {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .27 0 0 0 0 .2 0 0 0 0 .12 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
         }
-        ::-webkit-scrollbar-track {
-            background: #F6F2EB;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #8BA593;
-            border-radius: 4px;
+
+        ::-webkit-scrollbar { width: 7px; }
+        ::-webkit-scrollbar-track { background: #F6F2EB; }
+        ::-webkit-scrollbar-thumb { background: #8BA593; border-radius: 4px; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+            }
         }
     </style>
 </head>
-<body class="bg-herbal-linen text-herbal-ink font-sans antialiased selection:bg-herbal-sage selection:text-white min-h-screen flex flex-col">
+<body class="paper-texture bg-herbal-linen text-herbal-ink font-sans antialiased selection:bg-herbal-sage selection:text-white min-h-screen flex flex-col">
+
+    <a href="#menu" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:bg-herbal-cream focus:text-herbal-sage focus:px-4 focus:py-2 focus:rounded-full focus:shadow-lg font-semibold text-sm">
+        Przejdź do karty weków
+    </a>
 
     <!-- Pasek intencji i świeżej partii -->
     <div class="bg-herbal-sage text-herbal-cream text-xs md:text-sm py-2.5 px-4 text-center tracking-wide font-medium flex items-center justify-center gap-2 border-b border-herbal-sageLight/40">
-        <span class="inline-block w-2 h-2 rounded-full bg-herbal-gold animate-pulse"></span>
-        Partia rzemieślnicza nr 14/2026: Gotowane ręcznie przez Joannę Nycz • Darmowa dostawa chłodnicza od 190 zł
+        <span class="inline-block w-2 h-2 shrink-0 rounded-full bg-herbal-gold animate-pulse motion-reduce:animate-none" aria-hidden="true"></span>
+        <span>Partia rzemieślnicza nr 14/2026: Gotowane ręcznie przez Joannę Nycz<span class="hidden sm:inline"> • </span><br class="sm:hidden">Darmowa dostawa chłodnicza od 190 zł</span>
     </div>
 
     <!-- Główna Nawigacja -->
-    <header class="sticky top-0 z-40 glass-panel border-b border-herbal-linenDark/80 transition-all">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+    <header class="sticky top-0 z-40 glass-panel border-b border-herbal-linenDark/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
 
             <!-- Logo & Sygnatura -->
-            <a href="#" class="flex items-center gap-3.5 group">
-                <div class="w-11 h-11 rounded-full bg-herbal-sageSoft border border-herbal-leaf/40 text-herbal-sage flex items-center justify-center font-serif font-bold text-lg shadow-inner group-hover:scale-105 transition-transform">
-                    G&L
+            <a href="#" class="flex items-center gap-3 sm:gap-3.5 group min-w-0">
+                <div class="w-11 h-11 shrink-0 rounded-full bg-herbal-sageSoft border border-herbal-leaf/40 text-herbal-sage flex items-center justify-center font-serif font-bold text-base shadow-inner transition-transform group-hover:scale-105 motion-reduce:group-hover:scale-100" aria-hidden="true">
+                    G&amp;L
                 </div>
-                <div>
+                <div class="min-w-0">
                     <span class="font-serif text-xl sm:text-2xl font-bold tracking-tight text-herbal-sage block leading-none">Gęś i Lubczyk</span>
-                    <span class="text-[10px] tracking-wider uppercase font-semibold text-herbal-muted block mt-0.5">Rzemieślnicza Wekownia • Joanna Nycz</span>
+                    <span class="text-[11px] tracking-wider uppercase font-semibold text-herbal-muted block mt-1 truncate">Rzemieślnicza Wekownia • Joanna Nycz</span>
                 </div>
             </a>
 
-            <!-- Menu nawigacji -->
-            <nav class="hidden md:flex items-center gap-8 text-sm font-semibold text-herbal-sageLight">
-                <a href="#menu" class="hover:text-herbal-sage transition-colors">Karta Weków</a>
-                <a href="#dlaczego-weki" class="hover:text-herbal-sage transition-colors">Nasza Misja & Weki</a>
-                <a href="#filozofia" class="hover:text-herbal-sage transition-colors">Czysty Skład</a>
-                <a href="#kuchnia" class="hover:text-herbal-sage transition-colors">O Joannie Nycz</a>
+            <!-- Menu nawigacji (desktop) -->
+            <nav aria-label="Główna" class="hidden md:flex items-center gap-1 lg:gap-2 text-sm font-semibold text-herbal-sage">
+                <a href="#menu" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft transition-colors">Karta Weków</a>
+                <a href="#dlaczego-weki" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft transition-colors">Nasza Misja &amp; Weki</a>
+                <a href="#filozofia" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft transition-colors">Czysty Skład</a>
+                <a href="#kuchnia" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft transition-colors">O Joannie Nycz</a>
             </nav>
 
             <!-- Przycisk Koszyka -->
-            <div class="flex items-center gap-4">
-                <button id="cartBtn" class="relative flex items-center gap-2 bg-herbal-sage hover:bg-herbal-sageLight text-herbal-cream px-4 sm:px-5 py-2.5 rounded-full font-semibold text-sm transition-all shadow-sm hover:shadow active:scale-95">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-                    </svg>
-                    <span class="hidden sm:inline">Twoja Spiżarnia</span>
-                    <span id="cartCountBadge" class="bg-herbal-clay text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">0</span>
-                </button>
-            </div>
+            <button id="cartBtn" type="button" aria-haspopup="dialog" aria-controls="cartDrawer" class="btn-primary shrink-0 px-4 sm:px-5">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                </svg>
+                <span class="hidden sm:inline">Twoja Spiżarnia</span>
+                <span class="sr-only sm:hidden">Twoja Spiżarnia</span>
+                <span id="cartCountBadge" class="bg-herbal-clayDeep text-white text-xs min-w-[1.25rem] h-5 px-1 rounded-full flex items-center justify-center font-bold tabular-nums" aria-label="Liczba słoików w spiżarni: 0">0</span>
+            </button>
         </div>
+
+        <!-- Menu nawigacji (mobile): przewijany rząd linków zamiast ukrycia nawigacji -->
+        <nav aria-label="Główna (mobilna)" class="md:hidden border-t border-herbal-linenDark/70">
+            <div class="flex gap-1 overflow-x-auto px-4 py-2 text-sm font-semibold text-herbal-sage whitespace-nowrap [scrollbar-width:none]">
+                <a href="#menu" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft">Karta Weków</a>
+                <a href="#dlaczego-weki" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft">Nasza Misja &amp; Weki</a>
+                <a href="#filozofia" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft">Czysty Skład</a>
+                <a href="#kuchnia" class="px-3 py-2 rounded-full hover:bg-herbal-sageSoft">O Joannie Nycz</a>
+            </div>
+        </nav>
     </header>
 
-    <!-- Sekcja Hero -->
-    <section class="relative overflow-hidden py-12 lg:py-20 border-b border-herbal-linenDark/60">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="grid lg:grid-cols-12 gap-12 items-center">
+    <main id="main" class="flex-grow">
 
-                <div class="lg:col-span-7 space-y-6">
-                    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-herbal-sageSoft border border-herbal-leaf/30 text-herbal-sage font-medium text-xs tracking-wide">
-                        <span class="text-herbal-clay text-sm">✦</span>
+    <!-- Sekcja Hero -->
+    <section class="relative overflow-hidden py-14 lg:py-24 border-b border-herbal-linenDark/60">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="grid lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+
+                <div class="lg:col-span-7 space-y-7">
+                    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-herbal-sageSoft border border-herbal-leaf/30 text-herbal-sage font-medium text-xs sm:text-sm tracking-wide">
+                        <span class="text-herbal-clayDeep" aria-hidden="true">✦</span>
                         Tradycja wekowania powracająca na polskie stoły
                     </div>
 
-                    <h1 class="font-serif text-4xl sm:text-5xl lg:text-[3.5rem] font-bold text-herbal-sage leading-[1.12] tracking-tight">
-                        Prawdziwy obiad to lekarstwo. <br>
-                        <span class="italic font-normal text-herbal-clay">Nie szybka kaloria.</span>
+                    <h1 class="font-serif text-4xl sm:text-5xl lg:text-6xl font-bold text-herbal-sage leading-[1.08] tracking-tight [text-wrap:balance]">
+                        Prawdziwy obiad to lekarstwo.
+                        <span class="block italic font-normal text-herbal-clay mt-1">Nie szybka kaloria.</span>
                     </h1>
 
-                    <p class="text-base sm:text-lg text-herbal-muted max-w-xl leading-relaxed font-normal">
+                    <p class="text-base sm:text-lg text-herbal-muted max-w-xl leading-relaxed">
                         Nazywam się Joanna Nycz. W „Gęsi i Lubczyku” zamykam w szklanych słojach esencję polskiej kuchni restauracyjnej: wolno redukowane buliony, szlachetną gęsinę, leśne zioła i warzywa z małych gospodarstw. Bez sztucznych dodatków, z szacunkiem do Twojego zdrowia.
                     </p>
 
-                    <div class="flex flex-wrap items-center gap-4 pt-2">
-                        <a href="#menu" class="bg-herbal-sage hover:bg-herbal-sageLight text-white px-7 py-3.5 rounded-full font-semibold text-sm shadow-md transition-all hover:-translate-y-0.5">
+                    <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
+                        <a href="#menu" class="btn-primary px-7 py-3.5 shadow-md">
                             Odkryj Menu Słojów
                         </a>
-                        <a href="#dlaczego-weki" class="flex items-center gap-2 px-6 py-3.5 rounded-full border border-herbal-sage/30 font-semibold text-herbal-sage hover:bg-herbal-sageSoft transition-colors text-sm">
+                        <a href="#dlaczego-weki" class="btn-secondary group">
                             Dlaczego wekujemy? Przeczytaj nasz manifest
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
+                            <svg class="w-4 h-4 transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
                         </a>
                     </div>
 
                     <!-- Pigułki wartości -->
-                    <div class="grid grid-cols-3 gap-4 pt-6 border-t border-herbal-linenDark max-w-lg">
+                    <dl class="grid grid-cols-3 gap-4 sm:gap-6 pt-7 border-t border-herbal-linenDark max-w-lg">
                         <div>
-                            <span class="block font-serif text-xl sm:text-2xl font-bold text-herbal-sage">100%</span>
-                            <span class="text-xs text-herbal-muted">czysty skład (Clean Label)</span>
+                            <dt class="sr-only">Skład</dt>
+                            <dd class="font-serif text-2xl sm:text-3xl font-bold text-herbal-sage leading-none">100%</dd>
+                            <dd class="text-xs sm:text-sm text-herbal-muted mt-1.5 leading-snug">czysty skład (Clean Label)</dd>
                         </div>
                         <div>
-                            <span class="block font-serif text-xl sm:text-2xl font-bold text-herbal-sage">16 godzin</span>
-                            <span class="text-xs text-herbal-muted">powolnego duszenia</span>
+                            <dt class="sr-only">Czas gotowania</dt>
+                            <dd class="font-serif text-2xl sm:text-3xl font-bold text-herbal-sage leading-none">16 godzin</dd>
+                            <dd class="text-xs sm:text-sm text-herbal-muted mt-1.5 leading-snug">powolnego duszenia</dd>
                         </div>
                         <div>
-                            <span class="block font-serif text-xl sm:text-2xl font-bold text-herbal-sage">Szkło</span>
-                            <span class="text-xs text-herbal-muted">i naturalna pasteryzacja</span>
+                            <dt class="sr-only">Opakowanie</dt>
+                            <dd class="font-serif text-2xl sm:text-3xl font-bold text-herbal-sage leading-none">Szkło</dd>
+                            <dd class="text-xs sm:text-sm text-herbal-muted mt-1.5 leading-snug">i naturalna pasteryzacja</dd>
                         </div>
-                    </div>
+                    </dl>
                 </div>
 
                 <!-- Zdjęcie kompozycji i wizytówka -->
                 <div class="lg:col-span-5 relative">
                     <div class="relative mx-auto max-w-md lg:max-w-none">
-                        <div class="bg-herbal-cream p-4 rounded-3xl border border-herbal-linenDark shadow-xl relative overflow-hidden">
-                            <img src="https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&q=80&w=900" alt="Rzemieślnicze słoje Gęś i Lubczyk" class="w-full h-80 sm:h-96 object-cover rounded-2xl">
+                        <!-- Ciepła plama tła za zdjęciem: łagodzi prostokątny kadr -->
+                        <div class="absolute -inset-4 sm:-inset-6 -z-10 rounded-[2.5rem] bg-herbal-sageSoft rotate-2" aria-hidden="true"></div>
+                        <div class="bg-herbal-cream p-3 sm:p-4 rounded-3xl border border-herbal-linenDark shadow-xl relative overflow-hidden">
+                            <img src="https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&q=80&w=900" alt="Rzemieślnicze danie Gęś i Lubczyk podane w misce" width="900" height="600" fetchpriority="high" class="w-full h-80 sm:h-[26rem] object-cover rounded-2xl">
 
-                            <div class="absolute bottom-6 left-6 right-6 p-4 rounded-2xl glass-panel border border-white/70 shadow-md">
-                                <div class="flex items-center justify-between">
-                                    <div>
-                                        <span class="text-[11px] font-bold uppercase tracking-wider text-herbal-clay">Danie Autorskie Joanny Nycz</span>
-                                        <h4 class="font-serif font-bold text-herbal-sage text-sm sm:text-base">Gęś w Cydrze z Jabłkami i Lubczykiem</h4>
+                            <div class="absolute bottom-6 left-6 right-6 sm:bottom-7 sm:left-7 sm:right-7 p-4 rounded-2xl glass-panel border border-white/70 shadow-md">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <span class="eyebrow text-[11px]">Danie Autorskie Joanny Nycz</span>
+                                        <p class="font-serif font-bold text-herbal-sage text-sm sm:text-base leading-snug mt-0.5">Gęś w Cydrze z Jabłkami i Lubczykiem</p>
                                     </div>
-                                    <span class="text-lg font-bold text-herbal-sage">48 zł</span>
+                                    <span class="font-serif text-xl font-bold text-herbal-sage whitespace-nowrap">48 zł</span>
                                 </div>
                             </div>
                         </div>
@@ -172,72 +243,79 @@
 
     <!-- ROZBUDOWANA SEKCJA: DLACZEGO WEKI? (Głębokie przemyślenia, pasja i misja Joanny Nycz) -->
     <section id="dlaczego-weki" class="py-16 lg:py-24 bg-herbal-cream border-b border-herbal-linenDark relative">
-        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
 
-            <div class="text-center max-w-3xl mx-auto mb-16">
-                <span class="text-xs uppercase font-bold tracking-widest text-herbal-clay mb-2 block">Manifest & Pasja</span>
-                <h2 class="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-herbal-sage leading-tight">
-                    Dlaczego właśnie weki? <br>
-                    <span class="italic font-normal text-herbal-ink/80 text-2xl sm:text-3xl">O misji powrotu do prawdziwego jedzenia</span>
+            <div class="text-center max-w-3xl mx-auto mb-12 lg:mb-16">
+                <span class="eyebrow mb-3">Manifest &amp; Pasja</span>
+                <h2 class="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-herbal-sage leading-tight [text-wrap:balance]">
+                    Dlaczego właśnie weki?
+                    <span class="block mt-2 italic font-normal text-herbal-ink/80 text-2xl sm:text-3xl">O misji powrotu do prawdziwego jedzenia</span>
                 </h2>
-                <div class="w-16 h-0.5 bg-herbal-clay mx-auto mt-6"></div>
+                <!-- Ziołowy ornament zamiast gołej linii -->
+                <div class="flex items-center justify-center gap-3 mt-6 text-herbal-leaf" aria-hidden="true">
+                    <span class="h-px w-12 bg-herbal-clay/60"></span>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V10"/><path d="M12 14c-3.5 0-6-2.5-6-6 3.5 0 6 2.5 6 6z"/><path d="M12 11c3.5 0 6-2.5 6-6-3.5 0-6 2.5-6 6z"/></svg>
+                    <span class="h-px w-12 bg-herbal-clay/60"></span>
+                </div>
             </div>
 
             <!-- List / Przemyślenia Joanny -->
-            <div class="grid md:grid-cols-12 gap-8 items-start">
+            <div class="grid md:grid-cols-12 gap-8 lg:gap-12 items-start">
 
                 <!-- Karta z portretem / cytatem -->
-                <div class="md:col-span-5 bg-herbal-linen p-6 sm:p-8 rounded-3xl border border-herbal-linenDark space-y-4">
-                    <div class="w-16 h-16 rounded-full bg-herbal-sageSoft flex items-center justify-center font-serif text-xl font-bold text-herbal-sage">
+                <figure class="md:col-span-5 md:sticky md:top-28 bg-herbal-linen p-6 sm:p-8 rounded-3xl border border-herbal-linenDark space-y-5">
+                    <div class="w-16 h-16 rounded-full bg-herbal-sageSoft border border-herbal-leaf/40 flex items-center justify-center font-serif text-xl font-bold text-herbal-sage" aria-hidden="true">
                         JN
                     </div>
-                    <blockquote class="font-serif italic text-base text-herbal-sage leading-relaxed">
+                    <blockquote class="font-serif italic text-lg text-herbal-sage leading-relaxed">
                         „Nie godzę się na to, by współczesny pośpiech skazywał nas na chemiczne zamienniki posiłków. Domowy stół to serce rodziny. Jeśli nie masz czasu stać przy garnkach 5 godzin – pozwól, że zrobię to za Ciebie.”
                     </blockquote>
-                    <div class="pt-4 border-t border-herbal-linenDark/70">
+                    <figcaption class="pt-4 border-t border-herbal-linenDark/70">
                         <span class="block font-bold text-herbal-sage text-sm">Joanna Nycz</span>
-                        <span class="text-xs text-herbal-muted">Szefowa i twórczyni wekowni „Gęś i Lubczyk”</span>
-                    </div>
+                        <span class="text-sm text-herbal-muted">Szefowa i twórczyni wekowni „Gęś i Lubczyk”</span>
+                    </figcaption>
 
-                    <div class="pt-2 text-xs text-herbal-sageLight space-y-2">
-                        <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-herbal-sage"></span>
+                    <ul class="pt-1 text-sm text-herbal-ink/85 space-y-2.5">
+                        <li class="flex items-start gap-2.5">
+                            <svg class="w-4 h-4 mt-0.5 shrink-0 text-herbal-sage" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25" d="M5 13l4 4L19 7"/></svg>
                             <span>Wyłącznie polskie rzemieślnicze surowce</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-herbal-sage"></span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <svg class="w-4 h-4 mt-0.5 shrink-0 text-herbal-sage" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25" d="M5 13l4 4L19 7"/></svg>
                             <span>Naturalny bukiet świeżego lubczyku zamiast glutaminianu</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-herbal-sage"></span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <svg class="w-4 h-4 mt-0.5 shrink-0 text-herbal-sage" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25" d="M5 13l4 4L19 7"/></svg>
                             <span>Tradycyjna tyndalizacja w szklanym słoju</span>
-                        </div>
-                    </div>
-                </div>
+                        </li>
+                    </ul>
+                </figure>
 
                 <!-- Główny esej / przemyślenia -->
-                <div class="md:col-span-7 space-y-6 text-herbal-ink/90 text-sm sm:text-base leading-relaxed">
-                    <p class="font-serif text-lg text-herbal-sage font-semibold">
+                <div class="md:col-span-7 space-y-6 text-herbal-ink/90 text-base leading-relaxed max-w-prose">
+                    <p class="font-serif text-xl text-herbal-sage font-semibold leading-snug">
                         Żyjemy w czasach żywnościowego paradoksu: półki uginają się od kolorowych opakowań, a jednocześnie nasze organizmy nigdy nie były tak niedożywione i przemęczone ultraprzetworzoną dietą.
                     </p>
 
                     <p>
-                        Pamiętam kuchnię mojej prababci. W rogu kuchni zawsze pyrkał żeliwny kociołek. Czas płynął wolniej, a w powietrzu unosił się aromat palonej marchwi, lubczyku ogrodowego i powoli wytapianego tłuszczu z gęsi. W tamtym jedzeniu była **moc, odporność i poczucie bezpieczeństwa**. Nie było za to zagęszczaczy, barwników, sztucznych aromatów ani maltodekstryny.
+                        Pamiętam kuchnię mojej prababci. W rogu kuchni zawsze pyrkał żeliwny kociołek. Czas płynął wolniej, a w powietrzu unosił się aromat palonej marchwi, lubczyku ogrodowego i powoli wytapianego tłuszczu z gęsi. W tamtym jedzeniu była <strong class="font-semibold text-herbal-sage">moc, odporność i poczucie bezpieczeństwa</strong>. Nie było za to zagęszczaczy, barwników, sztucznych aromatów ani maltodekstryny.
                     </p>
 
-                    <div class="bg-herbal-sageSoft/70 p-5 rounded-2xl border-l-4 border-herbal-sage space-y-2">
-                        <h4 class="font-bold text-herbal-sage text-sm uppercase tracking-wide">Nasza Główna Misja:</h4>
-                        <p class="text-xs sm:text-sm text-herbal-ink">
-                            **Chcemy przywrócić zdrowe, czyste jedzenie do polskich domów.** Zapewnić zapracowanym ludziom, rodzicom i pasjonatom dobrej kuchni poczucie, że po wyczerpującym dniu mogą otworzyć słoik i w 5 minut zjeść posiłek restauracyjnej klasy – bez grama chemii.
+                    <aside class="bg-herbal-sageSoft/70 p-5 sm:p-6 rounded-2xl border-l-4 border-herbal-sage space-y-2">
+                        <h3 class="eyebrow text-herbal-sage">Nasza Główna Misja:</h3>
+                        <p class="text-base text-herbal-ink">
+                            <strong class="font-semibold text-herbal-sage">Chcemy przywrócić zdrowe, czyste jedzenie do polskich domów.</strong> Zapewnić zapracowanym ludziom, rodzicom i pasjonatom dobrej kuchni poczucie, że po wyczerpującym dniu mogą otworzyć słoik i w 5 minut zjeść posiłek restauracyjnej klasy – bez grama chemii.
+                        </p>
+                    </aside>
+
+                    <div>
+                        <h3 class="font-serif text-lg font-semibold text-herbal-sage mb-1.5">Dlaczego słoik, a nie plastikowa tacka?</h3>
+                        <p>
+                            Wekowanie to najszlachetniejszy, w 100% naturalny wynalazek konserwacji. Szklany słój jest neutralny dla zdrowia – nie wchodzi w reakcję z kwasami, nie uwalnia mikroplastiku ani bisfenoli. Zamknięte pod próżnią danie, poddane kontrolowanej temperaturze, zachowuje witaminy, głęboki kolagen z wywarów i autentyczną strukturę mięsa na całe miesiące.
                         </p>
                     </div>
 
-                    <p>
-                        **Dlaczego słoik, a nie plastikowa tacka?** <br>
-                        Wekowanie to najszlachetniejszy, w 100% naturalny wynalazek konserwacji. Szklany słój jest neutralny dla zdrowia – nie wchodzi w reakcję z kwasami, nie uwalnia mikroplastiku ani bisfenoli. Zamknięte pod próżnią danie, poddane kontrolowanej temperaturze, zachowuje witaminy, głęboki kolagen z wywarów i autentyczną strukturę mięsa na całe miesiące.
-                    </p>
-
-                    <p class="text-xs sm:text-sm text-herbal-muted italic">
+                    <p class="text-sm text-herbal-muted italic border-t border-herbal-linenDark pt-5">
                         Nazwa „Gęś i Lubczyk” to hołd dla tego, co w polskiej tradycji kulinarnej było najwartościowsze. Gęsina – bogata w nienasycone kwasy tłuszczowe i żelazo – oraz lubczyk, nasze rodzime zioło miłości i zdrowia, które wydobywa głębokie umami bez potrzeby sięgania po kostki rosołowe.
                     </p>
                 </div>
@@ -245,233 +323,250 @@
             </div>
 
             <!-- Trzy filary wekowania -->
-            <div class="grid md:grid-cols-3 gap-6 mt-14 pt-12 border-t border-herbal-linenDark">
-                <div class="p-6 rounded-2xl bg-herbal-linen border border-herbal-linenDark">
-                    <span class="text-herbal-gold font-serif text-2xl font-bold block mb-2">01. Czas zamiast chemii</span>
-                    <h3 class="font-bold text-herbal-sage text-base mb-1">Głębia z redukcji</h3>
-                    <p class="text-xs text-herbal-muted leading-relaxed">Nie zagęszczamy sosów modyfikowaną skrobią. Gęstość i aksamitność to wynik wielogodzinnej redukcji kości, warzyw i świeżych ziół.</p>
-                </div>
+            <ol class="grid md:grid-cols-3 gap-6 mt-14 lg:mt-20 pt-12 border-t border-herbal-linenDark">
+                <li class="p-6 sm:p-7 rounded-3xl bg-herbal-linen border border-herbal-linenDark">
+                    <span class="font-serif text-4xl font-light text-herbal-goldDeep leading-none" aria-hidden="true">01</span>
+                    <span class="eyebrow text-herbal-goldDeep mt-4">Czas zamiast chemii</span>
+                    <h3 class="font-serif font-bold text-herbal-sage text-xl mt-1 mb-2">Głębia z redukcji</h3>
+                    <p class="text-sm text-herbal-muted leading-relaxed">Nie zagęszczamy sosów modyfikowaną skrobią. Gęstość i aksamitność to wynik wielogodzinnej redukcji kości, warzyw i świeżych ziół.</p>
+                </li>
 
-                <div class="p-6 rounded-2xl bg-herbal-linen border border-herbal-linenDark">
-                    <span class="text-herbal-gold font-serif text-2xl font-bold block mb-2">02. Szklane bezpieczeństwo</span>
-                    <h3 class="font-bold text-herbal-sage text-base mb-1">100% Czyste Szkło</h3>
-                    <p class="text-xs text-herbal-muted leading-relaxed">Współpracujemy z polską hutą szkła. Po zjedzeniu słoik możesz odesłać w ramach naszego programu „Zwrot dla Ziemi” lub użyć w domowej spiżarni.</p>
-                </div>
+                <li class="p-6 sm:p-7 rounded-3xl bg-herbal-linen border border-herbal-linenDark">
+                    <span class="font-serif text-4xl font-light text-herbal-goldDeep leading-none" aria-hidden="true">02</span>
+                    <span class="eyebrow text-herbal-goldDeep mt-4">Szklane bezpieczeństwo</span>
+                    <h3 class="font-serif font-bold text-herbal-sage text-xl mt-1 mb-2">100% Czyste Szkło</h3>
+                    <p class="text-sm text-herbal-muted leading-relaxed">Współpracujemy z polską hutą szkła. Po zjedzeniu słoik możesz odesłać w ramach naszego programu „Zwrot dla Ziemi” lub użyć w domowej spiżarni.</p>
+                </li>
 
-                <div class="p-6 rounded-2xl bg-herbal-linen border border-herbal-linenDark">
-                    <span class="text-herbal-gold font-serif text-2xl font-bold block mb-2">03. Spokój w Twojej lodówce</span>
-                    <h3 class="font-bold text-herbal-sage text-base mb-1">Gotowe w 4 minuty</h3>
-                    <p class="text-xs text-herbal-muted leading-relaxed">Wracasz do domu późno? Otwierasz słój, podgrzewasz i masz na stole pełnowartościowy obiad bez gotowania i bez poczucia winy.</p>
-                </div>
-            </div>
+                <li class="p-6 sm:p-7 rounded-3xl bg-herbal-linen border border-herbal-linenDark">
+                    <span class="font-serif text-4xl font-light text-herbal-goldDeep leading-none" aria-hidden="true">03</span>
+                    <span class="eyebrow text-herbal-goldDeep mt-4">Spokój w Twojej lodówce</span>
+                    <h3 class="font-serif font-bold text-herbal-sage text-xl mt-1 mb-2">Gotowe w 4 minuty</h3>
+                    <p class="text-sm text-herbal-muted leading-relaxed">Wracasz do domu późno? Otwierasz słój, podgrzewasz i masz na stole pełnowartościowy obiad bez gotowania i bez poczucia winy.</p>
+                </li>
+            </ol>
 
         </div>
     </section>
 
     <!-- Sekcja Katalogu Produktów -->
-    <section id="menu" class="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-grow">
+    <section id="menu" class="py-16 lg:py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full" aria-labelledby="menuHeading">
 
         <!-- Nagłówek i Filtry -->
-        <div class="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-6">
-            <div>
-                <span class="text-herbal-clay uppercase font-bold text-xs tracking-wider block mb-1">Ze Spiżarni Joanny Nycz</span>
-                <h2 class="font-serif text-3xl sm:text-4xl font-bold text-herbal-sage">Karta Weków Restauracyjnych</h2>
-                <p class="text-herbal-muted text-sm mt-1">Przyrządzone z sercem, zamknięte w szkle. Gotowe do podania w kilka minut.</p>
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between mb-10 gap-6">
+            <div class="max-w-xl">
+                <span class="eyebrow mb-2">Ze Spiżarni Joanny Nycz</span>
+                <h2 id="menuHeading" class="font-serif text-3xl sm:text-4xl font-bold text-herbal-sage">Karta Weków Restauracyjnych</h2>
+                <p class="text-herbal-muted text-base mt-2">Przyrządzone z sercem, zamknięte w szkle. Gotowe do podania w kilka minut.</p>
             </div>
 
             <!-- Filtry po kategoriach -->
-            <div class="flex flex-wrap items-center gap-2" id="categoryFilters">
-                <button data-cat="all" class="cat-btn px-4 py-2 rounded-full text-xs font-bold transition-all bg-herbal-sage text-herbal-cream">Wszystkie Dania</button>
-                <button data-cat="glowne" class="cat-btn px-4 py-2 rounded-full text-xs font-bold transition-all bg-white hover:bg-herbal-sageSoft text-herbal-sage">Dania z Gęsiną i Mięsem</button>
-                <button data-cat="zupy" class="cat-btn px-4 py-2 rounded-full text-xs font-bold transition-all bg-white hover:bg-herbal-sageSoft text-herbal-sage">Rosoły & Zupy Kolagenowe</button>
-                <button data-cat="weganskie" class="cat-btn px-4 py-2 rounded-full text-xs font-bold transition-all bg-white hover:bg-herbal-sageSoft text-herbal-sage">Ogród & Zioła (Roślinne)</button>
-                <button data-cat="dodatki" class="cat-btn px-4 py-2 rounded-full text-xs font-bold transition-all bg-white hover:bg-herbal-sageSoft text-herbal-sage">Smalczyki & Konfitury</button>
+            <div class="flex flex-wrap items-center gap-2" id="categoryFilters" role="group" aria-label="Filtruj według kategorii">
+                <button type="button" data-cat="all" aria-pressed="true" class="cat-btn chip">Wszystkie Dania</button>
+                <button type="button" data-cat="glowne" aria-pressed="false" class="cat-btn chip">Dania z Gęsiną i Mięsem</button>
+                <button type="button" data-cat="zupy" aria-pressed="false" class="cat-btn chip">Rosoły &amp; Zupy Kolagenowe</button>
+                <button type="button" data-cat="weganskie" aria-pressed="false" class="cat-btn chip">Ogród &amp; Zioła (Roślinne)</button>
+                <button type="button" data-cat="dodatki" aria-pressed="false" class="cat-btn chip">Smalczyki &amp; Konfitury</button>
             </div>
         </div>
 
+        <p id="resultsCount" class="sr-only" aria-live="polite"></p>
+
         <!-- Siatka Produktów -->
-        <div id="productsGrid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
+        <ul id="productsGrid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
             <!-- Wstrzykiwane przez JS -->
-        </div>
+        </ul>
     </section>
 
     <!-- Sekcja: Czysty skład & Gwarancje -->
-    <section id="filozofia" class="bg-herbal-sageSoft/60 border-y border-herbal-linenDark/70 py-12">
+    <section id="filozofia" class="bg-herbal-sageSoft/60 border-y border-herbal-linenDark/70 py-12 lg:py-16" aria-label="Czysty skład i gwarancje">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            <ul class="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
 
-                <div class="flex items-start gap-4">
-                    <div class="w-11 h-11 rounded-2xl bg-white flex items-center justify-center text-herbal-sage shrink-0 shadow-sm">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                <li class="flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-herbal-cream border border-herbal-linenDark flex items-center justify-center text-herbal-sage shrink-0" aria-hidden="true">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-herbal-sage text-xs uppercase tracking-wide">Bez konserwantów</h3>
-                        <p class="text-xs text-herbal-muted mt-1">Żadnego glutaminianu, cukru rafinowanego, azotynów czy zagęszczaczy.</p>
+                        <h3 class="font-serif font-bold text-herbal-sage text-base">Bez konserwantów</h3>
+                        <p class="text-sm text-herbal-muted mt-1 leading-relaxed">Żadnego glutaminianu, cukru rafinowanego, azotynów czy zagęszczaczy.</p>
                     </div>
-                </div>
+                </li>
 
-                <div class="flex items-start gap-4">
-                    <div class="w-11 h-11 rounded-2xl bg-white flex items-center justify-center text-herbal-sage shrink-0 shadow-sm">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <li class="flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-herbal-cream border border-herbal-linenDark flex items-center justify-center text-herbal-sage shrink-0" aria-hidden="true">
+                        <!-- Kłos owsa (było: zegar – nie pasował do „gęś owsiana”) -->
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V9"/><path d="M12 13c-2.2 0-4-1.8-4-4 2.2 0 4 1.8 4 4z"/><path d="M12 13c2.2 0 4-1.8 4-4-2.2 0-4 1.8-4 4z"/><path d="M12 17c-2.2 0-4-1.8-4-4 2.2 0 4 1.8 4 4z"/><path d="M12 17c2.2 0 4-1.8 4-4-2.2 0-4 1.8-4 4z"/><path d="M12 9c-1.2-1-1.2-4 0-6 1.2 2 1.2 5 0 6z"/></svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-herbal-sage text-xs uppercase tracking-wide">Polska Gęś Owsiana</h3>
-                        <p class="text-xs text-herbal-muted mt-1">Szlachetny drób z wolnego wybiegu, karmiony polskim owsem i ziołami.</p>
+                        <h3 class="font-serif font-bold text-herbal-sage text-base">Polska Gęś Owsiana</h3>
+                        <p class="text-sm text-herbal-muted mt-1 leading-relaxed">Szlachetny drób z wolnego wybiegu, karmiony polskim owsem i ziołami.</p>
                     </div>
-                </div>
+                </li>
 
-                <div class="flex items-start gap-4">
-                    <div class="w-11 h-11 rounded-2xl bg-white flex items-center justify-center text-herbal-sage shrink-0 shadow-sm">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064"/></svg>
+                <li class="flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-herbal-cream border border-herbal-linenDark flex items-center justify-center text-herbal-sage shrink-0" aria-hidden="true">
+                        <!-- Gałązka zioła (było: globus – nie pasował do „przydomowego ogrodu”) -->
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21c0-7 4-12 12-15"/><path d="M9.5 13.5C7 13.5 5 11.5 5 9c2.5 0 4.5 2 4.5 4.5z"/><path d="M13 9.5c0-2.5 2-4.5 4.5-4.5 0 2.5-2 4.5-4.5 4.5z"/><path d="M11 16c2.5 0 4.5-2 4.5-4.5-2.5 0-4.5 2-4.5 4.5z"/></svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-herbal-sage text-xs uppercase tracking-wide">Zioła z Przydomowego Ogrodu</h3>
-                        <p class="text-xs text-herbal-muted mt-1">Świeży lubczyk, cząber, tymianek i majeranek zamiast chemicznych wzmacniaczy.</p>
+                        <h3 class="font-serif font-bold text-herbal-sage text-base">Zioła z Przydomowego Ogrodu</h3>
+                        <p class="text-sm text-herbal-muted mt-1 leading-relaxed">Świeży lubczyk, cząber, tymianek i majeranek zamiast chemicznych wzmacniaczy.</p>
                     </div>
-                </div>
+                </li>
 
-                <div class="flex items-start gap-4">
-                    <div class="w-11 h-11 rounded-2xl bg-white flex items-center justify-center text-herbal-sage shrink-0 shadow-sm">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/></svg>
+                <li class="flex items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-herbal-cream border border-herbal-linenDark flex items-center justify-center text-herbal-sage shrink-0" aria-hidden="true">
+                        <!-- Słoik ze strzałką zwrotu (było: pudełko archiwum) -->
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8v3H8z"/><path d="M7 6h10a1 1 0 011 1v12a2 2 0 01-2 2H8a2 2 0 01-2-2V7a1 1 0 011-1z"/><path d="M14.5 12.5a2.5 2.5 0 10-.7 2.2"/><path d="M14.8 10.6v2h-2"/></svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-herbal-sage text-xs uppercase tracking-wide">Program Zwrotu Słojów</h3>
-                        <p class="text-xs text-herbal-muted mt-1">Zwróć 10 słoików, a otrzymasz rabat na kolejną partię weków ze spiżarni.</p>
+                        <h3 class="font-serif font-bold text-herbal-sage text-base">Program Zwrotu Słojów</h3>
+                        <p class="text-sm text-herbal-muted mt-1 leading-relaxed">Zwróć 10 słoików, a otrzymasz rabat na kolejną partię weków ze spiżarni.</p>
                     </div>
-                </div>
+                </li>
 
-            </div>
+            </ul>
         </div>
     </section>
 
+    </main>
+
     <!-- Stopka -->
-    <footer id="kuchnia" class="bg-herbal-sage text-herbal-cream pt-16 pb-12 border-t border-herbal-sageLight/60">
+    <footer id="kuchnia" class="bg-herbal-sage text-herbal-cream pt-16 pb-10 border-t border-herbal-sageLight/60">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-10 pb-12 border-b border-herbal-sageLight/40">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-10 pb-12 border-b border-herbal-sageLight/50">
                 <div class="md:col-span-2 space-y-4">
                     <div class="flex items-center gap-3">
-                        <div class="w-9 h-9 rounded-full bg-herbal-cream text-herbal-sage flex items-center justify-center font-serif font-bold text-sm">
-                            G&L
+                        <div class="w-10 h-10 rounded-full bg-herbal-cream text-herbal-sage flex items-center justify-center font-serif font-bold text-sm" aria-hidden="true">
+                            G&amp;L
                         </div>
                         <span class="font-serif text-2xl font-bold tracking-tight text-white">Gęś i Lubczyk</span>
                     </div>
-                    <p class="text-herbal-cream/80 text-sm max-w-sm leading-relaxed">
+                    <p class="text-herbal-cream/85 text-sm max-w-sm leading-relaxed">
                         Rzemieślnicza wekownia założona przez Joannę Nycz. Wracamy do źródeł: zdrowia płynącego z natury, szacunku do zwierząt, powolnego gotowania i szklanego słoja.
                     </p>
-                    <p class="text-xs text-herbal-leaf">
+                    <address class="not-italic text-sm text-herbal-cream/85">
                         Wekownia: ul. Słoneczna 8, 32-020 Wieliczka / k. Krakowa
-                    </p>
+                    </address>
                 </div>
 
-                <div>
-                    <h4 class="font-bold text-white text-xs uppercase tracking-wider mb-4">Spiżarnia Joanny</h4>
-                    <ul class="space-y-2 text-sm text-herbal-cream/70">
-                        <li><a href="#menu" class="hover:text-white transition-colors">Dania obiadowe</a></li>
-                        <li><a href="#menu" class="hover:text-white transition-colors">Buliony i zupy</a></li>
-                        <li><a href="#dlaczego-weki" class="hover:text-white transition-colors">Nasz manifest zdrowia</a></li>
-                        <li><a href="#filozofia" class="hover:text-white transition-colors">Polscy dostawcy warzyw</a></li>
+                <nav aria-labelledby="footerNavHeading">
+                    <h2 id="footerNavHeading" class="font-bold text-herbal-goldLight text-xs uppercase tracking-[0.14em] mb-4">Spiżarnia Joanny</h2>
+                    <ul class="space-y-1 text-sm text-herbal-cream/85">
+                        <li><a href="#menu" class="inline-block py-1 hover:text-white hover:underline underline-offset-4 transition-colors">Dania obiadowe</a></li>
+                        <li><a href="#menu" class="inline-block py-1 hover:text-white hover:underline underline-offset-4 transition-colors">Buliony i zupy</a></li>
+                        <li><a href="#dlaczego-weki" class="inline-block py-1 hover:text-white hover:underline underline-offset-4 transition-colors">Nasz manifest zdrowia</a></li>
+                        <li><a href="#filozofia" class="inline-block py-1 hover:text-white hover:underline underline-offset-4 transition-colors">Polscy dostawcy warzyw</a></li>
                     </ul>
-                </div>
+                </nav>
 
                 <div>
-                    <h4 class="font-bold text-white text-xs uppercase tracking-wider mb-4">Porozmawiaj z nami</h4>
-                    <p class="text-sm text-herbal-cream/80">Masz pytania o skład lub diety eliminacyjne?</p>
-                    <p class="text-sm text-herbal-gold font-semibold mt-2">joanna@gesilubczyk.pl</p>
-                    <p class="text-xs text-herbal-cream/60 mt-1">+48 501 234 567 (Pn-Pt 9:00 - 17:00)</p>
+                    <h2 class="font-bold text-herbal-goldLight text-xs uppercase tracking-[0.14em] mb-4">Porozmawiaj z nami</h2>
+                    <p class="text-sm text-herbal-cream/85">Masz pytania o skład lub diety eliminacyjne?</p>
+                    <a href="mailto:joanna@gesilubczyk.pl" class="inline-block text-sm text-herbal-goldLight font-semibold mt-2 py-1 underline decoration-herbal-goldLight/40 underline-offset-4 hover:decoration-herbal-goldLight">joanna@gesilubczyk.pl</a>
+                    <p class="text-sm text-herbal-cream/85 mt-1">
+                        <a href="tel:+48501234567" class="hover:text-white hover:underline underline-offset-4">+48 501 234 567</a>
+                        <span class="block text-xs text-herbal-cream/75 mt-0.5">Pn–Pt 9:00–17:00</span>
+                    </p>
                 </div>
             </div>
 
-            <div class="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-herbal-cream/60 gap-4">
+            <div class="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-herbal-cream/75 gap-4">
                 <p>&copy; 2026 Gęś i Lubczyk – Joanna Nycz. Wszystkie prawa zastrzeżone.</p>
                 <div class="flex gap-6">
-                    <a href="#" class="hover:underline">Polityka czystego składu</a>
-                    <a href="#" class="hover:underline">Regulamin sklepu</a>
+                    <a href="#" class="py-1 hover:text-white hover:underline underline-offset-4">Polityka czystego składu</a>
+                    <a href="#" class="py-1 hover:text-white hover:underline underline-offset-4">Regulamin sklepu</a>
                 </div>
             </div>
         </div>
     </footer>
 
     <!-- Boczne Okno Koszyka (Slide-over Cart Drawer) -->
-    <div id="cartBackdrop" class="fixed inset-0 bg-black/40 z-50 transition-opacity duration-300 opacity-0 pointer-events-none"></div>
-    <div id="cartDrawer" class="fixed inset-y-0 right-0 max-w-md w-full bg-herbal-linen shadow-2xl z-50 transform translate-x-full transition-transform duration-300 flex flex-col">
+    <div id="cartBackdrop" class="fixed inset-0 bg-herbal-ink/50 z-50 transition-opacity duration-300 opacity-0 pointer-events-none" aria-hidden="true"></div>
+    <div id="cartDrawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle" class="invisible fixed inset-y-0 right-0 max-w-md w-full bg-herbal-linen shadow-2xl z-50 transform translate-x-full transition-[transform,visibility] duration-300 flex flex-col">
 
         <!-- Nagłówek Koszyka -->
-        <div class="p-6 border-b border-herbal-linenDark flex items-center justify-between bg-herbal-cream">
-            <div class="flex items-center gap-2">
-                <svg class="w-5 h-5 text-herbal-sage" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+        <div class="px-6 py-4 border-b border-herbal-linenDark flex items-center justify-between bg-herbal-cream">
+            <div class="flex items-center gap-2.5">
+                <svg class="w-5 h-5 text-herbal-sage" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
                 </svg>
-                <h3 class="font-serif font-bold text-lg text-herbal-sage">Twoja Domowa Spiżarnia</h3>
+                <h2 id="cartTitle" class="font-serif font-bold text-xl text-herbal-sage">Twoja Domowa Spiżarnia</h2>
             </div>
-            <button id="closeCartBtn" class="text-herbal-muted hover:text-herbal-ink p-1 rounded-lg">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            <button id="closeCartBtn" type="button" class="icon-btn -mr-2" aria-label="Zamknij spiżarnię">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
 
         <!-- Pasek Darmowej Dostawy -->
-        <div class="bg-herbal-sageSoft/70 p-4 border-b border-herbal-linenDark text-xs text-herbal-sage">
-            <div class="flex justify-between font-semibold mb-1.5">
-                <span id="shippingText">Do darmowej dostawy brakuje: 190 zł</span>
-                <span id="shippingPercent">0%</span>
+        <div class="bg-herbal-sageSoft/70 px-6 py-4 border-b border-herbal-linenDark text-sm text-herbal-sage">
+            <div class="flex justify-between gap-3 font-semibold mb-2">
+                <span id="shippingText" aria-live="polite">Do darmowej dostawy brakuje: 190,00 zł</span>
+                <span id="shippingPercent" class="tabular-nums" aria-hidden="true">0%</span>
             </div>
-            <div class="w-full bg-herbal-linenDark h-2 rounded-full overflow-hidden">
-                <div id="shippingBar" class="bg-herbal-gold h-full transition-all duration-300" style="width: 0%"></div>
+            <div class="w-full bg-herbal-linenDark h-2 rounded-full overflow-hidden" role="progressbar" id="shippingProgress" aria-label="Postęp do darmowej dostawy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="shippingBar" class="bg-herbal-gold h-full rounded-full transition-all duration-300" style="width: 0%"></div>
             </div>
         </div>
 
         <!-- Lista Produktów w Koszyku -->
-        <div id="cartItemsList" class="flex-grow overflow-y-auto p-6 space-y-4">
+        <ul id="cartItemsList" class="flex-grow overflow-y-auto p-6 space-y-3">
             <!-- Dynamiczne pozycje -->
-        </div>
+        </ul>
 
         <!-- Podsumowanie Koszyka -->
         <div class="p-6 bg-herbal-cream border-t border-herbal-linenDark space-y-4">
-            <div class="flex justify-between items-center text-sm">
-                <span class="text-herbal-muted">Wartość słojów:</span>
-                <span id="cartSubtotal" class="font-bold text-herbal-sage text-lg">0,00 zł</span>
+            <div class="flex justify-between items-baseline">
+                <span class="text-sm text-herbal-muted">Wartość słojów:</span>
+                <span id="cartSubtotal" class="font-serif font-bold text-herbal-sage text-2xl tabular-nums">0,00 zł</span>
             </div>
-            <p class="text-xs text-herbal-muted">Bezpieczna paczka termiczna z wkładem mrożącym. Słoje pakowane bez plastiku.</p>
-            <button id="checkoutBtn" class="w-full bg-herbal-sage hover:bg-herbal-sageLight text-herbal-cream py-3.5 rounded-xl font-bold text-sm transition-all shadow-md active:scale-98">
+            <p class="text-sm text-herbal-muted flex items-start gap-2">
+                <svg class="w-4 h-4 mt-0.5 shrink-0 text-herbal-sage" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 3v18m0-18l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12h18M3 12l3-3m-3 3l3 3m15-3l-3-3m3 3l-3 3"/></svg>
+                Bezpieczna paczka termiczna z wkładem mrożącym. Słoje pakowane bez plastiku.
+            </p>
+            <button id="checkoutBtn" type="button" class="btn-primary w-full rounded-xl py-3.5 text-base font-bold shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-herbal-sage">
                 Zamów z dostawą do domu
             </button>
         </div>
     </div>
 
     <!-- Modal ze szczegółami składników (Czysta etykieta) -->
-    <div id="detailModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 opacity-0 pointer-events-none transition-opacity duration-200">
-        <div class="bg-herbal-cream rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-herbal-linenDark shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <button id="closeModalBtn" class="absolute top-6 right-6 text-herbal-muted hover:text-herbal-ink">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+    <div id="detailModal" class="invisible fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-herbal-ink/50 opacity-0 transition-[opacity,visibility] duration-200">
+        <div role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalDesc" class="bg-herbal-cream rounded-t-3xl sm:rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-herbal-linenDark shadow-2xl relative max-h-[90vh] overflow-y-auto">
+            <button id="closeModalBtn" type="button" class="icon-btn absolute top-4 right-4" aria-label="Zamknij szczegóły dania">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
 
-            <span id="modalCategory" class="text-xs font-bold uppercase tracking-wider text-herbal-clay">Kategoria</span>
-            <h3 id="modalTitle" class="font-serif text-2xl font-bold text-herbal-sage mt-1 mb-2">Tytuł potrawy</h3>
-            <p id="modalDesc" class="text-xs sm:text-sm text-herbal-muted mb-5 leading-relaxed">Opis potrawy...</p>
+            <span id="modalCategory" class="eyebrow pr-12">Kategoria</span>
+            <h2 id="modalTitle" class="font-serif text-2xl font-bold text-herbal-sage mt-1.5 mb-3 pr-10 leading-snug">Tytuł potrawy</h2>
+            <p id="modalDesc" class="text-sm sm:text-base text-herbal-muted mb-6 leading-relaxed">Opis potrawy...</p>
 
-            <div class="space-y-4 border-t border-herbal-linenDark pt-4">
+            <div class="space-y-5 border-t border-herbal-linenDark pt-5">
                 <div>
-                    <h4 class="font-bold text-xs uppercase tracking-wider text-herbal-sage">Pełna Etykieta (Bez ukrytych dodatków)</h4>
-                    <p id="modalIngredients" class="text-xs text-herbal-ink mt-1.5 p-3.5 bg-herbal-linen rounded-xl border border-herbal-linenDark leading-relaxed font-medium">Składniki...</p>
+                    <h3 class="eyebrow text-herbal-sage">Pełna Etykieta (Bez ukrytych dodatków)</h3>
+                    <p id="modalIngredients" class="text-sm text-herbal-ink mt-2 p-4 bg-herbal-linen rounded-xl border border-herbal-linenDark leading-relaxed">Składniki...</p>
                 </div>
                 <div>
-                    <h4 class="font-bold text-xs uppercase tracking-wider text-herbal-sage">Komentarz Joanny Nycz</h4>
-                    <p id="modalChefTip" class="text-xs text-herbal-muted mt-1 italic leading-relaxed">Wskazówka...</p>
+                    <h3 class="eyebrow text-herbal-sage">Komentarz Joanny Nycz</h3>
+                    <p id="modalChefTip" class="font-serif text-base text-herbal-sage mt-2 italic leading-relaxed border-l-2 border-herbal-clay/60 pl-4">Wskazówka...</p>
                 </div>
-                <div class="grid grid-cols-2 gap-3 pt-2">
-                    <div class="bg-herbal-linen p-3 rounded-xl border border-herbal-linenDark">
-                        <span class="block text-[10px] text-herbal-muted uppercase tracking-wider">Masa słoju</span>
-                        <span id="modalPortion" class="text-xs font-bold text-herbal-sage">540 g (1-2 porcje)</span>
+                <dl class="grid grid-cols-2 gap-3 pt-1">
+                    <div class="bg-herbal-linen p-3.5 rounded-xl border border-herbal-linenDark">
+                        <dt class="text-[11px] font-semibold text-herbal-muted uppercase tracking-wider">Masa słoju</dt>
+                        <dd id="modalPortion" class="text-sm font-bold text-herbal-sage mt-0.5">540 g (1-2 porcje)</dd>
                     </div>
-                    <div class="bg-herbal-linen p-3 rounded-xl border border-herbal-linenDark">
-                        <span class="block text-[10px] text-herbal-muted uppercase tracking-wider">Przygotowanie</span>
-                        <span class="text-xs font-bold text-herbal-sage">4-5 minut w garnku</span>
+                    <div class="bg-herbal-linen p-3.5 rounded-xl border border-herbal-linenDark">
+                        <dt class="text-[11px] font-semibold text-herbal-muted uppercase tracking-wider">Przygotowanie</dt>
+                        <dd class="text-sm font-bold text-herbal-sage mt-0.5">4-5 minut w garnku</dd>
                     </div>
-                </div>
+                </dl>
             </div>
 
-            <div class="mt-6 pt-4 border-t border-herbal-linenDark flex items-center justify-between">
-                <span id="modalPrice" class="font-bold text-xl text-herbal-sage">0,00 zł</span>
-                <button id="modalAddBtn" class="bg-herbal-clay hover:bg-[#A95A43] text-white px-6 py-2.5 rounded-full font-bold text-xs transition-all shadow">
+            <div class="mt-6 pt-5 border-t border-herbal-linenDark flex items-center justify-between gap-4">
+                <span id="modalPrice" class="font-serif font-bold text-2xl text-herbal-sage tabular-nums">0,00 zł</span>
+                <button id="modalAddBtn" type="button" class="btn-accent">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25" d="M12 4v16m8-8H4"/></svg>
                     Dodaj do spiżarni
                 </button>
             </div>
@@ -479,9 +574,9 @@
     </div>
 
     <!-- Powiadomienie Toast -->
-    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-herbal-sage text-herbal-cream px-5 py-3 rounded-full text-xs sm:text-sm font-semibold shadow-lg flex items-center gap-2 transform translate-y-20 opacity-0 transition-all duration-300 z-50 pointer-events-none">
-        <svg class="w-4 h-4 text-herbal-gold" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
-        <span id="toastMessage">Dodano słoik do koszyka</span>
+    <div id="toast" role="status" aria-live="polite" class="fixed bottom-6 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] bg-herbal-ink text-herbal-cream px-5 py-3 rounded-full text-sm font-semibold shadow-lg flex items-center gap-2 transform translate-y-20 opacity-0 transition-all duration-300 z-[60] pointer-events-none">
+        <svg class="w-4 h-4 shrink-0 text-herbal-goldLight" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+        <span id="toastMessage" class="truncate">Dodano słoik do koszyka</span>
     </div>
 
     <!-- Logika Koszyka i Aplikacji -->
@@ -562,11 +657,23 @@
             }
         ];
 
+        const categoryLabels = {
+            glowne: "Dania z Gęsiną i Mięsem",
+            zupy: "Rosoły & Zupy Kolagenowe",
+            weganskie: "Ogród & Zioła (Roślinne)",
+            dodatki: "Smalczyki & Konfitury"
+        };
+
         let cart = [];
         let selectedProduct = null;
+        let lastFocused = null;
+
+        const formatPrice = (value) => `${value.toFixed(2).replace('.', ',')} zł`;
+        const pluralJars = (n) => n === 1 ? 'słoik' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 'słoiki' : 'słoików';
 
         // DOM
         const productsGrid = document.getElementById('productsGrid');
+        const resultsCount = document.getElementById('resultsCount');
         const cartDrawer = document.getElementById('cartDrawer');
         const cartBackdrop = document.getElementById('cartBackdrop');
         const cartBtn = document.getElementById('cartBtn');
@@ -575,6 +682,7 @@
         const cartCountBadge = document.getElementById('cartCountBadge');
         const cartSubtotal = document.getElementById('cartSubtotal');
         const shippingBar = document.getElementById('shippingBar');
+        const shippingProgress = document.getElementById('shippingProgress');
         const shippingText = document.getElementById('shippingText');
         const shippingPercent = document.getElementById('shippingPercent');
         const checkoutBtn = document.getElementById('checkoutBtn');
@@ -602,64 +710,57 @@
                 : products.filter(p => p.category === filter);
 
             filtered.forEach(p => {
-                const card = document.createElement('div');
-                card.className = "bg-herbal-cream rounded-3xl p-5 border border-herbal-linenDark shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col justify-between group";
+                const card = document.createElement('li');
+                card.className = "bg-herbal-cream rounded-3xl p-4 sm:p-5 border border-herbal-linenDark shadow-sm hover:shadow-lg hover:border-herbal-leaf/50 transition-[box-shadow,border-color] duration-300 flex flex-col group";
 
                 card.innerHTML = `
-                    <div>
-                        <div class="relative overflow-hidden rounded-2xl mb-4 bg-herbal-linen">
-                            <img src="${p.image}" alt="${p.title}" class="w-full h-48 sm:h-52 object-cover transition-transform duration-500 group-hover:scale-105">
-                            <span class="absolute top-3 left-3 bg-herbal-sage text-herbal-cream text-[10px] font-bold px-3 py-1 rounded-full tracking-wider uppercase">
-                                ${p.badge}
-                            </span>
-                        </div>
-
-                        <div class="flex items-center justify-between text-[11px] text-herbal-muted mb-2">
-                            <span>Słój: ${p.weight}</span>
-                            <span class="text-herbal-clay font-semibold">Receptura Joanny</span>
-                        </div>
-
-                        <h3 class="font-serif font-bold text-base sm:text-lg text-herbal-sage mb-2 leading-snug group-hover:text-herbal-clay transition-colors">
-                            ${p.title}
-                        </h3>
-
-                        <p class="text-xs text-herbal-muted line-clamp-2 mb-4 leading-relaxed">
-                            ${p.desc}
-                        </p>
+                    <div class="relative overflow-hidden rounded-2xl mb-4 bg-herbal-linen aspect-[4/3]">
+                        <img src="${p.image}" alt="${p.title}" loading="lazy" width="700" height="525" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:group-hover:scale-100">
+                        <span class="absolute top-3 left-3 bg-herbal-cream/95 text-herbal-sage text-[11px] font-bold px-3 py-1 rounded-full tracking-wider uppercase shadow-sm">
+                            ${p.badge}
+                        </span>
                     </div>
 
-                    <div class="pt-4 border-t border-herbal-linenDark/70">
-                        <button onclick="openDetailModal(${p.id})" class="text-xs text-herbal-sage font-semibold underline underline-offset-4 decoration-herbal-leaf hover:text-herbal-clay mb-4 block text-left">
-                            Skład i notatki z kuchni Joanny →
-                        </button>
+                    <div class="flex items-center justify-between gap-2 text-xs text-herbal-muted mb-2">
+                        <span>Słój: ${p.weight}</span>
+                        <span class="text-herbal-clayDeep font-semibold">Receptura Joanny</span>
+                    </div>
 
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <span class="text-[10px] uppercase text-herbal-muted block font-semibold">Cena</span>
-                                <span class="font-serif font-bold text-xl text-herbal-sage">${p.price.toFixed(2).replace('.', ',')} zł</span>
-                            </div>
-                            <button onclick="addToCart(${p.id})" class="bg-herbal-sage hover:bg-herbal-sageLight text-herbal-cream px-4 py-2 rounded-full font-bold text-xs transition-all flex items-center gap-1.5 shadow-sm active:scale-95">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                                Do spiżarni
-                            </button>
+                    <h3 class="font-serif font-bold text-lg text-herbal-sage mb-2 leading-snug [text-wrap:balance]">
+                        ${p.title}
+                    </h3>
+
+                    <p class="text-sm text-herbal-muted line-clamp-2 mb-4 leading-relaxed">
+                        ${p.desc}
+                    </p>
+
+                    <button type="button" onclick="openDetailModal(${p.id}, this)" class="self-start text-sm text-herbal-sage font-semibold underline underline-offset-4 decoration-herbal-leaf hover:text-herbal-clayDeep hover:decoration-herbal-clayDeep py-1 mb-4 rounded-sm text-left">
+                        Skład i notatki z kuchni Joanny <span aria-hidden="true">→</span>
+                    </button>
+
+                    <div class="mt-auto pt-4 border-t border-herbal-linenDark/70 flex items-center justify-between gap-3">
+                        <div>
+                            <span class="text-[11px] uppercase tracking-wider text-herbal-muted block font-semibold">Cena</span>
+                            <span class="font-serif font-bold text-2xl text-herbal-sage tabular-nums">${formatPrice(p.price)}</span>
                         </div>
+                        <button type="button" onclick="addToCart(${p.id})" class="btn-primary px-5" aria-label="Dodaj do spiżarni: ${p.title}">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25" d="M12 4v16m8-8H4"/></svg>
+                            Do spiżarni
+                        </button>
                     </div>
                 `;
                 productsGrid.appendChild(card);
             });
+
+            resultsCount.textContent = `Wyświetlono ${filtered.length} dań.`;
         }
 
         // Filtry
         const catButtons = document.querySelectorAll('.cat-btn');
         catButtons.forEach(btn => {
             btn.addEventListener('click', () => {
-                catButtons.forEach(b => {
-                    b.classList.remove('bg-herbal-sage', 'text-herbal-cream');
-                    b.classList.add('bg-white', 'text-herbal-sage');
-                });
-                btn.classList.add('bg-herbal-sage', 'text-herbal-cream');
-                btn.classList.remove('bg-white', 'text-herbal-sage');
-
+                catButtons.forEach(b => b.setAttribute('aria-pressed', 'false'));
+                btn.setAttribute('aria-pressed', 'true');
                 renderProducts(btn.dataset.cat);
             });
         });
@@ -696,7 +797,8 @@
             const subtotal = cart.reduce((acc, item) => acc + (item.price * item.qty), 0);
 
             cartCountBadge.textContent = totalQty;
-            cartSubtotal.textContent = `${subtotal.toFixed(2).replace('.', ',')} zł`;
+            cartCountBadge.setAttribute('aria-label', `Liczba słoików w spiżarni: ${totalQty}`);
+            cartSubtotal.textContent = formatPrice(subtotal);
 
             const freeShippingThreshold = 190;
             const remaining = freeShippingThreshold - subtotal;
@@ -704,92 +806,125 @@
 
             shippingBar.style.width = `${percentage}%`;
             shippingPercent.textContent = `${percentage}%`;
+            shippingProgress.setAttribute('aria-valuenow', percentage);
 
             if (remaining <= 0 && subtotal > 0) {
                 shippingText.textContent = "Przysługuje Ci darmowa wysyłka w boksie chłodniczym!";
                 shippingBar.classList.remove('bg-herbal-gold');
                 shippingBar.classList.add('bg-herbal-sage');
             } else {
-                shippingText.textContent = `Do darmowej dostawy brakuje: ${remaining.toFixed(2).replace('.', ',')} zł`;
+                shippingText.textContent = `Do darmowej dostawy brakuje: ${formatPrice(remaining)}`;
                 shippingBar.classList.add('bg-herbal-gold');
                 shippingBar.classList.remove('bg-herbal-sage');
             }
 
             if (cart.length === 0) {
                 cartItemsList.innerHTML = `
-                    <div class="text-center py-16">
-                        <div class="w-14 h-14 rounded-full bg-herbal-sageSoft mx-auto flex items-center justify-center text-herbal-sage mb-3">
-                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+                    <li class="text-center py-16">
+                        <div class="w-16 h-16 rounded-full bg-herbal-sageSoft mx-auto flex items-center justify-center text-herbal-sage mb-4" aria-hidden="true">
+                            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
                         </div>
-                        <p class="font-serif font-bold text-herbal-sage text-base">Twoja spiżarnia jest pusta</p>
-                        <p class="text-xs text-herbal-muted mt-1">Wybierz słoje gotowane przez Joannę Nycz.</p>
-                    </div>
+                        <p class="font-serif font-bold text-herbal-sage text-lg">Twoja spiżarnia jest pusta</p>
+                        <p class="text-sm text-herbal-muted mt-1">Wybierz słoje gotowane przez Joannę Nycz.</p>
+                        <a href="#menu" onclick="toggleCart(false)" class="btn-secondary mt-6">Przeglądaj kartę weków</a>
+                    </li>
                 `;
                 checkoutBtn.disabled = true;
-                checkoutBtn.classList.add('opacity-50', 'cursor-not-allowed');
             } else {
                 checkoutBtn.disabled = false;
-                checkoutBtn.classList.remove('opacity-50', 'cursor-not-allowed');
 
                 cartItemsList.innerHTML = cart.map(item => `
-                    <div class="flex items-center gap-3 bg-herbal-cream p-3 rounded-2xl border border-herbal-linenDark">
-                        <img src="${item.image}" alt="${item.title}" class="w-14 h-14 rounded-xl object-cover">
+                    <li class="flex items-center gap-3 bg-herbal-cream p-3 rounded-2xl border border-herbal-linenDark">
+                        <img src="${item.image}" alt="" width="64" height="64" class="w-16 h-16 rounded-xl object-cover shrink-0">
                         <div class="flex-grow min-w-0">
-                            <h4 class="font-serif font-bold text-xs text-herbal-sage truncate">${item.title}</h4>
-                            <span class="text-[10px] text-herbal-muted">${item.weight}</span>
-                            <div class="text-xs font-bold text-herbal-sage mt-0.5">
-                                ${(item.price * item.qty).toFixed(2).replace('.', ',')} zł
+                            <h3 class="font-serif font-bold text-sm text-herbal-sage leading-snug line-clamp-2">${item.title}</h3>
+                            <span class="text-xs text-herbal-muted">${item.weight}</span>
+                            <div class="text-sm font-bold text-herbal-sage mt-0.5 tabular-nums">
+                                ${formatPrice(item.price * item.qty)}
                             </div>
                         </div>
-                        <div class="flex items-center gap-1.5 bg-herbal-linen px-2 py-1 rounded-full border border-herbal-linenDark">
-                            <button onclick="changeQty(${item.id}, -1)" class="w-4 h-4 flex items-center justify-center font-bold text-herbal-sage hover:text-herbal-clay">-</button>
-                            <span class="text-xs font-bold w-4 text-center">${item.qty}</span>
-                            <button onclick="changeQty(${item.id}, 1)" class="w-4 h-4 flex items-center justify-center font-bold text-herbal-sage hover:text-herbal-clay">+</button>
+                        <div class="flex items-center shrink-0 bg-herbal-linen rounded-full border border-herbal-linenDark">
+                            <button type="button" onclick="changeQty(${item.id}, -1)" class="w-9 h-9 flex items-center justify-center rounded-full text-herbal-sage hover:bg-herbal-sageSoft hover:text-herbal-clayDeep" aria-label="${item.qty === 1 ? 'Usuń' : 'Zmniejsz ilość'}: ${item.title}">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2.25" d="M5 12h14"/></svg>
+                            </button>
+                            <span class="text-sm font-bold w-6 text-center tabular-nums" aria-label="Ilość: ${item.qty} ${pluralJars(item.qty)}">${item.qty}</span>
+                            <button type="button" onclick="changeQty(${item.id}, 1)" class="w-9 h-9 flex items-center justify-center rounded-full text-herbal-sage hover:bg-herbal-sageSoft hover:text-herbal-clayDeep" aria-label="Zwiększ ilość: ${item.title}">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2.25" d="M12 5v14M5 12h14"/></svg>
+                            </button>
                         </div>
-                    </div>
+                    </li>
                 `).join('');
             }
         }
 
+        // Dostępność okien: fokus do środka, Tab zamknięty w oknie, Escape zamyka, powrót fokusu do wyzwalacza
+        const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        function trapFocus(container, e) {
+            if (e.key !== 'Tab') return;
+            const items = [...container.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null);
+            if (!items.length) return;
+            const first = items[0], last = items[items.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+
         function toggleCart(open) {
             if (open) {
+                lastFocused = document.activeElement;
                 cartBackdrop.classList.remove('opacity-0', 'pointer-events-none');
-                cartDrawer.classList.remove('translate-x-full');
+                cartDrawer.classList.remove('translate-x-full', 'invisible');
+                document.body.style.overflow = 'hidden';
+                closeCartBtn.focus();
             } else {
                 cartBackdrop.classList.add('opacity-0', 'pointer-events-none');
-                cartDrawer.classList.add('translate-x-full');
+                cartDrawer.classList.add('translate-x-full', 'invisible');
+                document.body.style.overflow = '';
+                if (lastFocused) lastFocused.focus();
             }
         }
 
         cartBtn.addEventListener('click', () => toggleCart(true));
         closeCartBtn.addEventListener('click', () => toggleCart(false));
         cartBackdrop.addEventListener('click', () => toggleCart(false));
+        cartDrawer.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') toggleCart(false);
+            trapFocus(cartDrawer, e);
+        });
 
         // Modal
-        function openDetailModal(productId) {
+        function openDetailModal(productId, opener) {
             const product = products.find(p => p.id === productId);
             if (!product) return;
             selectedProduct = product;
+            lastFocused = opener || document.activeElement;
 
-            modalCategory.textContent = product.badge;
+            modalCategory.textContent = `${categoryLabels[product.category]} · ${product.badge}`;
             modalTitle.textContent = product.title;
             modalDesc.textContent = product.desc;
             modalIngredients.textContent = product.ingredients;
             modalChefTip.textContent = `„${product.chefTip}” – Joanna Nycz`;
             modalPortion.textContent = product.weight;
-            modalPrice.textContent = `${product.price.toFixed(2).replace('.', ',')} zł`;
+            modalPrice.textContent = formatPrice(product.price);
 
-            detailModal.classList.remove('opacity-0', 'pointer-events-none');
+            detailModal.classList.remove('opacity-0', 'invisible');
+            document.body.style.overflow = 'hidden';
+            closeModalBtn.focus();
         }
 
         function closeDetailModal() {
-            detailModal.classList.add('opacity-0', 'pointer-events-none');
+            detailModal.classList.add('opacity-0', 'invisible');
+            document.body.style.overflow = '';
             selectedProduct = null;
+            if (lastFocused) lastFocused.focus();
         }
 
         closeModalBtn.addEventListener('click', closeDetailModal);
         detailModal.addEventListener('click', (e) => {
             if (e.target === detailModal) closeDetailModal();
+        });
+        detailModal.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeDetailModal();
+            trapFocus(detailModal, e);
         });
 
         modalAddBtn.addEventListener('click', () => {
@@ -799,12 +934,14 @@
             }
         });
 
+        let toastTimer;
         function showToast(msg) {
             toastMessage.textContent = msg;
             toast.classList.remove('translate-y-20', 'opacity-0');
-            setTimeout(() => {
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
                 toast.classList.add('translate-y-20', 'opacity-0');
-            }, 2500);
+            }, 3000);
         }
 
         checkoutBtn.addEventListener('click', () => {
