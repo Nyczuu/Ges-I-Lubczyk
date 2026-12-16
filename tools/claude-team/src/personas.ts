@@ -45,7 +45,12 @@ function section(body: string, heading: string): string | undefined {
 export function parsePersona(text: string, file: string): Persona {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   if (!fm) fail(file, 'frontmatter', 'missing YAML frontmatter');
-  const data = parse(fm[1]) as Record<string, any> | null;
+  let data: Record<string, any> | null;
+  try {
+    data = parse(fm[1]) as Record<string, any> | null;
+  } catch (e) {
+    throw new Error(`${file}: invalid frontmatter: ${e instanceof Error ? e.message : String(e)}`);
+  }
   if (!data || typeof data !== 'object') fail(file, 'frontmatter', 'not a mapping');
 
   const t = data.traits;
@@ -71,8 +76,12 @@ export function parsePersona(text: string, file: string): Persona {
   const character = section(body, 'Character') ?? fail(file, 'character', 'section is empty');
   const duties = section(body, 'Duties') ?? fail(file, 'duties', 'section is empty');
 
+  const id = str(file, 'id', data.id);
+  if (!/^[a-z0-9-]+$/.test(id)) fail(file, 'id', 'must match ^[a-z0-9-]+$');
+  if (id !== file.replace(/\.md$/, '')) fail(file, 'id', `must equal the file name without .md (${file.replace(/\.md$/, '')})`);
+
   return {
-    id: str(file, 'id', data.id),
+    id,
     name: str(file, 'name', data.name),
     role: str(file, 'role', data.role),
     model: str(file, 'model', data.model),
@@ -94,5 +103,9 @@ export function loadPersonas(dir: string): Persona[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith('.md'))
     .sort()
-    .map((f) => parsePersona(readFileSync(join(dir, f), 'utf8'), f));
+    .map((f) => parsePersona(readFileSync(join(dir, f), 'utf8'), f))
+    .map((p, i, all) => {
+      if (all.findIndex((q) => q.id === p.id) !== i) fail(p.file, 'id', `duplicate id "${p.id}"`);
+      return p;
+    });
 }
