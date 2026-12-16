@@ -9,7 +9,7 @@ description: >-
 
 # Testing Standards Check
 
-Full doc: [`Docs/knowledge-base/13-testing.md`](../../../Docs/knowledge-base/13-testing.md).
+Full doc: [`Docs/Architecture/framework/13-testing.md`](../../../Docs/Architecture/framework/13-testing.md).
 This is the checklist form.
 
 ## Stack (do not introduce alternatives)

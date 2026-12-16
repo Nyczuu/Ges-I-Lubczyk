@@ -1,7 +1,21 @@
 # Production batches and printable product labels
 
+**Type:** Catalogue · **Status:** Living
+**Mirrors:** `src/Plugins/Nop.Plugin.Misc.ProductionLabels/` — the ProductionLabels plugin: production batches, label generation and per-language label fields
+
+## At a glance
+
+- Production staff log immutable production runs per product (`ProductionBatch`) and generate a printable PDF label for a chosen product and batch.
+- A batch is never edited, only deleted and recreated; once a label is generated from it, it can no longer be deleted.
+- `BatchCode` is `{ProductionDateUtc:yyyyMMdd}-{counter:D3}`, the counter being 1 + the highest suffix already used that day.
+- Batches are retained when their product is soft-deleted.
+- As shipped, "Generate label" always throws: the HTML-to-PDF library is an open decision, so a placeholder `IHtmlToPdfConverter` is registered.
+- Label content reads `Nop.Plugin.Misc.Ingredients`'s public services and degrades to no ingredients if that plugin is uninstalled.
+- Storage conditions and country of origin are per-product, per-language `GenericAttribute` values.
+- Read next: [Product ingredients](product-ingredients.md).
+
 Production staff can log a history of production runs per product and generate a printable PDF label
-for a chosen product+batch. Shipped by [GIL-005](../Specs/GIL-005-production-labels/spec.md) as
+for a chosen product+batch. Shipped by [GIL-005](../Specs/GIL-005/GIL-005.md) as
 `Nop.Plugin.Misc.ProductionLabels` — a self-contained plugin, no core change, with a runtime read-only
 dependency on `Nop.Plugin.Misc.Ingredients`'s public services. See the
 [Glossary](../Glossary/shop.md#what-we-sell) for the term "Production batch".

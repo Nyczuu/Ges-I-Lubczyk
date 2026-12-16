@@ -10,9 +10,9 @@ description: >-
 
 # Plugin Standards Check
 
-Full docs: [`Docs/knowledge-base/05-plugin-system.md`](../../../Docs/knowledge-base/05-plugin-system.md),
-[`06-plugin-types-reference.md`](../../../Docs/knowledge-base/06-plugin-types-reference.md), and the
-8-step procedure in [`Docs/ai-harness/02-extensibility-and-plugins.md`](../../../Docs/ai-harness/02-extensibility-and-plugins.md).
+Full docs: [`Docs/Architecture/framework/05-plugin-system.md`](../../../Docs/Architecture/framework/05-plugin-system.md),
+[`06-plugin-types-reference.md`](../../../Docs/Architecture/framework/06-plugin-types-reference.md), and the
+8-step procedure in [`Docs/Architecture/rules/02-extensibility-and-plugins.md`](../../../Docs/Architecture/rules/02-extensibility-and-plugins.md).
 This is the checklist form. To generate a new skeleton, use `plugin-scaffold`.
 
 ## Project

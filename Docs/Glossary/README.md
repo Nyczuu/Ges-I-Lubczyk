@@ -1,5 +1,7 @@
 # Glossary
 
+**Type:** Index · **Status:** Living
+
 The canonical term for each domain concept, plus the **aliases to avoid** when a concept has accumulated
 more than one name across specs, code, and docs. **Check here before naming anything new** — a class, a
 column, a locale resource key, a setting. Two names for one concept is a bug that gets more expensive the
@@ -29,16 +31,15 @@ grown from real specs, not invented in advance — the first draft of this gloss
 speculative food terms nobody had asked for, and they were cut.
 
 For *what each mechanism does and how deep it nests*, the reverse index is
-[`../knowledge-base/14-product-relations-map.md`](../knowledge-base/14-product-relations-map.md). The
+[`framework/14-product-relations-map.md`](../Architecture/framework/14-product-relations-map.md). The
 glossary says what to **call** things; that map says what **exists**. Neither restates the other.
 
 ## Who writes it
 
-Seeded from code, then grown incrementally as specs go through `refinement-check` — always **drafted
-first and confirmed by a human** before being added, the same discipline as
-[`../BusinessLogic/`](../BusinessLogic/README.md).
-
-`refinement-verifier` is the **sole writer** of new or changed entries. `reviewer` only reads the
+Seeded from code, then grown incrementally by the harness pipeline — always **drafted first and
+confirmed by a human** before being added, the same discipline as
+[`../BusinessLogic/`](../BusinessLogic/README.md). `nm-refine` drafts new or changed entries and asks
+about term drift; `nm-implement` writes the confirmed ones with the code. `reviewer` only reads the
 glossary, to flag naming drift in a diff; it never edits it.
 
 ## Entry template

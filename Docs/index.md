@@ -1,55 +1,39 @@
-# Docs
+# Ges-I-Lubczyk Documentation
 
-Entry point for this repository's documentation. Three kinds of content, deliberately separated:
+**Type:** Index · **Status:** Living
 
-| Folder | Holds | Changes when |
-|---|---|---|
-| [`ai-harness/`](ai-harness/00-system-instructions.md) | **Behavioral rules** for AI assistants — what to do, what never to do, which extension point to reach for | our conventions change |
-| [`knowledge-base/`](knowledge-base/00-index.md) | **Factual reference** on how nopCommerce 5.00 works, verified against `src/` | the framework or our fork changes |
-| everything below | **Our project** — specs, domain behaviour, glossary, process | we ship work |
+A B2C shop for premium jarred and canned food, built as a hard fork of nopCommerce 5. Living
+documents change in the same change as their code. Documentation rules: the harness plugin's
+`references/documentation-standard.md`; `docs-standards-check` is the gate.
 
-Do not restate content across the three. A spec that re-explains how FluentMigrator works, or a skill
-that copies a knowledge-base page, is a maintenance bug — reference instead.
+## Architecture
 
-## Process
+Shared conventions live in common-docs (`$STANDARDS`); these pages map them onto **this** repository,
+deviations included ([`../.harness/overrides.md`](../.harness/overrides.md)).
 
-Work flows through files, not a ticket tracker:
+- [Architecture hub](Architecture/README.md) — this repo's binding rules and the nopCommerce framework reference
 
-```
-Docs/Specs/<ID>-<slug>/spec.md          spec-authoring + spec-intake  (until Status: Ready)
-        ↓
-   domain design                        ddd-modeler        [developer approval gate 1]
-        ↓
-   implementation plan                  implementation-planner  [developer approval gate 2]
-        ↓
-   code + tests                         unit-implementer, test-engineer
-        ↓
-   review                               reviewer, integration-auditor
-```
+## Domain
 
-`plan-and-implement` drives everything from the design stage onward. Both approval gates are hard —
-there is no bypass for small changes.
+- [Business logic hub](BusinessLogic/README.md) — what the mechanisms we built do, corner cases included
+- [Product ingredients](BusinessLogic/product-ingredients.md) — ingredient lists with composite ingredients and nutrition
+- [Product serving suggestions](BusinessLogic/product-serving-suggestions.md) — a serving suggestion per product
+- [Production batches and labels](BusinessLogic/product-production-labels.md) — batches and printable product labels
 
-| Kind of ticket | Template |
-|---|---|
-| Task — one implementable unit | [`Specs/TEMPLATE-task.md`](Specs/TEMPLATE-task.md) |
-| Epic — several related Tasks | [`Specs/TEMPLATE-epic.md`](Specs/TEMPLATE-epic.md) |
-| Spike — time-boxed investigation, no production code | [`Specs/TEMPLATE-spike.md`](Specs/TEMPLATE-spike.md) |
-| Initiative — a business goal spanning Epics | [`Specs/TEMPLATE-initiative.md`](Specs/TEMPLATE-initiative.md) |
+## Glossary
 
-A Spike's written analysis goes to [`TechDiscovery/`](TechDiscovery/README.md), not into the spec.
+- [Glossary hub](Glossary/README.md) — how entries are grown and the entry schema
+- [Shop](Glossary/shop.md) — canonical shop terms and aliases to avoid
 
-## Project documentation
+## Specs
 
-- [`BusinessLogic/`](BusinessLogic/README.md) — what a mechanism we built actually does, including
-  corner cases. Written **with the code it describes**, in the same commit.
-- [`Glossary/`](Glossary/README.md) — the canonical term for a domain concept. Check here before
-  naming anything new.
-- [`Standards/technical-considerations-checklist.md`](Standards/technical-considerations-checklist.md) —
-  cross-cutting refinement checklist for aspects no other doc owns.
-- [`superpowers/specs/`](superpowers/specs/README.md) — decision records about the AI harness itself.
+One folder per Task, Epic or Spike, its fields and stage attachments, written by the harness pipeline
+(`nm-specify`, `nm-refine`, `nm-spike`, `nm-implement`) with this repository as the tracker.
 
-## Where the rest lives
+- [Specs](Specs/README.md) — found by ticket ID
 
-Repo map, task reading paths, and verification commands: [`../AGENTS.md`](../AGENTS.md).
-Claude Code specific instructions: [`../CLAUDE.md`](../CLAUDE.md).
+## Conventions
+
+- [Rules](Architecture/README.md#rules) — this repo's binding conventions, each the local rule an overrides entry points at
+
+Repo map, task reading paths and verification commands: [`../AGENTS.md`](../AGENTS.md).

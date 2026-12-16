@@ -9,8 +9,8 @@ description: >-
 
 # Localization Standards Check
 
-Full docs: the Localization section of [`Docs/ai-harness/01-architecture-and-standards.md`](../../../Docs/ai-harness/01-architecture-and-standards.md)
-and [`Docs/knowledge-base/08-settings-permissions-validation.md`](../../../Docs/knowledge-base/08-settings-permissions-validation.md).
+Full docs: the Localization section of [`Docs/Architecture/rules/01-architecture-and-standards.md`](../../../Docs/Architecture/rules/01-architecture-and-standards.md)
+and [`Docs/Architecture/framework/08-settings-permissions-validation.md`](../../../Docs/Architecture/framework/08-settings-permissions-validation.md).
 This is the checklist form.
 
 ## The rule

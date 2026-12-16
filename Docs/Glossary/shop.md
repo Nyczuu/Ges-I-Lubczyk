@@ -1,10 +1,19 @@
 # Glossary — shop
 
+**Type:** Glossary · **Status:** Living
+
+## At a glance
+
+- Bounded context: the shop, a nopCommerce store whose vocabulary is nopCommerce's own.
+- Entries cover the words where saying it loosely leads to building the wrong thing; this is not a type reference.
+- Sections: product relations, product data, localization, platform, and what we sell (food terms a real spec has put in play).
+- What earns an entry: [README](README.md); what each relation mechanism does: [Product Relations Map](../Architecture/framework/14-product-relations-map.md).
+
 Canonical terms for this shop. This is a nopCommerce store, so its vocabulary **is** nopCommerce's
 vocabulary — the entries below are the words where saying it loosely leads to building the wrong thing.
 
 Not a type reference. See [README](README.md) for what earns an entry, and
-[`../knowledge-base/14-product-relations-map.md`](../knowledge-base/14-product-relations-map.md) for what
+[`framework/14-product-relations-map.md`](../Architecture/framework/14-product-relations-map.md) for what
 each mechanism does and how deep it nests.
 
 ---
@@ -273,7 +282,7 @@ use for). Carries a localized name and description, and a single allergen classi
 Regulation 1169/2011 Annex II allergens.
 
 `ProductIngredientMapping.DisplayOrder` carries two meanings as of
-[GIL-005](../Specs/GIL-005-production-labels/spec.md): storefront display order, and (repurposed, not a
+[GIL-005](../Specs/GIL-005/GIL-005.md): storefront display order, and (repurposed, not a
 second field) the descending-by-weight order required on a printed product label. Keep both purposes in
 mind before changing its semantics.
 
@@ -307,7 +316,7 @@ for `Filter level value` — and even that one is three flat columns, not a real
 
 `IngredientComposition.DisplayOrder` carries the same dual meaning `ProductIngredientMapping.DisplayOrder`
 now does (see `Ingredient` above): storefront display order within a composite, and — as of
-[GIL-005](../Specs/GIL-005-production-labels/spec.md), which expands composite ingredients inline on a
+[GIL-005](../Specs/GIL-005/GIL-005.md), which expands composite ingredients inline on a
 printed product label — descending-by-weight order for that label's inner listing too.
 
 **Defined in code:**

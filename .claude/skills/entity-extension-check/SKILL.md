@@ -10,11 +10,11 @@ description: >-
 
 # Entity Extension Check
 
-Full docs: [`Docs/knowledge-base/04-extending-core-entities.md`](../../../Docs/knowledge-base/04-extending-core-entities.md)
-and, for this project's domain, [`Docs/ai-harness/05-domain-gastronomy-guidelines.md`](../../../Docs/ai-harness/05-domain-gastronomy-guidelines.md).
+Full docs: [`Docs/Architecture/framework/04-extending-core-entities.md`](../../../Docs/Architecture/framework/04-extending-core-entities.md)
+and, for this project's domain, [`Docs/Architecture/rules/05-domain-gastronomy-guidelines.md`](../../../Docs/Architecture/rules/05-domain-gastronomy-guidelines.md).
 This is the checklist form.
 
-Rule 8 of [`Docs/ai-harness/00-system-instructions.md`](../../../Docs/ai-harness/00-system-instructions.md)
+Rule 8 of [`Docs/Architecture/rules/00-system-instructions.md`](../../../Docs/Architecture/rules/00-system-instructions.md)
 requires the choice to be **stated explicitly**, not made silently.
 
 ## Step 1 — does an existing mechanism already cover this?
@@ -68,7 +68,7 @@ Adding the column is not the feature. For either mechanism, the change also need
 - [ ] A FluentValidation rule in the matching `BaseNopValidator<TModel>` — including a length rule for a
       bounded string, since Postgres does not enforce it (see `data-access-standards-check`).
 - [ ] A `_CreateOrUpdate.*` partial view section.
-- [ ] Explicit `Model → Entity` / `Entity → Model` mapping wherever AutoMapper's 1:1 convention does not
+- [ ] Explicit `Model → Entity` / `Entity → Model` mapping wherever Mapster's 1:1 convention does not
       already cover it.
 - [ ] Locale resources for the label and its `.Hint`, added on install and removed on uninstall.
 

@@ -9,7 +9,7 @@ description: >-
 
 # Security & Permissions Check
 
-Full doc: [`Docs/knowledge-base/08-settings-permissions-validation.md`](../../../Docs/knowledge-base/08-settings-permissions-validation.md).
+Full doc: [`Docs/Architecture/framework/08-settings-permissions-validation.md`](../../../Docs/Architecture/framework/08-settings-permissions-validation.md).
 This is the checklist form. Controller mechanics live in `admin-ui-standards-check`.
 
 ## Permissions

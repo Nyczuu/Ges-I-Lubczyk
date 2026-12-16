@@ -210,3 +210,5 @@ src/Tests/Nop.Tests/Connections.resx
 
 # Local git worktrees used for isolated unit implementation
 .worktrees/
+# Harness observer run files (tracker.kind: none puts them beside each ticket); never committed
+Docs/Specs/**/*.runs/

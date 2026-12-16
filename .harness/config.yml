@@ -1,0 +1,83 @@
+# Harness configuration for this repository.
+# Read at step 0 of every pipeline entry point. Keep it accurate: stages that cannot
+# resolve a key say so and skip the step rather than guessing a conventional location.
+
+harness:
+  version: 1
+  # Skip the standards fetch when the cache is younger than this. 0 = always fetch.
+  freshnessHours: 8
+  # The plugin version and date this repo was last aligned to ($PIPELINE/references/repo-stamp.md).
+  syncedPluginVersion: 8.3.0-beta.1
+  syncedAt: 2026-12-16
+  sources:
+    commonDocs:
+      repo: https://github.com/Northmill-Engineering/common-docs.git
+      ref: master
+
+tracker:
+  # No external tracker: the repository is the tracker. Each ticket is the folder
+  # Docs/Specs/<parent folders>/<KEY>/ holding <KEY>.md, with stage artifacts beside it as
+  # <KEY>-<stage>.md ($PIPELINE/references/tracker.md, "kind: none"). Keys come from one
+  # repo-wide sequence, GIL-<n>; an Epic's children take GIL-<epic-n>-<nn>.
+  kind: none
+  project: GIL
+  fieldNames:
+    acceptanceCriteria: "Acceptance Criteria"
+    # nm-specify writes open questions Q-n here, under an "Open questions" heading, and
+    # nm-test its test tables under a "Tests" heading.
+    devNotes: "Dev Notes"
+    technicalConsiderations: "Technical considerations"
+
+stack:
+  profile: dotnet
+
+# Release actions beyond the dotnet row of $PIPELINE/references/release-actions.md §3:
+# a new or changed plugin needs installing or upgrading from the admin after deploy, and the
+# container shape lives in the Dockerfile and compose files.
+release:
+  patterns:
+    - "src/Plugins/**/plugin.json"
+    - "Dockerfile"
+    - "*docker-compose.yml"
+    - "upgradescripts/**"
+
+# The nopCommerce skills under .claude/skills/, added to what each scope label selects
+# ($PIPELINE/references/task-scope.md §2). The persistence and api labels already reach them
+# through the shadowing routers database-standards-check and api-standards-enforcer. Plugins,
+# theming and deployment have no label of their own, so they load for every Task; each skill
+# says when it applies and is a no-op otherwise.
+scope:
+  skills:
+    all:
+      before: [plugin-standards-check, theming-standards-check, deployment-standards-check]
+      after: [upgrade-safety-detector]
+    domain:
+      before: [entity-extension-check]
+    events:
+      before: [event-consumer-standards-check]
+      after: [event-consumer-standards-check]
+
+architecture:
+  # nopCommerce services perform the I/O through IRepository<T>; entities are plain records.
+  profile: service-orchestrated
+
+# testing: no profile. The standards define only tunit | xunit; this repo tests with NUnit 4 +
+# AwesomeAssertions + Moq. The local testing-standards-check skill shadows the shared one and
+# Docs/Architecture/framework/13-testing.md is the mechanics document (.harness/overrides.md).
+# lint-config.py reports the missing axis; that finding is expected until the standards gain
+# an nunit profile.
+
+docs:
+  root: Docs
+  index: Docs/index.md
+  specs: Docs/Specs
+  domain: Docs/BusinessLogic
+  glossary: Docs/Glossary
+  serviceArchitecture: Docs/Architecture
+
+optional:
+  # auto | required | off
+  superpowers: auto
+  contextMode: auto
+
+overrides: .harness/overrides.md

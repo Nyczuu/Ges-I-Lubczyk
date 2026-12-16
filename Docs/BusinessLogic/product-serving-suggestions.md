@@ -1,7 +1,21 @@
 # Product serving suggestions
 
+**Type:** Catalogue · **Status:** Living
+**Mirrors:** `src/Plugins/Nop.Plugin.Misc.ServingSuggestions/` — the ServingSuggestions plugin: serving suggestion and steps, picture lifecycle, product-deletion cleanup, admin and storefront widget
+
+## At a glance
+
+- Every product can carry one serving suggestion (title, description, picture, ordered steps), shown on its product page, from `Nop.Plugin.Misc.ServingSuggestions`.
+- A `ServingSuggestion` belongs to exactly one product and inherits that product's visibility.
+- "One per product" is enforced by the admin get-or-create popup, not by a database unique constraint.
+- The picture is required; replacing it deletes the old `Picture` row only after the new `PictureId` is written.
+- Deletion order is load-bearing: `LocalizedProperty` rows, then the `ServingSuggestion`, then its `Picture` last.
+- Product soft-delete triggers the same cleanup through `ServingSuggestionProductDeletedEventConsumer`.
+- The storefront renders it on the product detail page, in widget zone `productdetails_bottom`.
+- Read next: [Glossary — What we sell](../Glossary/shop.md#what-we-sell).
+
 Every product can carry **one** serving suggestion — guidance on how to serve/present the dish, shown on
-its product page. Shipped by [GIL-002](../Specs/GIL-002-serving-suggestions/spec.md) as
+its product page. Shipped by [GIL-002](../Specs/GIL-002/GIL-002.md) as
 `Nop.Plugin.Misc.ServingSuggestions` — a self-contained plugin, no core change. See the
 [Glossary](../Glossary/shop.md#what-we-sell) for the term "Serving suggestion".
 

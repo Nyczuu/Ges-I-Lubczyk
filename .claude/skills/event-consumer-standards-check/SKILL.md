@@ -9,7 +9,7 @@ description: >-
 
 # Event & Scheduled Task Standards Check
 
-Full doc: [`Docs/knowledge-base/07-events-and-scheduled-tasks.md`](../../../Docs/knowledge-base/07-events-and-scheduled-tasks.md).
+Full doc: [`Docs/Architecture/framework/07-events-and-scheduled-tasks.md`](../../../Docs/Architecture/framework/07-events-and-scheduled-tasks.md).
 This is the checklist form.
 
 ## Before publishing a new event — check the free ones first

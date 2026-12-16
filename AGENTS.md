@@ -3,8 +3,8 @@
 Map for AI coding agents working in the Ges-I-Lubczyk repository.
 
 This file is intentionally short. It routes; it does not restate rules. Behavioral rules live in
-[`Docs/ai-harness/00-system-instructions.md`](Docs/ai-harness/00-system-instructions.md), factual
-reference in [`Docs/knowledge-base/`](Docs/knowledge-base/00-index.md). Read the linked doc for the
+[`Docs/Architecture/rules/00-system-instructions.md`](Docs/Architecture/rules/00-system-instructions.md), factual
+reference in [`Docs/Architecture/framework/`](Docs/Architecture/framework/00-index.md). Read the linked doc for the
 task at hand — do not copy their content into this file.
 
 ## What this repo is
@@ -19,7 +19,7 @@ not track upstream nopCommerce — it does **not** mean core is a free-for-all: 
 >
 > There is no separate domain layered on top of the platform. Reach for the shop's own concepts first,
 > every time. Full framing, and what it rules out:
-> [`Docs/ai-harness/00-system-instructions.md`](Docs/ai-harness/00-system-instructions.md).
+> [`Docs/Architecture/rules/00-system-instructions.md`](Docs/Architecture/rules/00-system-instructions.md).
 
 | Area | Path |
 |---|---|
@@ -35,53 +35,74 @@ not track upstream nopCommerce — it does **not** mean core is a free-for-all: 
 **Test stack:** NUnit 4.5.1 + Moq 4.20.72 + **AwesomeAssertions 9.4.0** (`using AwesomeAssertions;`),
 base classes `BaseNopTest` / `ServiceTest`. Do not introduce xUnit, MSTest, TUnit, NSubstitute, or
 **`FluentAssertions`** — the latter is a paid licence from v8, which is exactly why this repo uses the
-`AwesomeAssertions` fork. Details: [`Docs/knowledge-base/13-testing.md`](Docs/knowledge-base/13-testing.md).
+`AwesomeAssertions` fork. Details: [`Docs/Architecture/framework/13-testing.md`](Docs/Architecture/framework/13-testing.md).
 
 ## Non-negotiable rules
 
 They are **not** duplicated here. Read
-[`Docs/ai-harness/00-system-instructions.md`](Docs/ai-harness/00-system-instructions.md) before any
+[`Docs/Architecture/rules/00-system-instructions.md`](Docs/Architecture/rules/00-system-instructions.md) before any
 change — 10 rules covering: no EF Core patterns, no ad-hoc DI registration, plugin-first with core
 changes requiring human confirmation, narrowest extension point, PostgreSQL, the Docker publish step,
 naming conventions, explicit extensibility choice, verifying doc snippets against source, and no
 defensive code the architecture already makes unnecessary.
 
 Red flags that mean *stop and ask a human* are listed at the end of
-[`Docs/ai-harness/02-extensibility-and-plugins.md`](Docs/ai-harness/02-extensibility-and-plugins.md).
+[`Docs/Architecture/rules/02-extensibility-and-plugins.md`](Docs/Architecture/rules/02-extensibility-and-plugins.md).
 
 ## Where to look first
 
 | Need | Start here |
 |---|---|
-| Behavioral rules (always first) | [`ai-harness/00-system-instructions.md`](Docs/ai-harness/00-system-instructions.md) |
-| Layers, DI, data, settings, localization, caching, validation, events — cheat sheet | [`ai-harness/01-architecture-and-standards.md`](Docs/ai-harness/01-architecture-and-standards.md) |
-| Where does new functionality go? | [`ai-harness/02-extensibility-and-plugins.md`](Docs/ai-harness/02-extensibility-and-plugins.md) |
-| Data access / migrations | [`knowledge-base/03-data-access-linq2db-fluentmigrator.md`](Docs/knowledge-base/03-data-access-linq2db-fluentmigrator.md) + [`ai-harness/03-database-postgres.md`](Docs/ai-harness/03-database-postgres.md) |
-| Adding data to a core entity | [`knowledge-base/04-extending-core-entities.md`](Docs/knowledge-base/04-extending-core-entities.md) |
-| Plugin lifecycle / plugin types | [`knowledge-base/05-plugin-system.md`](Docs/knowledge-base/05-plugin-system.md), [`06-plugin-types-reference.md`](Docs/knowledge-base/06-plugin-types-reference.md) |
-| Events, scheduled tasks | [`knowledge-base/07-events-and-scheduled-tasks.md`](Docs/knowledge-base/07-events-and-scheduled-tasks.md) |
-| Settings, permissions, validation | [`knowledge-base/08-settings-permissions-validation.md`](Docs/knowledge-base/08-settings-permissions-validation.md) |
-| Themes, widget zones | [`knowledge-base/09-theming-and-design.md`](Docs/knowledge-base/09-theming-and-design.md) |
-| appsettings, Redis for multi-instance | [`knowledge-base/10-configuration-appsettings.md`](Docs/knowledge-base/10-configuration-appsettings.md) |
-| Docker / ECS | [`ai-harness/04-deployment-aws-ecs.md`](Docs/ai-harness/04-deployment-aws-ecs.md), [`knowledge-base/11-deployment-docker-iis-azure.md`](Docs/knowledge-base/11-deployment-docker-iis-azure.md) |
-| Code style | [`knowledge-base/12-coding-standards.md`](Docs/knowledge-base/12-coding-standards.md) + `.editorconfig` |
-| Tests | [`knowledge-base/13-testing.md`](Docs/knowledge-base/13-testing.md) |
-| Gastronomy domain mapped onto nopCommerce entities | [`ai-harness/05-domain-gastronomy-guidelines.md`](Docs/ai-harness/05-domain-gastronomy-guidelines.md) |
+| Behavioral rules (always first) | [`rules/00-system-instructions.md`](Docs/Architecture/rules/00-system-instructions.md) |
+| Layers, DI, data, settings, localization, caching, validation, events — cheat sheet | [`rules/01-architecture-and-standards.md`](Docs/Architecture/rules/01-architecture-and-standards.md) |
+| Where does new functionality go? | [`rules/02-extensibility-and-plugins.md`](Docs/Architecture/rules/02-extensibility-and-plugins.md) |
+| Data access / migrations | [`framework/03-data-access-linq2db-fluentmigrator.md`](Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md) + [`rules/03-database-postgres.md`](Docs/Architecture/rules/03-database-postgres.md) |
+| Adding data to a core entity | [`framework/04-extending-core-entities.md`](Docs/Architecture/framework/04-extending-core-entities.md) |
+| Plugin lifecycle / plugin types | [`framework/05-plugin-system.md`](Docs/Architecture/framework/05-plugin-system.md), [`06-plugin-types-reference.md`](Docs/Architecture/framework/06-plugin-types-reference.md) |
+| Events, scheduled tasks | [`framework/07-events-and-scheduled-tasks.md`](Docs/Architecture/framework/07-events-and-scheduled-tasks.md) |
+| Settings, permissions, validation | [`framework/08-settings-permissions-validation.md`](Docs/Architecture/framework/08-settings-permissions-validation.md) |
+| Themes, widget zones | [`framework/09-theming-and-design.md`](Docs/Architecture/framework/09-theming-and-design.md) |
+| Docker / ECS, appsettings, Redis for multi-instance | [`rules/04-deployment-aws-ecs.md`](Docs/Architecture/rules/04-deployment-aws-ecs.md) |
+| Code style | [`framework/12-coding-standards.md`](Docs/Architecture/framework/12-coding-standards.md) + `.editorconfig` |
+| Tests | [`framework/13-testing.md`](Docs/Architecture/framework/13-testing.md) |
+| Gastronomy domain mapped onto nopCommerce entities | [`rules/05-domain-gastronomy-guidelines.md`](Docs/Architecture/rules/05-domain-gastronomy-guidelines.md) |
 | Canonical name for a concept, before naming anything new | [`Glossary/shop.md`](Docs/Glossary/shop.md) |
-| Cross-cutting refinement checklist | [`Standards/technical-considerations-checklist.md`](Docs/Standards/technical-considerations-checklist.md) |
-| Specs and process | [`Docs/index.md`](Docs/index.md), `Docs/Specs/` |
-| Claude Code specific harness loop | [`CLAUDE.md`](CLAUDE.md) |
+| Refinement checklist, nopCommerce additions to the harness one | [`rules/06-technical-considerations.md`](Docs/Architecture/rules/06-technical-considerations.md) |
+| Specs and process (harness pipeline, repo as tracker) | [`Docs/index.md`](Docs/index.md), [`Docs/Specs/`](Docs/Specs/README.md) |
+| Claude Code specifics | [`CLAUDE.md`](CLAUDE.md) |
 
 ## Task reading paths
 
-- **New plugin** → ai-harness 02 (8-step procedure) + knowledge-base 05, 06 + skill `plugin-standards-check`
-- **New/changed service** → ai-harness 01 + knowledge-base 03 + skill `data-access-standards-check`
-- **Schema change** → knowledge-base 03 + skill `migration-standards-check`
-- **New field on a core entity** → knowledge-base 04 + ai-harness 05 + skill `entity-extension-check`
-- **Admin page / controller** → knowledge-base 08 + ai-harness 02 (steps 6-8) + skill `admin-ui-standards-check`
-- **Event consumer / scheduled task** → knowledge-base 07 + skill `event-consumer-standards-check`
-- **Theme / widget** → knowledge-base 09 + skill `theming-standards-check`
-- **Docker / ECS / config** → ai-harness 04 + knowledge-base 10, 11
+- **New plugin** → rules 02 (8-step procedure) + framework 05, 06 + skill `plugin-standards-check`
+- **New/changed service** → rules 01 + framework 03 + skill `data-access-standards-check`
+- **Schema change** → framework 03 + skill `migration-standards-check`
+- **New field on a core entity** → framework 04 + rules 05 + skill `entity-extension-check`
+- **Admin page / controller** → framework 08 + rules 02 (steps 6-8) + skill `admin-ui-standards-check`
+- **Event consumer / scheduled task** → framework 07 + skill `event-consumer-standards-check`
+- **Theme / widget** → framework 09 + skill `theming-standards-check`
+- **Docker / ECS / config** → rules 04 + skill `deployment-standards-check`
+- **Change to an installed plugin's SystemName, settings, locale keys, permissions, schema or public
+  service** → skill `upgrade-safety-detector` before merging
+
+**Hard constraint for pipeline roles:** load the skill each path above names for every area your
+change touches. The scope labels select most of them already: `persistence` and `api` through the
+router skills `database-standards-check` and `api-standards-enforcer`, the rest through `scope.skills`
+in [`.harness/config.yml`](.harness/config.yml). This constraint covers what a label cannot see, such
+as a change outside the labels the Task was given.
+
+## Harness and precedence
+
+Work runs through the Northmill engineering harness plugin (`nm-specify`, `nm-refine`, `nm-spike`,
+`nm-implement`), configured in [`.harness/config.yml`](.harness/config.yml) with this repository as the
+tracker. Where rules disagree, the stronger wins, in this order:
+
+1. This repo's own rules — this file's hard constraints, `Docs/Architecture/rules/`, established code patterns.
+2. The declared deviations in [`.harness/overrides.md`](.harness/overrides.md).
+3. The shared engineering standards (`$STANDARDS`, synced from `common-docs`).
+4. The harness pipeline (`$PIPELINE`).
+
+Documents under `Docs/` follow the harness's `references/documentation-standard.md`, are written
+through its `templates/docs/`, and `docs-standards-check` is the gate.
 
 ## Code navigation
 
@@ -110,7 +131,7 @@ nopCommerce carries load-bearing semantics in places that have no file of their 
 
 Before writing "there is no X in this codebase": search at the **member** level, not the file level; read
 the XML comments on what you find (they are generally accurate and name the concept); and check
-[`Docs/knowledge-base/14-product-relations-map.md`](Docs/knowledge-base/14-product-relations-map.md),
+[`Docs/Architecture/framework/14-product-relations-map.md`](Docs/Architecture/framework/14-product-relations-map.md),
 which is a reverse index built for exactly this question. Then state what you searched, so the next
 reader can judge the claim rather than inherit it.
 
@@ -136,7 +157,7 @@ mechanism exists" from a filename search, and named two of the six product-to-pr
 3. **Doc updates in the same change.** If a change touches user-facing behavior, a plugin's public
    contract, the schema, or anything already described under `Docs/`, update the affected doc in the
    same commit — not as follow-up work.
-4. **`Docs/knowledge-base/` is reference, not gospel.** Rule 9 of `00-system-instructions.md` (verify a
+4. **`Docs/Architecture/framework/` is reference, not gospel.** Rule 9 of `00-system-instructions.md` (verify a
    snippet against `src/` when its correctness is load-bearing) applies to harness agents too.
 
 ## How to verify

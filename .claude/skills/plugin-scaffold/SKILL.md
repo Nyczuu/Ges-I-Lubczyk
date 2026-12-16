@@ -22,7 +22,7 @@ Generates a new `src/Plugins/Nop.Plugin.{Group}.{Name}` skeleton.
 | External media/storage | `src/Plugins/Nop.Plugin.Misc.AzureBlob` |
 
 Full rules: `plugin-standards-check`. Procedure this follows: the 8 steps in
-[`Docs/ai-harness/02-extensibility-and-plugins.md`](../../../Docs/ai-harness/02-extensibility-and-plugins.md).
+[`Docs/Architecture/rules/02-extensibility-and-plugins.md`](../../../Docs/Architecture/rules/02-extensibility-and-plugins.md).
 
 ## Before generating — decide and state
 

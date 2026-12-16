@@ -9,8 +9,8 @@ description: >-
 
 # Caching Standards Check
 
-Full docs: the Caching section of [`Docs/ai-harness/01-architecture-and-standards.md`](../../../Docs/ai-harness/01-architecture-and-standards.md)
-and [`Docs/knowledge-base/10-configuration-appsettings.md`](../../../Docs/knowledge-base/10-configuration-appsettings.md).
+Full docs: the Caching section of [`Docs/Architecture/rules/01-architecture-and-standards.md`](../../../Docs/Architecture/rules/01-architecture-and-standards.md)
+and [`Docs/Architecture/rules/04-deployment-aws-ecs.md`](../../../Docs/Architecture/rules/04-deployment-aws-ecs.md) (configuration section).
 This is the checklist form.
 
 ## Which manager

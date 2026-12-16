@@ -1,5 +1,7 @@
 # Business Logic
 
+**Type:** Index · **Status:** Living
+
 What the mechanisms **we** built actually do — the rules, the corner cases, the reasons a decision went
 one way. One file per mechanism, named after the mechanism (`product-batch-tracking.md`,
 `cold-chain-shipping-surcharge.md`).
@@ -13,7 +15,7 @@ one way. One file per mechanism, named after the mechanism (`product-batch-track
 
 ## What does not
 
-- **How nopCommerce works** — that is [`../knowledge-base/`](../knowledge-base/00-index.md).
+- **How nopCommerce works** — that is [`framework/`](../Architecture/framework/00-index.md).
 - **What we plan to build** — that is [`../Specs/`](../Specs/README.md). A shipped spec is a historical
   record of what was asked for; this folder describes what exists now.
 - **Term definitions** — that is [`../Glossary/`](../Glossary/README.md). Link to it rather than
@@ -32,3 +34,7 @@ Same applies to changes: if a change alters documented behaviour, the doc update
 
 - [`product-ingredients.md`](product-ingredients.md) — ingredient composition, depth limit, cycle
   prevention, allergen classification, deletion rules, storefront rendering (GIL-001).
+- [`product-serving-suggestions.md`](product-serving-suggestions.md) — a serving suggestion per
+  product: title, description, image, ordered steps (GIL-002).
+- [`product-production-labels.md`](product-production-labels.md) — production batches and printable
+  PDF product labels (GIL-005).

@@ -1,7 +1,21 @@
 # Product ingredients
 
+**Type:** Catalogue · **Status:** Living
+**Mirrors:** `src/Plugins/Nop.Plugin.Misc.Ingredients/` — the Ingredients plugin: ingredient catalogue, composition and closure, product mapping, admin and storefront widget
+
+## At a glance
+
+- Every product can carry an ingredient list, shown on its product page, from the self-contained `Nop.Plugin.Misc.Ingredients` plugin.
+- An `Ingredient` is simple or composite, defined once in a shared catalogue and attached to products through `ProductIngredientMapping`.
+- Composition is a directed acyclic graph of `IngredientComposition` edges, at most 3 edges deep by longest path; cycles and self-loops are rejected.
+- `IngredientClosure` is rebuilt from scratch in the same serializable transaction as every composition write, and is never cached.
+- Each ingredient carries at most one EU allergen (`AllergenType`) and four required per-100g nutritional values.
+- Deleting an ingredient is blocked while a composite ingredient or a product still uses it.
+- The storefront renders the list fully expanded on the product detail page, in widget zone `productdetails_before_collateral`.
+- Read next: [Glossary — What we sell](../Glossary/shop.md#what-we-sell).
+
 Every product can carry a list of ingredients, shown on its product page. Shipped by
-[GIL-001](../Specs/GIL-001-product-ingredients/spec.md) as `Nop.Plugin.Misc.Ingredients` — a self-
+[GIL-001](../Specs/GIL-001/GIL-001.md) as `Nop.Plugin.Misc.Ingredients` — a self-
 contained plugin, no core change. See the [Glossary](../Glossary/shop.md#what-we-sell) for the terms
 "Ingredient" and "Composite ingredient".
 
@@ -90,7 +104,7 @@ rejected feature. A future allergen/diet filter reads the same always-current `A
 closure directly; it does not require a data model rework.
 
 **Descending-by-weight ordering is no longer out of scope** as of
-[GIL-005](../Specs/GIL-005-production-labels/spec.md): the existing per-product `ProductIngredientMapping.DisplayOrder`
+[GIL-005](../Specs/GIL-005/GIL-005.md): the existing per-product `ProductIngredientMapping.DisplayOrder`
 and per-composite `IngredientComposition.DisplayOrder` fields were repurposed to carry a second,
 legally-relevant meaning — descending order by weight, for GIL-005's printed product label — on top of
 their original storefront-display purpose. Nothing enforced that second meaning before GIL-005; a
@@ -101,7 +115,7 @@ display.
 
 ## Nutritional values
 
-Shipped by [GIL-004](../Specs/GIL-004-ingredient-nutritional-values/spec.md). Every ingredient carries
+Shipped by [GIL-004](../Specs/GIL-004/GIL-004.md). Every ingredient carries
 four numeric facts, each expressed **per 100g** — the standard basis on Polish food labels — as real,
 non-nullable schema columns (`Ingredient.CaloriesPer100g`, `.ProteinPer100g`, `.FatPer100g`,
 `.CarbohydratePer100g`), not `GenericAttribute` or free text: these are structured facts a future
@@ -161,7 +175,7 @@ derived table with no admin editing surface and no cache of its own.
 The composition and closure are **never cached**; the closure itself is the authoritative, always-current
 answer, maintained transactionally at write time rather than computed and cached at read time. There is no
 derived, cacheable read-time artifact whose staleness could show a wrong ingredient list, and no
-dependency on cross-instance cache coherence for correctness — relevant given `Docs/ai-harness/`'s
+dependency on cross-instance cache coherence for correctness — relevant given `Docs/Architecture/rules/`'s
 multi-instance ECS deployment target. An optional in-process render cache could still be layered on later
 purely for performance; any staleness there would be a cosmetic display lag, not an incorrect answer,
 since it is never the source of truth for a future filter query.

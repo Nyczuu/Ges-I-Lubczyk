@@ -9,8 +9,8 @@ description: >-
 
 # Admin UI Standards Check
 
-Full doc: [`Docs/knowledge-base/08-settings-permissions-validation.md`](../../../Docs/knowledge-base/08-settings-permissions-validation.md),
-plus steps 6–8 of [`Docs/ai-harness/02-extensibility-and-plugins.md`](../../../Docs/ai-harness/02-extensibility-and-plugins.md).
+Full doc: [`Docs/Architecture/framework/08-settings-permissions-validation.md`](../../../Docs/Architecture/framework/08-settings-permissions-validation.md),
+plus steps 6–8 of [`Docs/Architecture/rules/02-extensibility-and-plugins.md`](../../../Docs/Architecture/rules/02-extensibility-and-plugins.md).
 This is the checklist form. Localization detail lives in `localization-standards-check`; permission and
 ACL depth in `security-permissions-check`.
 

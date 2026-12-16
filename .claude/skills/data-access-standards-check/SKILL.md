@@ -10,8 +10,8 @@ description: >-
 
 # Data Access Standards Check
 
-Full docs: [`Docs/knowledge-base/03-data-access-linq2db-fluentmigrator.md`](../../../Docs/knowledge-base/03-data-access-linq2db-fluentmigrator.md)
-and [`Docs/ai-harness/03-database-postgres.md`](../../../Docs/ai-harness/03-database-postgres.md).
+Full docs: [`Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md`](../../../Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md)
+and [`Docs/Architecture/rules/03-database-postgres.md`](../../../Docs/Architecture/rules/03-database-postgres.md).
 This is the checklist form. For schema changes see `migration-standards-check`; for adding a field to a
 core entity see `entity-extension-check`.
 
@@ -71,7 +71,7 @@ This project targets PostgreSQL, where the provider remaps every CLR `string` to
 - [ ] `IShortTermCacheManager` for per-request reuse; `IStaticCacheManager` otherwise.
 - [ ] Multi-instance: in-process caches diverge across ECS tasks unless `DistributedCacheConfig` points
       at Redis. If this change introduces cache state that must be coherent across instances, say so in
-      the spec — see [`Docs/knowledge-base/10-configuration-appsettings.md`](../../../Docs/knowledge-base/10-configuration-appsettings.md).
+      the spec — see [`Docs/Architecture/rules/04-deployment-aws-ecs.md`](../../../Docs/Architecture/rules/04-deployment-aws-ecs.md) (configuration section).
 
 ## Before calling data-access work done
 

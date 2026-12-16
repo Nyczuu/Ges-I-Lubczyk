@@ -9,7 +9,7 @@ description: >-
 
 # Theming Standards Check
 
-Full doc: [`Docs/knowledge-base/09-theming-and-design.md`](../../../Docs/knowledge-base/09-theming-and-design.md).
+Full doc: [`Docs/Architecture/framework/09-theming-and-design.md`](../../../Docs/Architecture/framework/09-theming-and-design.md).
 This is the checklist form.
 
 ## Verify before you generate

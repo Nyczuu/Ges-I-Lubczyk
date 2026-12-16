@@ -9,8 +9,8 @@ description: >-
 
 # Deployment Standards Check
 
-Full docs: [`Docs/ai-harness/04-deployment-aws-ecs.md`](../../../Docs/ai-harness/04-deployment-aws-ecs.md)
-and [`Docs/knowledge-base/11-deployment-docker-iis-azure.md`](../../../Docs/knowledge-base/11-deployment-docker-iis-azure.md).
+Full docs: [`Docs/Architecture/rules/04-deployment-aws-ecs.md`](../../../Docs/Architecture/rules/04-deployment-aws-ecs.md)
+and the root `Dockerfile`.
 This is the checklist form.
 
 ## The image

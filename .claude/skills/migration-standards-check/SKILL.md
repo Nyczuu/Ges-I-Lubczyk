@@ -9,9 +9,9 @@ description: >-
 
 # Migration Standards Check
 
-Full doc: [`Docs/knowledge-base/03-data-access-linq2db-fluentmigrator.md`](../../../Docs/knowledge-base/03-data-access-linq2db-fluentmigrator.md).
+Full doc: [`Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md`](../../../Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md).
 This is the checklist form. Provider-specific SQL rules live in
-[`Docs/ai-harness/03-database-postgres.md`](../../../Docs/ai-harness/03-database-postgres.md).
+[`Docs/Architecture/rules/03-database-postgres.md`](../../../Docs/Architecture/rules/03-database-postgres.md).
 
 ## Shape
 
@@ -59,7 +59,7 @@ public class SchemaMigration : ForwardOnlyMigration
       new one. Write a new migration instead.
 - [ ] **Never add or modify anything under `src/Libraries/Nop.Data/Migrations/UpgradeTo*/`.** Those are
       nopCommerce's own version-upgrade migrations, not a place for project schema changes — this is a
-      documented red flag in [`Docs/ai-harness/02-extensibility-and-plugins.md`](../../../Docs/ai-harness/02-extensibility-and-plugins.md).
+      documented red flag in [`Docs/Architecture/rules/02-extensibility-and-plugins.md`](../../../Docs/Architecture/rules/02-extensibility-and-plugins.md).
 - [ ] No hand-written provider-specific DDL. `NopEntityBuilder<T>` plus `PrimaryKey()` covers
       auto-increment; the provider picks `SERIAL`/`IDENTITY GENERATED` itself.
 
@@ -72,7 +72,7 @@ public class SchemaMigration : ForwardOnlyMigration
 ## Tests
 
 - [ ] There is a test that exercises the new schema through the service that uses it (the SQLite test
-      provider runs migrations) — see [`Docs/knowledge-base/13-testing.md`](../../../Docs/knowledge-base/13-testing.md).
+      provider runs migrations) — see [`Docs/Architecture/framework/13-testing.md`](../../../Docs/Architecture/framework/13-testing.md).
 
 ## Before calling a migration done
 

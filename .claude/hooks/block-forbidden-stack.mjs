@@ -3,7 +3,7 @@
 // codebase, and warns on core modifications.
 //
 // Why this exists: every rule below is already written in
-// Docs/ai-harness/00-system-instructions.md. A rule in a document only works if the
+// Docs/Architecture/rules/00-system-instructions.md. A rule in a document only works if the
 // document is in context, and the specific failure mode here is a model writing correct,
 // idiomatic .NET that happens to be wrong for nopCommerce — EF Core instead of Linq2DB,
 // a bare services.AddScoped instead of INopStartup, DataAnnotations instead of
@@ -20,8 +20,8 @@ const DENY_RULES = [
     pattern: /Microsoft\.EntityFrameworkCore|\bDbContext\b|\bDbSet<|OnModelCreating|AddDbContext/,
     reason:
       "Entity Framework Core does not exist in this codebase. Data access is Linq2DB + " +
-      "FluentMigrator — inject IRepository<T>. See Docs/knowledge-base/03-data-access-linq2db-fluentmigrator.md " +
-      "and rule 1 of Docs/ai-harness/00-system-instructions.md.",
+      "FluentMigrator — inject IRepository<T>. See Docs/Architecture/framework/03-data-access-linq2db-fluentmigrator.md " +
+      "and rule 1 of Docs/Architecture/rules/00-system-instructions.md.",
   },
   {
     pattern: /Create\.TableFor</,
@@ -33,19 +33,19 @@ const DENY_RULES = [
     pattern: /\bFluentAssertions\b/,
     reason:
       "FluentAssertions is a paid commercial licence from v8. This repo uses AwesomeAssertions " +
-      "(identical .Should() API) — 'using AwesomeAssertions;'. See Docs/knowledge-base/13-testing.md.",
+      "(identical .Should() API) — 'using AwesomeAssertions;'. See Docs/Architecture/framework/13-testing.md.",
   },
   {
     pattern: /\[Fact\]|\[Theory\]|\bXunit\b|\bTUnit\b|\bNSubstitute\b|Substitute\.For</,
     reason:
       "The test stack here is NUnit + Moq ([Test], [TestFixture], Mock<T>). " +
-      "See Docs/knowledge-base/13-testing.md.",
+      "See Docs/Architecture/framework/13-testing.md.",
   },
   {
     pattern: /\bWITH\s*\(NOLOCK\)|\bGETDATE\(\)|\bISNULL\(|\bGROUP_CONCAT\(|\bsp_[a-z]/i,
     reason:
       "Provider-specific SQL (SQL Server / MySQL) in a PostgreSQL project. Use Linq2DB and " +
-      "FluentMigrator abstractions. See Docs/ai-harness/03-database-postgres.md.",
+      "FluentMigrator abstractions. See Docs/Architecture/rules/03-database-postgres.md.",
   },
 ];
 
@@ -63,13 +63,13 @@ const WARN_RULES = [
     pathPattern: /src[\\/]Libraries[\\/]Nop\.Data[\\/]Migrations[\\/]UpgradeTo/i,
     reason:
       "This is nopCommerce's own version-upgrade migration folder, not a place for project schema " +
-      "changes. Listed as a red flag in Docs/ai-harness/02-extensibility-and-plugins.md. Write a " +
+      "changes. Listed as a red flag in Docs/Architecture/rules/02-extensibility-and-plugins.md. Write a " +
       "plugin migration instead.",
   },
   {
     pathPattern: /src[\\/](Libraries[\\/]Nop\.(Core|Data|Services)|Presentation[\\/]Nop\.Web(\.Framework)?)[\\/]/i,
     reason:
-      "This is a core modification. Rule 3 of Docs/ai-harness/00-system-instructions.md: default " +
+      "This is a core modification. Rule 3 of Docs/Architecture/rules/00-system-instructions.md: default " +
       "location for new functionality is a plugin, and a core change needs explicit human " +
       "confirmation first. The one sanctioned exception is an additive, nullable property on a " +
       "domain class as part of the documented entity-extension pattern. If this change is that " +
@@ -117,8 +117,8 @@ process.stdin.on("end", () => {
       deny(
         "Service registration in Program.cs/Startup.cs is not how this codebase wires DI. Every " +
           "registration goes through an INopStartup implementation, auto-discovered by ITypeFinder. " +
-          "See rule 2 of Docs/ai-harness/00-system-instructions.md and " +
-          "Docs/knowledge-base/02-dependency-injection-and-typefinder.md.",
+          "See rule 2 of Docs/Architecture/rules/00-system-instructions.md and " +
+          "Docs/Architecture/framework/02-dependency-injection-and-typefinder.md.",
       );
       return;
     }
@@ -126,7 +126,7 @@ process.stdin.on("end", () => {
       deny(
         "DataAnnotations validation attributes are not used on nopCommerce view models. Validation " +
           "is FluentValidation via BaseNopValidator<TModel>. See " +
-          "Docs/knowledge-base/08-settings-permissions-validation.md.",
+          "Docs/Architecture/framework/08-settings-permissions-validation.md.",
       );
       return;
     }
