@@ -1,23 +1,33 @@
-import { useEffect, useRef } from 'preact/hooks';
-import type { Agreement, Message } from '../../../src/types.ts';
-import type { PersonaStatus, PersonaView } from '../state.ts';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Agreement, Message, Ticket } from '../../../src/types.ts';
+import { mirrorTicket, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { Composer } from './Composer.tsx';
+import { TeamMessage, type CapAction } from './TeamMessage.tsx';
+import { TicketHeader } from './TicketHeader.tsx';
 
 interface Props {
-  persona: PersonaView;
+  /** The persona of a direct channel, or undefined in a ticket channel. */
+  persona?: PersonaView;
+  /** The ticket of a ticket channel, or undefined in a direct channel. */
+  ticket?: Ticket;
   personas: PersonaView[];
+  tickets: Record<string, Ticket>;
   messages: Message[];
-  status: PersonaStatus | undefined;
+  /** Ticket channels only; direct channels always show everything. */
+  mode: FeedMode;
+  onToggleFeed: () => void;
+  working: boolean;
   activity: string | undefined;
   agreements: Record<string, Agreement>;
+  /** Ids of the open questions to the developer. */
+  openQuestions: ReadonlySet<string>;
+  /** A message to scroll to once, e.g. a question opened from the inbox. */
+  focusId: string;
   onDecide: (id: string, decision: Decision) => void;
-  onSend: (text: string) => Promise<void>;
-}
-
-export function time(at: string): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  onSend: (text: string, replyTo?: string) => Promise<void>;
+  onCap: (action: CapAction) => void;
+  onOpenTicket: (id: string) => void;
 }
 
 function Author({ m, personas }: { m: Message; personas: PersonaView[] }) {
@@ -31,17 +41,31 @@ function Author({ m, personas }: { m: Message; personas: PersonaView[] }) {
   );
 }
 
-function Item({ m, personas, agreements, onDecide }: { m: Message; personas: PersonaView[]; agreements: Record<string, Agreement>; onDecide: Props['onDecide'] }) {
-  if (m.kind === 'status') {
+interface ItemProps {
+  m: Message;
+  personas: PersonaView[];
+  tickets: Record<string, Ticket>;
+  agreements: Record<string, Agreement>;
+  onDecide: Props['onDecide'];
+  onOpenTicket: Props['onOpenTicket'];
+}
+
+function Item({ m, personas, tickets, agreements, onDecide, onOpenTicket }: ItemProps) {
+  if (m.kind === 'status' || m.kind === 'activity') {
+    const mirror = mirrorTicket(m, tickets);
+    const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
+    const line = <><time dateTime={m.at}>{time(m.at)}</time> {who && <>{who} · </>}{m.text}</>;
     return (
-      <li class="m status mono">
-        <time dateTime={m.at}>{time(m.at)}</time> {m.text}
+      <li class={`m status mono${m.kind === 'activity' ? ' act' : ''}`} data-id={m.id}>
+        {mirror
+          ? <button type="button" class="link" aria-label={`open ${mirror.key}: ${m.text}`} onClick={() => onOpenTicket(mirror.id)}>{line}</button>
+          : line}
       </li>
     );
   }
   const cls = m.author === 'you' ? 'm me' : m.kind === 'system' ? 'm sys' : 'm';
   return (
-    <li class={cls}>
+    <li class={cls} data-id={m.id}>
       <Author m={m} personas={personas} />
       {m.kind === 'agreement' ? (
         <AgreementCard agreement={m.agreementId ? agreements[m.agreementId] : undefined} fallbackRule={m.text} onDecide={onDecide} />
@@ -52,32 +76,78 @@ function Item({ m, personas, agreements, onDecide }: { m: Message; personas: Per
   );
 }
 
-export function Chat({ persona, personas, messages, status, activity, agreements, onDecide, onSend }: Props) {
+export function Chat(props: Props) {
+  const { persona, ticket, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
   const feed = useRef<HTMLDivElement>(null);
-  const working = status?.status === 'working' && status.channel === persona.channel;
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const channel = ticket?.id ?? persona?.channel ?? '';
+  const shown = ticket ? visibleMessages(messages, mode) : messages;
+  const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
 
   useEffect(() => {
     const el = feed.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, activity, persona.channel]);
+  }, [shown.length, activity, channel]);
+
+  // Runs after the scroll-to-bottom above, so the focused message wins on open.
+  useEffect(() => {
+    if (!focusId) return;
+    const el = feed.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(focusId)}"]`);
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      el.focus({ preventScroll: true });
+    }
+  }, [focusId, channel]);
+
+  const send = async (text: string): Promise<void> => {
+    await props.onSend(text, replyTo?.id);
+    setReplyTo(null);
+  };
+
+  const pm = ticket ? nameOf(ticket.members[0] ?? '') : '';
+  const label = ticket ? `ticket ${ticket.key}` : `chat with ${persona?.name ?? ''}`;
 
   return (
-    <main class="chat" aria-label={`chat with ${persona.name}`}>
-      <header class="hd">
-        <h1>{persona.name}</h1>
-        <span class="sub">{persona.role}</span>
-        <span class="mono end">{working ? 'working' : 'idle'}</span>
-      </header>
+    <main class="chat" aria-label={label}>
+      {ticket ? (
+        <TicketHeader ticket={ticket} mode={mode} onToggle={props.onToggleFeed} />
+      ) : (
+        <header class="hd">
+          <h1>{persona?.name}</h1>
+          <span class="sub">{persona?.role}</span>
+          <span class="mono end">{working ? 'working' : 'idle'}</span>
+        </header>
+      )}
       <div class="feed" ref={feed}>
         <ol class="col" aria-live="polite" aria-relevant="additions">
-          {messages.map((m) => (
-            <Item key={m.id} m={m} personas={personas} agreements={agreements} onDecide={onDecide} />
+          {shown.map((m) => m.kind === 'team' ? (
+            <TeamMessage
+              key={m.id}
+              m={m}
+              personas={personas}
+              open={openQuestions.has(m.id)}
+              focused={m.id === focusId}
+              onAnswer={(q, option) => void props.onSend(option, q.id).then(() => setReplyTo(null), () => {})}
+              onReply={setReplyTo}
+              onCap={props.onCap}
+            />
+          ) : (
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} onDecide={props.onDecide} onOpenTicket={props.onOpenTicket} />
           ))}
         </ol>
-        {messages.length === 0 && <p class="empty">no messages yet. say hello to {persona.name}.</p>}
+        {shown.length === 0 && (
+          <p class="empty">{ticket ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
+        )}
       </div>
       {working && <div class="activity mono" aria-live="polite">{activity ?? 'working…'}</div>}
-      <Composer key={persona.channel} placeholder={`message ${persona.name}`} onSend={onSend} />
+      <Composer
+        key={channel}
+        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
+        hint={ticket ? `to ${pm} · @name to address someone` : undefined}
+        replyingTo={replyTo ? nameOf(replyTo.author) : undefined}
+        onCancelReply={() => setReplyTo(null)}
+        onSend={send}
+      />
     </main>
   );
 }

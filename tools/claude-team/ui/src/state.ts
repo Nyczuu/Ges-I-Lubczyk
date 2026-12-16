@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Message, Persona, TeamEvent } from '../../src/types.ts';
+import type { Agreement, Message, Persona, TeamEvent, Ticket } from '../../src/types.ts';
 
 /** A persona as GET /api/personas returns it: no file path, plus its direct channel. */
 export type PersonaView = Omit<Persona, 'file'> & { channel: string };
@@ -21,16 +21,70 @@ export interface UiState {
   unread: Record<string, boolean>;
   /** The channel on screen, or '' when no chat is on screen. */
   open: string;
+  tickets: Record<string, Ticket>;
+  /** Open questions to the developer across tickets, oldest first (cap cards included). */
+  questions: Message[];
+  /** Feed mode per ticket channel; absent means 'timeline'. */
+  feed: Record<string, FeedMode>;
 }
+
+export type FeedMode = 'timeline' | 'transcript';
 
 export type UiAction =
   | TeamEvent
-  | { type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[] }
+  | {
+    type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
+    tickets: Ticket[]; questions: Message[];
+  }
   | { type: 'pending'; pending: Agreement[] }
-  | { type: 'open'; channel: string };
+  | { type: 'open'; channel: string }
+  | { type: 'feed'; channel: string };
 
 export function initialState(): UiState {
-  return { personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, unread: {}, open: '' };
+  return {
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, unread: {}, open: '',
+    tickets: {}, questions: [], feed: {},
+  };
+}
+
+/** Timeline shows typed messages only; transcript adds tool activity. */
+const TIMELINE: ReadonlySet<Message['kind']> = new Set(['team', 'text', 'system', 'status']);
+
+export function feedMode(s: UiState, channel: string): FeedMode {
+  return s.feed[channel] ?? 'timeline';
+}
+
+export function visibleMessages(list: Message[], mode: FeedMode): Message[] {
+  return mode === 'transcript' ? list : list.filter((m) => TIMELINE.has(m.kind));
+}
+
+/** A typed question addressed to the developer. */
+export function isQuestionToYou(m: Message): boolean {
+  return m.kind === 'team' && m.type === 'question' && m.to === 'you';
+}
+
+/** The system's turn-cap question; answered only through the cap API. */
+export function isCapCard(m: Message): boolean {
+  return isQuestionToYou(m) && m.author === 'system';
+}
+
+/** True when the ticket has an open question to the developer (a stopped cap included). */
+export function waitsOnYou(s: UiState, ticketId: string): boolean {
+  return s.questions.some((q) => q.channel === ticketId);
+}
+
+const MIRROR = / asks you in ([A-Za-z][A-Za-z0-9]*-\d{3,}): /;
+
+/** The ticket a PM-channel mirror line (`<name> asks you in <KEY>: ...`) points at, if any. */
+export function mirrorTicket(m: Message, tickets: Record<string, Ticket>): Ticket | undefined {
+  if (m.kind !== 'status' || m.author !== 'system' || !m.channel.startsWith('dm-')) return undefined;
+  const key = MIRROR.exec(m.text)?.[1];
+  return key ? Object.values(tickets).find((t) => t.key === key) : undefined;
+}
+
+/** Drops every question some message in `messages` replies to. */
+function stillOpen(questions: Message[], messages: Record<string, Message[]>): Message[] {
+  return questions.filter((q) => !(messages[q.channel] ?? []).some((m) => m.replyTo === q.id));
 }
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -53,12 +107,17 @@ export function reduce(s: UiState, e: UiAction): UiState {
         const ids = new Set(fetched.map((m) => m.id));
         messages[channel] = [...fetched, ...(s.messages[channel] ?? []).filter((m) => !ids.has(m.id))];
       }
+      // Questions that arrived over the socket during the fetch stay, unless the fetched log answers them.
+      const fetchedIds = new Set(e.questions.map((q) => q.id));
+      const questions = stillOpen([...e.questions, ...s.questions.filter((q) => !fetchedIds.has(q.id))], messages);
       return {
         ...s,
         personas: e.personas,
         messages,
         pending: e.pending,
         agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
+        tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
+        questions,
       };
     }
     case 'open':
@@ -67,8 +126,12 @@ export function reduce(s: UiState, e: UiAction): UiState {
       const m = e.message;
       const list = s.messages[m.channel] ?? [];
       if (list.some((x) => x.id === m.id)) return s;
-      const unread = m.channel !== s.open && m.author !== 'you' ? { ...s.unread, [m.channel]: true } : s.unread;
-      return { ...s, messages: { ...s.messages, [m.channel]: [...list, m] }, unread };
+      const unread = m.channel !== s.open && m.author !== 'you' && m.kind !== 'activity'
+        ? { ...s.unread, [m.channel]: true }
+        : s.unread;
+      let questions = m.replyTo ? s.questions.filter((q) => q.id !== m.replyTo) : s.questions;
+      if (isQuestionToYou(m) && !list.some((x) => x.replyTo === m.id)) questions = [...questions, m];
+      return { ...s, messages: { ...s.messages, [m.channel]: [...list, m] }, unread, questions };
     }
     case 'status': {
       const status = { ...s.status, [e.persona]: { status: e.status, channel: e.channel } };
@@ -87,6 +150,14 @@ export function reduce(s: UiState, e: UiAction): UiState {
     case 'pending':
       return { ...s, pending: e.pending, agreements: { ...s.agreements, ...byId(e.pending) } };
     case 'ticket':
-      return s; // ticket channels are rendered in a later slice-2a task
+      return { ...s, tickets: { ...s.tickets, [e.ticket.id]: e.ticket } };
+    case 'feed':
+      return { ...s, feed: { ...s.feed, [e.channel]: feedMode(s, e.channel) === 'timeline' ? 'transcript' : 'timeline' } };
   }
+}
+
+/** `HH:MM` in the local time zone, or '' for an unparsable timestamp. */
+export function time(at: string): string {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }

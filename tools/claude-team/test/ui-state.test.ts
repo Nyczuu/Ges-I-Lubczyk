@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, reduce, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { Agreement, Message } from '../src/types.ts';
+import { feedMode, initialState, isCapCard, mirrorTicket, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { Agreement, Message, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -25,6 +25,8 @@ function loaded(): UiState {
     messages: { 'dm-bartek': [], 'dm-kasia': [] },
     pending: [],
     accepted: [],
+    tickets: [],
+    questions: [],
   });
 }
 
@@ -86,6 +88,99 @@ test('a reload keeps messages that arrived during the fetch', () => {
     messages: { 'dm-bartek': [msg('early', 'dm-bartek')], 'dm-kasia': [] },
     pending: [],
     accepted: [],
+    tickets: [],
+    questions: [],
   });
   assert.deepEqual(s.messages['dm-bartek'].map((m) => m.id), ['early', 'late']);
+});
+
+const ticket = (over: Partial<Ticket> = {}): Ticket => ({
+  id: 'gil-006', key: 'GIL-006', title: 'Allergen badges', openedBy: 'ola', at: '2026-12-16T10:00:00.000Z',
+  status: 'open', members: ['ola', 'bartek'], turnsUsed: 3, turnCap: 60, ...over,
+});
+
+const question = (id: string, over: Partial<Message> = {}): Message => ({
+  id, channel: 'gil-006', author: 'bartek', kind: 'team', type: 'question', to: 'you', blocking: true,
+  text: 'Keep the preview endpoint?', options: ['keep it', 'remove'], at: '2026-12-16T11:00:00.000Z', ...over,
+});
+
+test('ticket event upserts ticket', () => {
+  let s = reduce(loaded(), { type: 'ticket', ticket: ticket() });
+  assert.equal(s.tickets['gil-006'].turnsUsed, 3);
+
+  s = reduce(s, { type: 'ticket', ticket: ticket({ turnsUsed: 4, status: 'stopped' }) });
+  assert.deepEqual(Object.keys(s.tickets), ['gil-006']);
+  assert.equal(s.tickets['gil-006'].turnsUsed, 4);
+  assert.equal(s.tickets['gil-006'].status, 'stopped');
+
+  // A reload replaces the tickets with the fetched list.
+  s = reduce(s, { type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [ticket({ turnsUsed: 9 })], questions: [] });
+  assert.equal(s.tickets['gil-006'].turnsUsed, 9);
+});
+
+test('question to you appears in questions until answered', () => {
+  let s = reduce(loaded(), { type: 'ticket', ticket: ticket() });
+  s = reduce(s, { type: 'message', message: question('q1') });
+  // A question between personas is not one for the developer.
+  s = reduce(s, { type: 'message', message: question('q2', { to: 'ola' }) });
+  assert.deepEqual(s.questions.map((q) => q.id), ['q1']);
+  assert.equal(waitsOnYou(s, 'gil-006'), true);
+
+  // The same question delivered twice is listed once.
+  s = reduce(s, { type: 'message', message: question('q1') });
+  assert.equal(s.questions.length, 1);
+
+  // A developer message that replies to it closes it.
+  s = reduce(s, { type: 'message', message: { ...msg('r1', 'gil-006', 'you'), replyTo: 'q1', to: 'bartek' } });
+  assert.deepEqual(s.questions, []);
+  assert.equal(waitsOnYou(s, 'gil-006'), false);
+});
+
+test('loaded questions drop the ones already answered in the fetched log', () => {
+  let s = reduce(loaded(), { type: 'message', message: question('q3') });
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, pending: [], accepted: [], tickets: [ticket()],
+    messages: { 'gil-006': [question('q1'), question('q3'), { ...msg('r3', 'gil-006', 'system'), kind: 'status', replyTo: 'q3' }] },
+    questions: [question('q1')],
+  });
+  assert.deepEqual(s.questions.map((q) => q.id), ['q1']);
+});
+
+test('feed mode toggles per channel', () => {
+  let s = loaded();
+  assert.equal(feedMode(s, 'gil-006'), 'timeline');
+  s = reduce(s, { type: 'feed', channel: 'gil-006' });
+  assert.equal(feedMode(s, 'gil-006'), 'transcript');
+  assert.equal(feedMode(s, 'gil-007'), 'timeline');
+  s = reduce(s, { type: 'feed', channel: 'gil-006' });
+  assert.equal(feedMode(s, 'gil-006'), 'timeline');
+});
+
+test('timeline filter hides activity', () => {
+  const log: Message[] = [
+    { ...msg('t', 'gil-006'), kind: 'text' },
+    question('q'),
+    { ...msg('a', 'gil-006'), kind: 'activity', text: 'Read src/router.ts' },
+    { ...msg('s', 'gil-006', 'system'), kind: 'system' },
+    { ...msg('st', 'gil-006', 'system'), kind: 'status' },
+  ];
+  assert.deepEqual(visibleMessages(log, 'timeline').map((m) => m.id), ['t', 'q', 's', 'st']);
+  assert.deepEqual(visibleMessages(log, 'transcript').map((m) => m.id), ['t', 'q', 'a', 's', 'st']);
+});
+
+test('activity messages do not mark a channel unread', () => {
+  const s = reduce(loaded(), { type: 'message', message: { ...msg('a', 'gil-006'), kind: 'activity' } });
+  assert.notEqual(s.unread['gil-006'], true);
+});
+
+test('cap card and mirror line are recognised', () => {
+  const cap = question('cap', { author: 'system', options: ['continue', 'stop'] });
+  assert.equal(isCapCard(cap), true);
+  assert.equal(isCapCard(question('q')), false);
+
+  const s = reduce(loaded(), { type: 'ticket', ticket: ticket() });
+  const mirror: Message = { ...msg('mr', 'dm-ola', 'system'), kind: 'status', text: 'Bartek asks you in GIL-006: Keep the preview endpoint?' };
+  assert.equal(mirrorTicket(mirror, s.tickets)?.id, 'gil-006');
+  assert.equal(mirrorTicket({ ...mirror, text: 'Compacted the context.' }, s.tickets), undefined);
+  assert.equal(mirrorTicket({ ...mirror, kind: 'text', author: 'ola' }, s.tickets), undefined);
 });

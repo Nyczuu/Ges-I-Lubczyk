@@ -1,18 +1,24 @@
 import { render } from 'preact';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import type { Message } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { initialState, reduce } from './state.ts';
-import { AgreementCard, type Decision } from './components/AgreementCard.tsx';
+import { feedMode, initialState, reduce } from './state.ts';
+import type { Decision } from './components/AgreementCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
 import { Chat } from './components/Chat.tsx';
+import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
 import { Rail, type View } from './components/Rail.tsx';
+import type { CapAction } from './components/TeamMessage.tsx';
 import './theme.css';
 
 function App() {
   const [s, dispatch] = useReducer(reduce, undefined, initialState);
   const [view, setView] = useState<View>('chats');
-  const [chatId, setChatId] = useState('');
+  /** The chat on screen: `dm-<persona>` or a ticket id. */
+  const [channel, setChannel] = useState('');
+  /** A message to scroll to in `channel`, set when a question is opened from the inbox. */
+  const [focusId, setFocusId] = useState('');
   const [profileId, setProfileId] = useState('');
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
@@ -20,14 +26,14 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const personas = await api.personas();
-      const [lists, pending, accepted] = await Promise.all([
-        Promise.all(personas.map((p) => api.messages(p.channel))),
-        api.pending(),
+      const [personas, tickets, questions, pending] = await Promise.all([api.personas(), api.tickets(), api.questions(), api.pending()]);
+      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id)];
+      const [lists, accepted] = await Promise.all([
+        Promise.all(channels.map((c) => api.messages(c))),
         Promise.all(personas.map((p) => api.accepted(p.id))),
       ]);
-      const messages = Object.fromEntries(personas.map((p, i) => [p.channel, lists[i]]));
-      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat() });
+      const messages = Object.fromEntries(channels.map((c, i) => [c, lists[i]]));
+      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions });
       setError('');
     } catch (e) {
       setError(`could not load: ${(e as Error).message}`);
@@ -42,18 +48,28 @@ function App() {
 
   // Default selections once personas are known.
   useEffect(() => {
-    const first = s.personas[0]?.id ?? '';
-    if (!chatId && first) setChatId(first);
-    if (!profileId && first) setProfileId(first);
-  }, [s.personas, chatId, profileId]);
+    const first = s.personas[0];
+    if (!channel && first) setChannel(first.channel);
+    if (!profileId && first) setProfileId(first.id);
+  }, [s.personas, channel, profileId]);
 
-  const chat = s.personas.find((p) => p.id === chatId);
+  const ticket = s.tickets[channel];
+  const chat = ticket ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
-  const openChannel = view === 'chats' && chat ? chat.channel : '';
+  const openChannel = view === 'chats' && (chat || ticket) ? channel : '';
+  const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
+  const waiting = useMemo(() => new Set(s.questions.map((q) => q.channel)), [s.questions]);
+  const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
   useEffect(() => {
     if (openChannel !== s.open) dispatch({ type: 'open', channel: openChannel });
   }, [openChannel, s.open]);
+
+  const openChat = useCallback((next: string, focus = '') => {
+    setView('chats');
+    setChannel(next);
+    setFocusId(focus);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -62,11 +78,18 @@ function App() {
         if (view === 'inbox') setView('chats');
         // The list renders on the next frame when coming from the inbox.
         requestAnimationFrame(() => filterRef.current?.focus());
+        return;
+      }
+      const t = e.target as HTMLElement | null;
+      const typing = t !== null && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 't' && view === 'chats' && ticket) {
+        e.preventDefault();
+        dispatch({ type: 'feed', channel: ticket.id });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view]);
+  }, [view, ticket]);
 
   const decide = useCallback(async (id: string, decision: Decision) => {
     try {
@@ -81,58 +104,78 @@ function App() {
     }
   }, []);
 
-  const send = useCallback(async (text: string) => {
-    if (!chat) return;
+  const send = useCallback(async (text: string, replyTo?: string) => {
+    if (!openChannel) return;
     try {
-      await api.send(chat.channel, text);
+      await api.send(openChannel, text, replyTo);
       setError('');
     } catch (e) {
       setError(`could not send: ${(e as Error).message}`);
       throw e;
     }
-  }, [chat]);
+  }, [openChannel]);
 
-  const nameOf = (id: string): string => s.personas.find((p) => p.id === id)?.name ?? id;
+  // The cap card is answered only through the cap API; the WS `ticket` and `message` events update state.
+  const cap = useCallback(async (action: CapAction) => {
+    if (!ticket) return;
+    try {
+      await api.cap(ticket.id, action);
+      setError('');
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 409 ? `${ticket.key} is not stopped` : `could not ${action}: ${(e as Error).message}`);
+    }
+  }, [ticket]);
+
+  const working = ticket
+    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === ticket.id)
+    : chat !== undefined && s.status[chat.id]?.status === 'working' && s.status[chat.id]?.channel === chat.channel;
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
           personas={s.personas}
+          tickets={view === 'chats' ? tickets : []}
+          waiting={waiting}
           status={s.status}
           unread={s.unread}
-          selected={view === 'team' ? profileId : chatId}
-          onSelect={(p) => (view === 'team' ? setProfileId(p.id) : setChatId(p.id))}
+          selected={view === 'team' ? `dm-${profileId}` : channel}
+          onSelect={(p) => (view === 'team' ? setProfileId(p.id) : openChat(p.channel))}
+          onSelectTicket={(t) => openChat(t.id)}
           filterRef={filterRef}
         />
       )}
       {view === 'inbox' && (
-        <main class="chat inbox" aria-label="inbox">
-          <header class="hd"><h1>inbox</h1><span class="sub">waiting on you</span></header>
-          <div class="feed">
-            {s.pending.length === 0 && <p class="empty">nothing waits on you.</p>}
-            <ol class="col" aria-live="polite">
-              {s.pending.map((a) => (
-                <li key={a.id}>
-                  <AgreementCard agreement={a} fallbackRule={a.rule} source={`${nameOf(a.persona)} · ${a.channel}`} onDecide={decide} />
-                </li>
-              ))}
-            </ol>
-          </div>
-        </main>
-      )}
-      {view === 'chats' && chat && (
-        <Chat
-          persona={chat}
+        <Inbox
+          pending={s.pending}
+          questions={s.questions}
+          tickets={s.tickets}
           personas={s.personas}
-          messages={s.messages[chat.channel] ?? []}
-          status={s.status[chat.id]}
-          activity={s.activity[chat.channel]}
+          onDecide={decide}
+          onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
+        />
+      )}
+      {view === 'chats' && (chat || ticket) && (
+        <Chat
+          key={channel}
+          persona={chat}
+          ticket={ticket}
+          personas={s.personas}
+          tickets={s.tickets}
+          messages={s.messages[channel] ?? []}
+          mode={feedMode(s, channel)}
+          onToggleFeed={() => dispatch({ type: 'feed', channel })}
+          working={working}
+          activity={s.activity[channel]}
           agreements={s.agreements}
+          openQuestions={openQuestions}
+          focusId={focusId}
           onDecide={decide}
           onSend={send}
+          onCap={cap}
+          onOpenTicket={(id) => openChat(id)}
         />
       )}
       {view === 'team' && profile && (

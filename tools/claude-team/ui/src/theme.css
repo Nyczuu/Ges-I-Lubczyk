@@ -122,6 +122,44 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .ag .y { color: var(--sub); font-size: 12px; }
 .ag .src { font-family: var(--mono); font-size: 10px; color: var(--sub); }
 
+/* Ticket channels (slice 2a) */
+.list .grp + .h { margin-top: 16px; }
+.list .c .key { flex: none; }
+.list .c .ttl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.st.none { visibility: hidden; }
+.hd .key { font-size: 13px; color: var(--txt); }
+.hd .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--sub); }
+.toggle { display: flex; align-items: center; gap: 4px; }
+.toggle button { padding: 3px 9px; border-radius: 6px; background: var(--alt); color: var(--sub); font-size: 12px; }
+.toggle button.on { background: var(--main); color: var(--bg); font-weight: 500; }
+.m .type { display: inline-flex; align-items: center; gap: 4px; color: var(--sub); font-size: 12px; margin-left: 4px; }
+.m .type .icon, .inbox .type .icon { width: 13px; height: 13px; }
+.type.y { color: var(--main); }
+.m .to { color: var(--sub); font-size: 12px; }
+.fld { display: flex; gap: 10px; font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.fld .k { width: 64px; flex: none; color: var(--sub); font-size: 12px; }
+.fld .v { min-width: 0; white-space: pre-wrap; }
+.fld .v.mono { font-size: 12px; color: var(--txt); }
+.m.focused { background: var(--alt); border-radius: 6px; }
+.m.status .link { color: inherit; text-align: left; font: inherit; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.m.status .link:hover { color: var(--txt); }
+.m.status.act { opacity: 0.8; }
+.b.g { background: none; color: var(--sub); }
+.b.g:hover { color: var(--txt); }
+.b.sm { padding: 2px 8px; font-size: 11px; }
+.cmp-wrap { display: flex; flex-direction: column; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; background: var(--alt); border-radius: 6px; padding: 2px 4px 2px 8px; }
+.chip .icon { width: 13px; height: 13px; }
+.cmp .hint { display: flex; gap: 10px; }
+.inbox section + section { margin-top: 26px; }
+.inbox .h { color: var(--sub); font-size: 11px; font-weight: 400; letter-spacing: 0.04em; margin-bottom: 10px; }
+.inbox .card.q { display: block; width: 100%; text-align: left; }
+.inbox .card.q .meta { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.inbox .card.q .who { font-weight: 500; font-size: 13px; }
+.inbox .card.q .type { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.inbox .card.q .rule { display: block; margin-top: 2px; }
+.inbox .card.q:hover .rule { color: var(--txt); }
+
 .toast { position: fixed; right: 16px; bottom: 16px; background: var(--alt); color: var(--err); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
 
 @media (prefers-reduced-motion: reduce) {

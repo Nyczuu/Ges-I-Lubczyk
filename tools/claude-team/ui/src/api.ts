@@ -1,4 +1,4 @@
-import type { Agreement, Message, TeamEvent } from '../../src/types.ts';
+import type { Agreement, Message, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -36,7 +36,12 @@ const enc = encodeURIComponent;
 export const api = {
   personas: () => call<PersonaView[]>('GET', '/api/personas'),
   messages: (channel: string) => call<Message[]>('GET', `/api/channels/${enc(channel)}/messages`),
-  send: (channel: string, text: string) => call<Message>('POST', `/api/channels/${enc(channel)}/messages`, { text }),
+  send: (channel: string, text: string, replyTo?: string) =>
+    call<Message>('POST', `/api/channels/${enc(channel)}/messages`, replyTo ? { text, replyTo } : { text }),
+  tickets: () => call<Ticket[]>('GET', '/api/tickets'),
+  questions: () => call<Message[]>('GET', '/api/questions?status=open'),
+  /** Answers a ticket's turn-cap card; 409 when the ticket is not stopped. */
+  cap: (ticket: string, action: 'continue' | 'stop') => call<Ticket>('POST', `/api/tickets/${enc(ticket)}/cap`, { action }),
   pending: () => call<Agreement[]>('GET', '/api/agreements?status=pending'),
   accepted: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements`),
   decide: (id: string, decision: 'accepted' | 'rejected') => call<Agreement>('POST', `/api/agreements/${enc(id)}`, { decision }),

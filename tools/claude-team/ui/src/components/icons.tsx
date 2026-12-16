@@ -44,9 +44,34 @@ const paths: Record<string, JSX.Element> = {
       <path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01" />
     </>
   ),
+  reply: (
+    <>
+      <path d="M9 17 4 12l5-5" />
+      <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+    </>
+  ),
+  decision: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  handoff: <path d="M5 12h14M13 6l6 6-6 6" />,
+  // Not in the mockup: a pencil for proposal, an info circle for status, a play and a square for the cap card.
+  proposal: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />,
+  status: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4M12 8h.01" />
+    </>
+  ),
+  play: <path d="m7 4 13 8-13 8z" />,
+  stop: <rect x="5" y="5" width="14" height="14" rx="2" />,
 };
 
-export type IconName = 'logo' | 'inbox' | 'chat' | 'board' | 'team' | 'gear' | 'check' | 'x' | 'ask';
+export type IconName =
+  | 'logo' | 'inbox' | 'chat' | 'board' | 'team' | 'gear' | 'check' | 'x' | 'ask'
+  | 'reply' | 'decision' | 'handoff' | 'proposal' | 'status' | 'play' | 'stop';
 
 export function Icon({ name, class: cls }: { name: IconName; class?: string }) {
   return (
