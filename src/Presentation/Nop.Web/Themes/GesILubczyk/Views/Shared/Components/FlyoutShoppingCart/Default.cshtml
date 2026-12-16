@@ -6,24 +6,24 @@
 @inject INopUrlHelper NopUrl
 
 @* Gęś i Lubczyk brand theme - mini-cart slide-over drawer (GIL-003-05). Overrides the core partial,
-   keeping <div id="flyout-cart"> (external contract: public.ajaxcart.js:159 wholesale-replaces this
-   markup - including the trailing <script> below - on every add-to-cart via jQuery's replaceWith, so
-   the close-button wiring must be inline here rather than asp-location="Footer"). Backdrop and drawer
-   panel are purely CSS-driven off the existing #flyout-cart.active class already toggled by
-   HeaderLinks/Default.cshtml's inline script - that trigger is unchanged by this Task. *@
+   keeping <div id="flyout-cart"> (external contract: public.ajaxcart.js wholesale-replaces this markup
+   on every add-to-cart via jQuery's replaceWith). The drawer is a modal dialog: open/close, Escape,
+   focus trap and focus return are wired once, with document-level delegated handlers, in this theme's
+   HeaderLinks/Default.cshtml override - delegation survives the replaceWith, so no inline script is
+   needed here. *@
 
 <div id="flyout-cart" class="flyout-cart">
-    <div class="gil-cart-backdrop"></div>
-    <div class="gil-cart-drawer">
+    <div class="gil-cart-backdrop" aria-hidden="true"></div>
+    <div class="gil-cart-drawer" role="dialog" aria-modal="true" aria-labelledby="gil-cart-drawer-title">
         <div class="gil-cart-drawer-header">
-            <h3 class="gil-cart-drawer-title">@T("ShoppingCart")</h3>
-            <button type="button" class="gil-cart-close" title="@T("Common.Close")" aria-label="@T("Common.Close")">&times;</button>
+            <h2 id="gil-cart-drawer-title" class="gil-cart-drawer-title">@T("ShoppingCart")</h2>
+            <button type="button" class="gil-cart-close" title="@T("Common.Close")" aria-label="@T("Common.Close")"><span aria-hidden="true">&times;</span></button>
         </div>
         @if (Model.DisplayFreeShippingBar)
         {
             <div class="gil-shipping-bar@(Model.FreeShippingReached ? " reached" : null)">
                 <div class="gil-shipping-bar-row">
-                    <span class="gil-shipping-bar-text">
+                    <span id="gil-shipping-bar-text" class="gil-shipping-bar-text" aria-live="polite">
                         @if (Model.FreeShippingReached)
                         {
                             @T("ShoppingCart.Mini.FreeShipping.Reached")
@@ -38,7 +38,7 @@
                         <span class="gil-shipping-bar-percent">@(Model.FreeShippingProgressPercentage)%</span>
                     }
                 </div>
-                <div class="gil-shipping-bar-track">
+                <div class="gil-shipping-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@(Model.FreeShippingReached ? 100 : Model.FreeShippingProgressPercentage)" aria-labelledby="gil-shipping-bar-text">
                     <div class="gil-shipping-bar-fill" style="width: @(Model.FreeShippingReached ? 100 : Model.FreeShippingProgressPercentage)%"></div>
                 </div>
             </div>
@@ -65,7 +65,7 @@
                             {
                                 <div class="picture">
                                     <a href="@(await NopUrl.RouteGenericUrlAsync<Product>(new { SeName = item.ProductSeName }))" title="@item.Picture.Title">
-                                        <img alt="@item.Picture.AlternateText" src="@item.Picture.ImageUrl" title="@item.Picture.Title" />
+                                        <img alt="@item.Picture.AlternateText" src="@item.Picture.ImageUrl" title="@item.Picture.Title" width="64" height="64" loading="lazy" />
                                     </a>
                                 </div>
                             }
@@ -109,23 +109,3 @@
         </div>
     </div>
 </div>
-<script>
-    (function () {
-        var flyoutCart = document.getElementById('flyout-cart');
-        if (!flyoutCart) {
-            return;
-        }
-        var closeButton = flyoutCart.querySelector('.gil-cart-close');
-        if (closeButton) {
-            closeButton.addEventListener('click', function () {
-                flyoutCart.classList.remove('active');
-            });
-        }
-        var backdrop = flyoutCart.querySelector('.gil-cart-backdrop');
-        if (backdrop) {
-            backdrop.addEventListener('click', function () {
-                flyoutCart.classList.remove('active');
-            });
-        }
-    })();
-</script>

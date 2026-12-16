@@ -19,16 +19,17 @@
     <section class="footer-upper gil-footer-upper">
         @if (hasCompanyAddress || hasCompanyPhoneNumber)
         {
-            <div class="footer-block gil-footer-contact">
+            <address class="footer-block gil-footer-contact">
                 @if (hasCompanyAddress)
                 {
                     <p class="gil-footer-contact-address">@currentStore.CompanyAddress</p>
                 }
                 @if (hasCompanyPhoneNumber)
                 {
-                    <p class="gil-footer-contact-phone">@currentStore.CompanyPhoneNumber</p>
+                    @* tel: link - dialable on mobile; non-digits other than a leading + stripped for the href *@
+                    <p class="gil-footer-contact-phone"><a href="tel:@System.Text.RegularExpressions.Regex.Replace(currentStore.CompanyPhoneNumber, "[^0-9+]", "")">@currentStore.CompanyPhoneNumber</a></p>
                 }
-            </div>
+            </address>
         }
         @await Component.InvokeAsync(typeof(FooterMenuViewComponent))
         <div class="footer-block follow-us">

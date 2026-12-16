@@ -81,12 +81,25 @@
     --gil-color-cream: #FCFAF6;
     --gil-color-linen: #F6F2EB;
     --gil-color-linen-dark: #E9E2D5;
-    --gil-color-clay: #C57056;
-    --gil-color-gold: #CD9752;
+    --gil-color-clay: #C57056;       /* large text (>=24px, or >=19px bold) and decoration only - 3.5:1 on cream */
+    --gil-color-clay-deep: #A85A40;  /* small clay text and clay fills behind text - 4.8:1 on cream, 5:1 with white */
+    --gil-color-gold: #CD9752;       /* fills only (progress bar, dots) - never text, 2.5:1 on cream */
+    --gil-color-gold-deep: #8F6526;  /* gold text on light backgrounds - 5:1 on cream */
+    --gil-color-gold-light: #EDD3A6; /* gold text on sage - 4.9:1 */
     --gil-color-ink: #2A332E;
-    --gil-color-muted: #68776F;
+    --gil-color-muted: #5E6D65;      /* was #68776F (4.2:1 on linen, 4.0:1 on sage-soft); now 4.9:1 / 4.6:1 */
+    --gil-color-field-border: #7F8A80; /* form-field boundaries - 3.2:1 on linen (WCAG 1.4.11 non-text) */
+    --gil-color-error: #B3261E;      /* validation/errors - 5.9:1 on linen */
 
     /* Fonts */
     --gil-font-serif: 'Fraunces', serif;
     --gil-font-sans: 'Plus Jakarta Sans', sans-serif;
+
+    /* Shape, depth, focus - warm-tinted (ink-based) shadows instead of neutral grey */
+    --gil-radius-pill: 999px;
+    --gil-radius-card: 24px;
+    --gil-radius-inner: 16px;
+    --gil-shadow-soft: 0 1px 2px rgba(42, 51, 46, .06), 0 2px 8px rgba(69, 94, 79, .06);
+    --gil-shadow-lift: 0 14px 32px -8px rgba(69, 94, 79, .22);
+    --gil-focus-ring: 0 0 0 3px var(--gil-color-cream), 0 0 0 5px var(--gil-color-clay-deep);
 }

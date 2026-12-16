@@ -19,7 +19,9 @@ produced an approved visual mockup, preserved verbatim at
 intended brand: a herbal/artisanal look (sage-green, clay, gold palette; Fraunces + Plus Jakarta Sans
 typography) themed around the "Gęś i Lubczyk" jarred-food brand. Each child Task's `ddd-modeler` step
 consults this file directly for exact markup, spacing and copy — not just the extracted colors and
-font names in Section 4.
+font names in Section 4. The `HomepageText` Topic body that reproduces the mockup's hero, manifesto and
+trust badges against `home.css`'s class contract (the manual Admin content edit) is kept, ready to
+paste, in [`homepage-topic-body.html`](homepage-topic-body.html).
 
 Outcome: a new nopCommerce theme, installed and active, that gives every real customer-facing storefront
 page (home, catalog, product details, cart) the mockup's look — built on nopCommerce's actual catalog,
@@ -108,8 +110,17 @@ Task before this list was corrected):
   - `Content/css/catalog.css` — `GIL-003-03`.
   - `Content/css/product-details.css` — `GIL-003-04`.
   - `Content/css/mini-cart.css` — `GIL-003-05`.
+  - `Content/css/base.css` — post-ship design review (2026-12-16): re-points DefaultClean's own
+    `--accent-blue-color`/`--gray-color`/… variables at the brand tokens and overrides its hardcoded
+    neutrals, so every storefront page the per-page files do not own (cart, checkout, account, login,
+    search, blog) carries the brand too.
 
-  All registered through `NopHtml.AppendCssFileParts` in the theme's `Head.cshtml`, `tokens.css` first.
+  All registered through `NopHtml.AddCssFileParts` in the theme's `Head.cshtml`, in the order
+  `tokens.css`, `base.css`, then the per-page files. **Not** `AppendCssFileParts`: that method inserts
+  at the *start* of the CSS list (`_cssParts.Insert(0, …)` in `NopHtmlHelper`), which made DefaultClean's
+  `styles.css` load last and silently win every equal-specificity rule of the shipped theme (sage footer
+  rendered `#eee`, accent buttons stayed blue, the mini-cart drawer sat mid-page) until the review
+  switched the calls.
   No Tailwind CDN script and no new client-side CSS build pipeline are introduced by this Epic — the
   mockup's Tailwind CDN usage is a prototyping tool, not a decision that carries into the theme.
 - **Design tokens** (fixed for every child Task, sourced from the mockup's `tailwind.config`, exposed as
@@ -117,11 +128,21 @@ Task before this list was corrected):
   - Colors — `--gil-color-sage: #455E4F`, `--gil-color-sage-light: #597564`,
     `--gil-color-sage-soft: #E8EEE9`, `--gil-color-leaf: #8BA593`, `--gil-color-cream: #FCFAF6`,
     `--gil-color-linen: #F6F2EB`, `--gil-color-linen-dark: #E9E2D5`, `--gil-color-clay: #C57056`,
-    `--gil-color-gold: #CD9752`, `--gil-color-ink: #2A332E`, `--gil-color-muted: #68776F`.
+    `--gil-color-gold: #CD9752`, `--gil-color-ink: #2A332E`, `--gil-color-muted: #5E6D65`.
+  - WCAG AA additions (post-ship design review, 2026-12-16). `--gil-color-muted` was `#68776F`
+    (4.2:1 on linen, 4.0:1 on sage-soft — below 4.5:1 for body text). `clay` (3.5:1 on cream) and
+    `gold` (2.5:1) are kept for large text, decoration and fills only, with text-safe companions:
+    `--gil-color-clay-deep: #A85A40` (4.8:1 on cream, 5:1 under white text),
+    `--gil-color-gold-deep: #8F6526` (gold text on light, 5:1), `--gil-color-gold-light: #EDD3A6`
+    (gold text on sage, 4.9:1), `--gil-color-field-border: #7F8A80` (form-field boundaries, 3.2:1 on
+    linen — WCAG 1.4.11), `--gil-color-error: #B3261E` (5.9:1 on linen). Shape/depth/focus tokens:
+    `--gil-radius-pill/card/inner`, `--gil-shadow-soft/lift` (ink-tinted), `--gil-focus-ring`.
   - Fonts — `--gil-font-serif: 'Fraunces', serif` (headings), `--gil-font-sans: 'Plus Jakarta Sans',
     sans-serif` (body).
   - Every child Task references these variables (e.g. `color: var(--gil-color-sage)`); none hardcodes
-    a hex value or font-family string outside `tokens.css`.
+    a hex value or font-family string outside `tokens.css`. Sole exception: colours inside inline SVG
+    `data:` URIs (the page-title ornament, check marks, the linen grain), where CSS custom properties
+    cannot be resolved — those use the token's literal hex.
 - **Font hosting:** self-hosted `.woff2` files under the theme's `Content/fonts/`, loaded via
   `@font-face` in the theme's own stylesheet — no external Google Fonts request at runtime.
 - **Content-plugin ownership stays put:** GIL-003-04 styles and relabels the existing `Ingredients` and
