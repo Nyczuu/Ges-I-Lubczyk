@@ -22,14 +22,15 @@ const persona: Persona = {
 
 const base = { persona, sessionId: 'sid-1', promptFile: 'p.md', mcpConfigFile: 'm.json' };
 
-function run(stream: string, extra: { maxTurns?: number; bin?: string; exit?: string; argvOut?: string; noStream?: boolean } = {}) {
+function run(stream: string, extra: { maxTurns?: number; bin?: string; exit?: string; argvOut?: string; noStream?: boolean; timeoutMs?: number; hang?: boolean } = {}) {
   const events: RunEvent[] = [];
   if (extra.noStream) delete process.env.FAKE_STREAM; else process.env.FAKE_STREAM = fixture(stream);
   process.env.FAKE_EXIT = extra.exit ?? '0';
+  if (extra.hang) process.env.FAKE_HANG = '1'; else delete process.env.FAKE_HANG;
   if (extra.argvOut) process.env.FAKE_ARGV_OUT = extra.argvOut; else delete process.env.FAKE_ARGV_OUT;
   const p = runTurn({
     bin: extra.bin ?? process.execPath, args: [FAKE], cwd: process.cwd(), input: 'hello',
-    maxTurns: extra.maxTurns ?? 20, onEvent: (e) => events.push(e),
+    maxTurns: extra.maxTurns ?? 20, timeoutMs: extra.timeoutMs, onEvent: (e) => events.push(e),
   });
   return p.then((r) => ({ r, events }));
 }
@@ -110,4 +111,29 @@ test('runner survives missing binary', async () => {
   assert.equal(r.ok, false);
   assert.match(r.text, /Cannot start claude/);
   assert.equal(r.sessionCreated, false);
+});
+
+test('assistant lines sharing a message id count as one turn', async () => {
+  const turns = readFileSync(fixture('stream-blocks.jsonl'), 'utf8').split('\n').flatMap(parseLine)
+    .filter((e) => e.kind === 'assistant-turn');
+  assert.equal(turns.length, 3);
+  const ok = await run('stream-blocks.jsonl', { maxTurns: 2 });
+  assert.equal(ok.r.ok, true);
+  assert.equal(ok.r.text, 'Done.');
+  const capped = await run('stream-blocks.jsonl', { maxTurns: 1 });
+  assert.equal(capped.r.text, 'Stopped: turn cap of 1 reached.');
+});
+
+test('result without text reports its subtype', () => {
+  const line = JSON.stringify({ type: 'result', subtype: 'error_max_turns', is_error: false });
+  assert.deepEqual(parseLine(line), [{ kind: 'result', ok: false, text: 'claude ended with error_max_turns' }]);
+});
+
+test('runner kills a hung turn after the timeout and resolves once', async () => {
+  const started = Date.now();
+  const { r } = await run('stream-ok.jsonl', { hang: true, timeoutMs: 300 });
+  delete process.env.FAKE_HANG;
+  assert.equal(r.ok, false);
+  assert.equal(r.text, 'Stopped: turn timed out after 1 min.');
+  assert.ok(Date.now() - started < 5000);
 });

@@ -22,6 +22,7 @@ export interface RouterDeps {
   bin: string;
   contextWindow: number;
   compactAt: number;
+  turnTimeoutMs: number;
   emit: (e: TeamEvent) => void;
 }
 
@@ -100,6 +101,7 @@ export class Router {
         cwd: d.repoRoot,
         input: text,
         maxTurns: persona.traits.turnsPerTask,
+        timeoutMs: d.turnTimeoutMs,
         onEvent: (e) => {
           if (e.kind === 'init') d.sessions.markStarted(persona.id, channel);
           if (e.kind === 'activity') d.emit({ type: 'activity', persona: persona.id, channel, text: e.text });

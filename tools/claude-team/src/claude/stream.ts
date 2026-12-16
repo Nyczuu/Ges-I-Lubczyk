@@ -1,13 +1,14 @@
 export type RunEvent =
   | { kind: 'init' }
   | { kind: 'activity'; text: string }
-  | { kind: 'assistant-turn' }
+  | { kind: 'assistant-turn'; id?: string }
   | { kind: 'usage'; contextTokens: number }
   | { kind: 'result'; ok: boolean; text: string; costUsd?: number };
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-/** Translate one stream-json line from `claude -p` into zero or more run events. */
+/**
+ * Translate one stream-json line from `claude -p` into zero or more run events. */
 export function parseLine(line: string): RunEvent[] {
   let obj: any;
   try {
@@ -24,7 +25,7 @@ export function parseLine(line: string): RunEvent[] {
       const u = obj.message?.usage ?? {};
       const events: RunEvent[] = [
         { kind: 'usage', contextTokens: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) },
-        { kind: 'assistant-turn' },
+        typeof obj.message?.id === 'string' ? { kind: 'assistant-turn', id: obj.message.id } : { kind: 'assistant-turn' },
       ];
       const content = obj.message?.content;
       if (Array.isArray(content)) {
@@ -37,10 +38,12 @@ export function parseLine(line: string): RunEvent[] {
       return events;
     }
     case 'result': {
+      let text = typeof obj.result === 'string' ? obj.result : '';
+      if (text.trim() === '' && typeof obj.subtype === 'string') text = `claude ended with ${obj.subtype}`;
       const ev: RunEvent = {
         kind: 'result',
         ok: obj.subtype === 'success' && !obj.is_error,
-        text: typeof obj.result === 'string' ? obj.result : '',
+        text,
       };
       if (typeof obj.total_cost_usd === 'number') ev.costUsd = obj.total_cost_usd;
       return [ev];

@@ -36,7 +36,7 @@ function setup(fake: Fake, opts: { compactAt?: number } = {}) {
     personas, log, sessions, agreements,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
-    run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7,
+    run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
   return { router, log, sessions, agreements, events, calls, p };
@@ -209,7 +209,7 @@ test('notes survive a router restart', async () => {
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
-    bin: 'claude', contextWindow: 200000, compactAt: 0.7, emit: () => {},
+    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000, emit: () => {},
   });
   second.send('dm-bartek', 'hi');
   await second.idle();
@@ -229,7 +229,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
-    bin: 'claude', contextWindow: 200000, compactAt: 0.7, emit: () => {},
+    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000, emit: () => {},
   });
   second.send('dm-bartek', 'again');
   await second.idle();
@@ -248,4 +248,11 @@ test('a failed result without a created session restores queued notes exactly on
   assert.ok(calls[1].input.startsWith('[team note]'));
   assert.equal(calls[1].input.split('[team note]').length, 2);
   assert.ok(!calls[2].input.includes('[team note]'));
+});
+
+test('router passes the turn timeout to the runner', async () => {
+  const { router, calls } = setup(() => ({}));
+  router.send('dm-bartek', 'hi');
+  await router.idle();
+  assert.equal(calls[0].timeoutMs, 60000);
 });

@@ -24,6 +24,7 @@ const { values } = parseArgs({
     state: { type: 'string' },
     'context-window': { type: 'string', default: '200000' },
     'compact-at': { type: 'string', default: '0.7' },
+    'turn-timeout-min': { type: 'string', default: '20' },
   },
 });
 
@@ -39,6 +40,7 @@ function num(name: string, raw: string, ok: (n: number) => boolean, hint: string
 const port = num('port', values.port!, (n) => Number.isInteger(n) && n >= 0 && n <= 65535, 'an integer from 0 to 65535');
 const contextWindow = num('context-window', values['context-window']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const compactAt = num('compact-at', values['compact-at']!, (n) => n > 0 && n <= 1, 'a number above 0 and at most 1');
+const turnTimeoutMin = num('turn-timeout-min', values['turn-timeout-min']!, (n) => n > 0, 'a positive number');
 
 function resolveRepo(): string {
   if (values.repo) return path.resolve(values.repo);
@@ -88,6 +90,7 @@ const router = new Router({
   bin: process.env.CLAUDE_BIN || 'claude',
   contextWindow,
   compactAt,
+  turnTimeoutMs: Math.round(turnTimeoutMin * 60000),
   emit,
 });
 
