@@ -141,6 +141,7 @@ Initial roster and what each maps onto today:
 | QA | `testing-standards-check`, `test-engineer`, `nm-test` |
 | HR | `.claude/agents` / skill conventions, `lint-ai-harness.py` rules |
 | AI Engineer | harness self-improvement loop; owns the memory-compaction TODO |
+| R&D | scouting: plugin marketplaces and catalogs, Claude Code docs, web search for new skills and practices |
 
 ### Memory: three layers
 
@@ -321,6 +322,36 @@ for small units") should produce one **offer card** (name, role, character, trai
 model) with *hire / edit / discard*, not a long interview. HR asks only for what it cannot infer.
 **Clone** an existing persona as a starting point (same role and duties, different name and traits).
 
+### Skill scouting (HR with AI Engineer and R&D)
+
+The developer wants the team to find and suggest which skills each role should have installed, instead
+of the developer tracking that alone.
+
+- **Who does what.**
+  - **R&D** searches for candidates: the plugin marketplaces and catalogs available to the developer,
+    Claude Code docs, and the web.
+  - **AI Engineer** judges each candidate against the harness. It checks whether the candidate overlaps
+    an existing skill or agent (the duplication rule), whether it fits the repo's stack and rules, and
+    its token and usage cost.
+  - **HR** maps the survivors to roles and personas, and owns the conversation with the developer.
+- **When it runs.**
+  - On hiring: the offer card lists suggested skills.
+  - In a feedback session, when the gap is "doesn't know how to X".
+  - On request ("what skills is QA missing?").
+  - Optionally as a periodic sweep, which the AI Engineer tunes.
+- **Output: one suggestion card per persona**, listing each skill with:
+  - what it adds;
+  - why this role needs it;
+  - the overlap check result;
+  - its source (marketplace and plugin);
+  - *add / skip*.
+- **Accepting a card.** An added skill becomes a `uses` pointer in the persona file, and the change log
+  records it.
+- **Installing is the developer's step.** Installing third-party plugin code changes the developer's
+  Claude settings, so the card gives the exact install command. The team never installs plugins itself.
+- **Skipped suggestions.** They are remembered per persona, so they are not suggested again unless the
+  developer asks.
+
 ### Feedback session
 
 The developer writes feedback about a persona in the profile's feedback field; that opens a **feedback
@@ -351,7 +382,7 @@ session**: a channel with HR, the persona and the developer, run by an HR skill 
    personal memory of agreements. Proves the "team member with character and memory" idea.
 2. **Ticket channels + PM orchestration + spec gate** over the existing harness skills.
 3. **Board and details** from observer run files.
-4. **HR**: hiring flow and the feedback session.
+4. **HR**: hiring flow, the feedback session, and skill scouting with the AI Engineer and R&D.
 5. **AI Engineer** persona and memory compaction.
 
 ## Calls made while writing this (developer to check)
@@ -382,6 +413,8 @@ session**: a channel with HR, the persona and the developer, run by an HR skill 
   once, with its memory (agreements plus a digest of its other work) shared across those sessions.
 - **Context compaction** is per persona, backend-triggered at 70% with a role-specific `compact_focus`;
   nothing durable relies on it (agreements and digest come through the system prompt every turn).
+- **Skill scouting:** R&D finds candidate skills, the AI Engineer checks fit and overlap, HR suggests
+  them per persona on a card; the developer installs plugins themselves.
 - **Feedback** on a persona goes through an HR feedback session in SBI form, ending in one change card.
 - **Autonomy after Gate C:** draft PR without asking; out-of-allowlist tool calls are asked of the
   developer; a draft per-ticket turn cap now, optimisation owned by the AI Engineer persona.
