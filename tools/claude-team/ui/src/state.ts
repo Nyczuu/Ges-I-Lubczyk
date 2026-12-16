@@ -86,5 +86,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
     }
     case 'pending':
       return { ...s, pending: e.pending, agreements: { ...s.agreements, ...byId(e.pending) } };
+    case 'ticket':
+      return s; // ticket channels are rendered in a later slice-2a task
   }
 }
