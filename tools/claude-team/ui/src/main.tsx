@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import type { Message } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, initialState, reduce } from './state.ts';
+import { feedMode, initialState, reduce, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
 import { Chat } from './components/Chat.tsx';
@@ -58,7 +58,7 @@ function App() {
   const profile = s.personas.find((p) => p.id === profileId);
   const openChannel = view === 'chats' && (chat || ticket) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
-  const waiting = useMemo(() => new Set(s.questions.map((q) => q.channel)), [s.questions]);
+  const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
   useEffect(() => {

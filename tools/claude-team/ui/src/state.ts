@@ -68,9 +68,9 @@ export function isCapCard(m: Message): boolean {
   return isQuestionToYou(m) && m.author === 'system';
 }
 
-/** True when the ticket has an open question to the developer (a stopped cap included). */
+/** True when the ticket has an open question to the developer or is stopped (its cap reached or stopped by you). */
 export function waitsOnYou(s: UiState, ticketId: string): boolean {
-  return s.questions.some((q) => q.channel === ticketId);
+  return s.tickets[ticketId]?.status === 'stopped' || s.questions.some((q) => q.channel === ticketId);
 }
 
 const MIRROR = / asks you in ([A-Za-z][A-Za-z0-9]*-\d{3,}): /;

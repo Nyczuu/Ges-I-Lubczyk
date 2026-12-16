@@ -8,7 +8,7 @@ interface Props {
   personas: PersonaView[];
   /** Ticket channels, listed above the people; empty to hide the group. */
   tickets: Ticket[];
-  /** Ticket ids with an open question to the developer (a stopped cap included). */
+  /** Ticket ids that wait on the developer, as `waitsOnYou` in state.ts decides. */
   waiting: ReadonlySet<string>;
   status: Record<string, PersonaStatus>;
   unread: Record<string, boolean>;

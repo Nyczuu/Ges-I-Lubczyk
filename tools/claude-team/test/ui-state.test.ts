@@ -136,6 +136,14 @@ test('question to you appears in questions until answered', () => {
   assert.equal(waitsOnYou(s, 'gil-006'), false);
 });
 
+test('a stopped ticket waits on you even after its cap card is answered', () => {
+  let s = reduce(loaded(), { type: 'ticket', ticket: ticket({ status: 'stopped' }) });
+  assert.deepEqual(s.questions, []);
+  assert.equal(waitsOnYou(s, 'gil-006'), true);
+  s = reduce(s, { type: 'ticket', ticket: ticket({ status: 'open' }) });
+  assert.equal(waitsOnYou(s, 'gil-006'), false);
+});
+
 test('loaded questions drop the ones already answered in the fetched log', () => {
   let s = reduce(loaded(), { type: 'message', message: question('q3') });
   s = reduce(s, {
