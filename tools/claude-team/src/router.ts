@@ -101,6 +101,7 @@ export class Router {
         input: text,
         maxTurns: persona.traits.turnsPerTask,
         onEvent: (e) => {
+          if (e.kind === 'init') d.sessions.markStarted(persona.id, channel);
           if (e.kind === 'activity') d.emit({ type: 'activity', persona: persona.id, channel, text: e.text });
         },
       });

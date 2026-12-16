@@ -215,3 +215,24 @@ test('notes survive a router restart', async () => {
   await second.idle();
   assert.equal(calls[0].input, '[team note] The developer accepted this agreement; it is now in force: Rule X (because reason Y).\n\nhi');
 });
+
+test('a restart mid-turn resumes the session instead of re-creating it', async () => {
+  const first = setup((o) => {
+    o.onEvent({ kind: 'init' });
+    return new Promise<Partial<RunResult>>(() => { /* backend dies: never resolves */ });
+  });
+  first.router.send('dm-bartek', 'hi');
+  await sleep(50);
+  const calls: RunOptions[] = [];
+  const second = new Router({
+    personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements,
+    runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
+    mcpConfig: () => 'x.json',
+    run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
+    bin: 'claude', contextWindow: 200000, compactAt: 0.7, emit: () => {},
+  });
+  second.send('dm-bartek', 'again');
+  await second.idle();
+  assert.ok(calls[0].args.includes('--resume'));
+  assert.ok(!calls[0].args.includes('--session-id'));
+});
