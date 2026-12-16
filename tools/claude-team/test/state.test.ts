@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { repoId } from '../src/state/paths.ts';
 import { ChannelLog } from '../src/state/channels.ts';
+import { readJson } from '../src/state/atomic.ts';
+import { NoteStore } from '../src/state/notes.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore, NotFound, AlreadyDecided } from '../src/state/agreements.ts';
 
@@ -72,4 +74,27 @@ test('channel log skips a torn trailing line and warns once', () => {
   }
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /general\.jsonl/);
+});
+
+test('readJson names the file when its JSON is invalid', () => {
+  const file = path.join(tmp(), 'sessions.json');
+  fs.writeFileSync(file, '{"a":');
+  assert.throws(() => readJson(file, {}), /^Error: sessions\.json: invalid JSON: /);
+});
+
+test('an unreadable notes file counts as empty and warns', () => {
+  const file = path.join(tmp(), 'notes.json');
+  fs.writeFileSync(file, 'not json');
+  const store = new NoteStore(file);
+  const orig = console.warn;
+  let warned = 0;
+  console.warn = () => { warned++; };
+  try {
+    assert.deepEqual(store.take('k'), []);
+    store.add('k', 'line');
+    assert.deepEqual(store.take('k'), ['line']);
+  } finally {
+    console.warn = orig;
+  }
+  assert.ok(warned >= 1);
 });

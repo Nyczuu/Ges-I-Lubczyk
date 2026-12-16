@@ -10,10 +10,16 @@ export function writeJsonAtomic(file: string, data: unknown): void {
 }
 
 export function readJson<T>(file: string, fallback: T): T {
+  let raw: string;
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+    raw = fs.readFileSync(file, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return fallback;
     throw e;
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch (e) {
+    throw new Error(`${path.basename(file)}: invalid JSON: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
