@@ -1,0 +1,105 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { runTurn } from './claude/runner.ts';
+import { createServer } from './http/server.ts';
+import { mcpConfigFor } from './mcp/config.ts';
+import { loadPersonas } from './personas.ts';
+import { Router } from './router.ts';
+import { AgreementStore } from './state/agreements.ts';
+import { ChannelLog } from './state/channels.ts';
+import { repoId, statePaths } from './state/paths.ts';
+import { SessionMap } from './state/sessions.ts';
+import type { TeamEvent } from './types.ts';
+
+const { values } = parseArgs({
+  options: {
+    repo: { type: 'string' },
+    port: { type: 'string', default: '4870' },
+    state: { type: 'string' },
+    'context-window': { type: 'string', default: '200000' },
+    'compact-at': { type: 'string', default: '0.7' },
+  },
+});
+
+function num(name: string, raw: string, ok: (n: number) => boolean, hint: string): number {
+  const n = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(n) || !ok(n)) {
+    console.error(`claude-team: --${name} must be ${hint}`);
+    process.exit(1);
+  }
+  return n;
+}
+
+const port = num('port', values.port!, (n) => Number.isInteger(n) && n >= 0 && n <= 65535, 'an integer from 0 to 65535');
+const contextWindow = num('context-window', values['context-window']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
+const compactAt = num('compact-at', values['compact-at']!, (n) => n > 0 && n <= 1, 'a number above 0 and at most 1');
+
+function resolveRepo(): string {
+  if (values.repo) return path.resolve(values.repo);
+  try {
+    return path.resolve(execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim());
+  } catch {
+    console.error('claude-team: could not find the repo; run inside a git repo or pass --repo <path>');
+    process.exit(1);
+  }
+}
+
+const repoRoot = resolveRepo();
+const stateRoot = values.state ? path.resolve(values.state) : path.join(os.homedir(), '.claude-team', repoId(repoRoot));
+const paths = statePaths(stateRoot);
+fs.mkdirSync(paths.runDir, { recursive: true });
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const personas = loadPersonas(path.join(here, '..', 'personas'));
+const serverPath = path.join(here, 'mcp', 'server.ts');
+const uiCandidate = path.join(here, '..', 'ui', 'dist');
+const uiDir = fs.existsSync(path.join(uiCandidate, 'index.html')) ? uiCandidate : null;
+if (!uiDir) console.error('claude-team: no UI build found; run `npm run ui:build` in tools/claude-team to get the web UI');
+
+const token = randomBytes(24).toString('hex');
+const emitter = new EventEmitter();
+const emit = (e: TeamEvent): void => { emitter.emit('event', e); };
+const log = new ChannelLog(paths.channelsDir);
+const sessions = new SessionMap(paths.sessionsFile);
+const agreements = new AgreementStore(paths.memoryDir);
+
+// Filled in once the real port is known (port 0 is allowed).
+let api = '';
+
+const router = new Router({
+  personas, log, sessions, agreements,
+  runDir: paths.runDir,
+  repoRoot,
+  mcpConfig: (persona, channel) => {
+    fs.mkdirSync(paths.runDir, { recursive: true });
+    const file = path.join(paths.runDir, `${persona}-${channel}.mcp.json`);
+    fs.writeFileSync(file, JSON.stringify(mcpConfigFor({ api, token, persona, channel, serverPath })), { mode: 0o600 });
+    return file;
+  },
+  run: runTurn,
+  bin: process.env.CLAUDE_BIN || 'claude',
+  contextWindow,
+  compactAt,
+  emit,
+});
+
+const server = createServer({ token, personas, log, agreements, router, uiDir, emitter });
+server.on('error', (e) => {
+  console.error(`claude-team: could not start server: ${e.message}`);
+  process.exit(1);
+});
+server.listen(port, '127.0.0.1', () => {
+  const bound = (server.address() as { port: number }).port;
+  api = `http://127.0.0.1:${bound}`;
+  console.log(`claude-team: ${api}`);
+});
+
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => { server.close(); server.closeAllConnections(); process.exit(0); });
+}

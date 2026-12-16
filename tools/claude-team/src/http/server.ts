@@ -1,0 +1,262 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import type { Duplex } from 'node:stream';
+import path from 'node:path';
+import { WebSocketServer } from 'ws';
+import type { Router } from '../router.ts';
+import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
+import type { ChannelLog } from '../state/channels.ts';
+import type { Persona, TeamEvent } from '../types.ts';
+
+export interface ServerDeps {
+  token: string;
+  personas: Persona[];
+  log: ChannelLog;
+  agreements: AgreementStore;
+  router: Router;
+  uiDir: string | null;
+  /** Receives every TeamEvent as `emitter.emit('event', e)`. */
+  emitter: EventEmitter;
+}
+
+const MAX_BODY = 64 * 1024;
+const MAX_FIELD = 300;
+const UUID = /^[0-9a-f-]{36}$/;
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.map': 'application/json; charset=utf-8',
+};
+
+function digest(s: string): Buffer {
+  return createHash('sha256').update(s).digest();
+}
+
+export function createServer(deps: ServerDeps): http.Server {
+  const wss = new WebSocketServer({ noServer: true });
+  const tokenDigest = digest(deps.token);
+  const tokenOk = (given: string | undefined | null): boolean =>
+    typeof given === 'string' && timingSafeEqual(digest(given), tokenDigest);
+
+  const server = http.createServer();
+
+  const portOf = (): number => (server.address() as { port: number } | null)?.port ?? -1;
+
+  // Origin (when sent) and Host (DNS-rebinding defence) must both be this server's own.
+  const originOk = (req: http.IncomingMessage): boolean => {
+    const port = portOf();
+    const own = [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+    const origin = req.headers.origin;
+    if (origin !== undefined && !own.includes(origin)) return false;
+    const host = req.headers.host;
+    return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+  };
+
+  const personaById = (id: string): Persona | undefined => deps.personas.find((p) => p.id === id);
+  const personaOfChannel = (channel: string): Persona | undefined =>
+    channel.startsWith('dm-') ? personaById(channel.slice(3)) : undefined;
+
+  const send = (res: http.ServerResponse, status: number, body: unknown): void => {
+    const data = JSON.stringify(body);
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(data), 'cache-control': 'no-store' });
+    res.end(data);
+  };
+
+  const readBody = (req: http.IncomingMessage): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let tooBig = false;
+      req.on('data', (c: Buffer) => {
+        if (tooBig) return;
+        size += c.length;
+        if (size > MAX_BODY) { tooBig = true; chunks.length = 0; return; }
+        chunks.push(c);
+      });
+      req.on('error', reject);
+      req.on('end', () => {
+        if (tooBig) return reject(new HttpError(413, 'body too large'));
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch {
+          reject(new HttpError(400, 'invalid JSON'));
+        }
+      });
+    });
+
+  const emit = (e: TeamEvent): void => { deps.emitter.emit('event', e); };
+
+  const field = (v: unknown, name: string): string => {
+    if (typeof v !== 'string' || v.trim() === '' || v.length > MAX_FIELD || /[\r\n]/.test(v)) {
+      throw new HttpError(400, `${name} must be a non-empty single-line string of at most ${MAX_FIELD} characters`);
+    }
+    return v;
+  };
+
+  const serveStatic = (res: http.ServerResponse, pathname: string): void => {
+    if (!deps.uiDir) return send(res, 404, { error: 'not found' });
+    let rel: string;
+    try {
+      rel = decodeURIComponent(pathname);
+    } catch {
+      return send(res, 404, { error: 'not found' });
+    }
+    if (rel.includes('\0')) return send(res, 404, { error: 'not found' });
+    if (rel === '/') rel = '/index.html';
+    const root = path.resolve(deps.uiDir);
+    const normalized = path.normalize(rel);
+    if (normalized.split(/[\\/]/).includes('..')) return send(res, 404, { error: 'not found' });
+    const file = path.resolve(root, '.' + path.sep + normalized);
+    const inside = path.relative(root, file);
+    if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) return send(res, 404, { error: 'not found' });
+    let data: Buffer;
+    try {
+      if (!fs.statSync(file).isFile()) return send(res, 404, { error: 'not found' });
+      data = fs.readFileSync(file);
+    } catch {
+      return send(res, 404, { error: 'not found' });
+    }
+    const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+    if (path.basename(file) === 'index.html' && inside === 'index.html') {
+      data = Buffer.from(data.toString('utf8').split('__TEAM_TOKEN__').join(deps.token));
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+    } else {
+      res.writeHead(200, { 'content-type': type });
+    }
+    res.end(data);
+  };
+
+  const route = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
+    const url = new URL(req.url ?? '/', 'http://local');
+    const { pathname } = url;
+    const method = req.method ?? 'GET';
+    const guarded = pathname.startsWith('/api/') || pathname.startsWith('/internal/');
+
+    if (!guarded) {
+      if (method !== 'GET' && method !== 'HEAD') return send(res, 404, { error: 'not found' });
+      return serveStatic(res, pathname);
+    }
+    const header = req.headers['x-team-token'];
+    if (!tokenOk(typeof header === 'string' ? header : undefined)) return send(res, 401, { error: 'unauthorized' });
+
+    const seg = pathname.split('/').slice(1).map((s) => { try { return decodeURIComponent(s); } catch { return '\0'; } });
+
+    if (seg[0] === 'internal') {
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'agreements') {
+        const b = (await readBody(req)) as Record<string, unknown> | null;
+        if (!b || typeof b !== 'object') throw new HttpError(400, 'body must be an object');
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        if (b.channel !== `dm-${persona.id}`) throw new HttpError(400, 'channel must be the persona\'s own channel');
+        const rule = field(b.rule, 'rule');
+        const why = field(b.why, 'why');
+        const agreement = deps.agreements.propose({ persona: persona.id, rule, why, withWhom: 'you', channel: `dm-${persona.id}` });
+        const message = deps.log.append({
+          channel: agreement.channel, author: persona.id, kind: 'agreement', text: rule, agreementId: agreement.id,
+        });
+        emit({ type: 'message', message });
+        emit({ type: 'agreement', agreement });
+        return send(res, 201, agreement);
+      }
+      return send(res, 404, { error: 'not found' });
+    }
+
+    // /api/...
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'personas') {
+      return send(res, 200, deps.personas.map(({ file: _file, ...p }) => ({ ...p, channel: `dm-${p.id}` })));
+    }
+    if (seg.length === 4 && seg[1] === 'channels' && seg[3] === 'messages') {
+      const persona = personaOfChannel(seg[2]);
+      if (!persona) return send(res, 404, { error: 'unknown channel' });
+      if (method === 'GET') return send(res, 200, deps.log.list(seg[2]));
+      if (method === 'POST') {
+        const b = (await readBody(req)) as Record<string, unknown> | null;
+        if (!b || typeof b !== 'object' || typeof b.text !== 'string' || b.text.trim() === '') {
+          throw new HttpError(400, 'text must be a non-empty string');
+        }
+        return send(res, 202, deps.router.send(seg[2], b.text));
+      }
+    }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'agreements') {
+      if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.agreements.pending());
+    }
+    if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'agreements') {
+      if (!personaById(seg[2])) return send(res, 404, { error: 'unknown persona' });
+      return send(res, 200, deps.agreements.accepted(seg[2]));
+    }
+    if (method === 'POST' && seg.length === 3 && seg[1] === 'agreements') {
+      if (!UUID.test(seg[2])) return send(res, 404, { error: 'unknown agreement' });
+      const b = (await readBody(req)) as Record<string, unknown> | null;
+      const decision = b && typeof b === 'object' ? b.decision : undefined;
+      if (decision !== 'accepted' && decision !== 'rejected') throw new HttpError(400, 'decision must be accepted or rejected');
+      try {
+        const agreement = deps.agreements.decide(seg[2], decision);
+        emit({ type: 'agreement', agreement });
+        return send(res, 200, agreement);
+      } catch (e) {
+        if (e instanceof NotFound) throw new HttpError(404, 'unknown agreement');
+        if (e instanceof AlreadyDecided) throw new HttpError(409, 'agreement already decided');
+        throw e;
+      }
+    }
+    return send(res, 404, { error: 'not found' });
+  };
+
+  server.on('request', (req, res) => {
+    if (!originOk(req)) return send(res, 403, { error: 'forbidden origin' });
+    route(req, res).catch((e: unknown) => {
+      if (res.headersSent) { res.destroy(); return; }
+      if (e instanceof HttpError) {
+        if (e.status === 413) res.setHeader('connection', 'close');
+        return send(res, e.status, { error: e.message });
+      }
+      console.error('claude-team: unexpected error', e);
+      send(res, 500, { error: 'internal error' });
+    });
+  });
+
+  const reject = (socket: Duplex, status: number, text: string): void => {
+    socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  };
+
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    if (!originOk(req)) return reject(socket, 403, 'Forbidden');
+    const url = new URL(req.url ?? '/', 'http://local');
+    if (url.pathname !== '/ws') return reject(socket, 404, 'Not Found');
+    if (!tokenOk(url.searchParams.get('token'))) return reject(socket, 401, 'Unauthorized');
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const onEvent = (e: TeamEvent): void => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(e));
+      };
+      deps.emitter.on('event', onEvent);
+      ws.on('close', () => deps.emitter.off('event', onEvent));
+      ws.on('error', () => {});
+    });
+  });
+
+  server.on('close', () => { for (const c of wss.clients) c.terminate(); wss.close(); });
+  server.on('clientError', (_e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); });
+
+  return server;
+}
