@@ -428,6 +428,10 @@ test('ticket prompt has the ticket protocol and the digest; dm prompt has the di
   await router.idle();
   const ticketPrompt = promptOf(calls[0]);
   assert.ok(ticketPrompt.includes('## Ticket protocol\nYou are working in ticket GIL-001: Gift wrapping.'));
+  assert.ok(ticketPrompt.includes('## Team\n'));
+  assert.ok(ticketPrompt.includes('- piotr: Piotr, PM (you)\n'));
+  assert.ok(ticketPrompt.includes('- ola: Ola, PO\n'));
+  assert.ok(ticketPrompt.includes('Members of GIL-001: piotr\n'));
   assert.ok(ticketPrompt.includes('## My other work\n- GIL-002 Loyalty points (open): no messages yet'));
   const dmPrompt = promptOf(calls[1]);
   assert.ok(!dmPrompt.includes('## Ticket protocol'));

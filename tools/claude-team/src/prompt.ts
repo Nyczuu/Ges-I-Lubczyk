@@ -45,14 +45,24 @@ function ticketProtocol(t: Ticket): string {
   return `You are working in ticket ${t.key}: ${t.title}. Nothing in your final reply reaches anyone; pass everything through post_message. `
     + 'Use exactly one type per message: question (to a persona or the developer), answer (reply to a question), '
     + 'handoff (what is done, where it is, what is still open), proposal or decision (what, why, which alternative you rejected), status. '
+    + 'Address personas by id. To reply to a question, post an answer with replyTo set to the question\'s id; '
+    + 'to follow up, post a question with replyTo. '
     + 'Point at files instead of summarising them. Keep each message under 150 words. '
     + 'Never acknowledge or thank; there is no message type for that.';
+}
+
+/** One line per loaded persona (yourself marked), plus the ticket's members in a ticket prompt. */
+function team(p: Persona, roster: Persona[], ticket?: Ticket): string {
+  return [
+    ...roster.map((x) => `- ${x.id}: ${x.name}, ${x.role}${x.id === p.id ? ' (you)' : ''}`),
+    ...(ticket ? [`Members of ${ticket.key}: ${ticket.members.join(', ')}`] : []),
+  ].join('\n');
 }
 
 export function buildSystemPrompt(
   p: Persona,
   accepted: Agreement[],
-  ctx?: { ticket?: Ticket; digest: string },
+  ctx?: { ticket?: Ticket; digest: string; team?: Persona[] },
 ): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
@@ -66,6 +76,7 @@ export function buildSystemPrompt(
     `## Duties\n${p.duties}`,
     `## How you work\n${howYouWork(p)}`,
     `## Harness you use\n${harness}`,
+    `## Team\n${team(p, ctx?.team ?? [p], ctx?.ticket)}`,
     `## Agreements in force\n${agreements}`,
     `## My other work\n${ctx?.digest ?? '- none'}`,
     `## Team protocol\n${TEAM_PROTOCOL}`,

@@ -94,6 +94,7 @@ test('renders identity, character, duties and harness pointers in order', () => 
     '## Duties',
     '## How you work',
     '## Harness you use',
+    '## Team',
     '## Agreements in force',
     '## My other work',
     '## Team protocol',
@@ -139,7 +140,7 @@ const ticketCtx = {
 
 test('ticket prompt has the protocol section', () => {
   const prompt = buildSystemPrompt(persona('ola'), [], ticketCtx);
-  const text = 'You are working in ticket GIL-006: Ingredients. Nothing in your final reply reaches anyone; pass everything through post_message. Use exactly one type per message: question (to a persona or the developer), answer (reply to a question), handoff (what is done, where it is, what is still open), proposal or decision (what, why, which alternative you rejected), status. Point at files instead of summarising them. Keep each message under 150 words. Never acknowledge or thank; there is no message type for that.';
+  const text = 'You are working in ticket GIL-006: Ingredients. Nothing in your final reply reaches anyone; pass everything through post_message. Use exactly one type per message: question (to a persona or the developer), answer (reply to a question), handoff (what is done, where it is, what is still open), proposal or decision (what, why, which alternative you rejected), status. Address personas by id. To reply to a question, post an answer with replyTo set to the question\'s id; to follow up, post a question with replyTo. Point at files instead of summarising them. Keep each message under 150 words. Never acknowledge or thank; there is no message type for that.';
   assert.ok(prompt.endsWith(`## Ticket protocol\n${text}`));
   const headings = prompt.split('\n').filter((l) => l.startsWith('#'));
   assert.deepEqual(headings.slice(-3), ['## My other work', '## Team protocol', '## Ticket protocol']);
@@ -150,4 +151,14 @@ test('dm prompt has no ticket section', () => {
   const prompt = buildSystemPrompt(bartek, []);
   assert.ok(!prompt.includes('## Ticket protocol'));
   assert.ok(prompt.includes('## Agreements in force\n- none yet\n\n## My other work\n- none\n\n## Team protocol'));
+});
+
+test('team section lists every persona, marks you, and names the ticket members', () => {
+  const ticketPrompt = buildSystemPrompt(persona('ola'), [], { ...ticketCtx, team: personas });
+  const roster = personas.map((p) => `- ${p.id}: ${p.name}, ${p.role}${p.id === 'ola' ? ' (you)' : ''}`).join('\n');
+  assert.ok(ticketPrompt.includes(`## Team\n${roster}\nMembers of GIL-006: piotr, ola\n\n## Agreements in force`));
+  assert.ok(ticketPrompt.includes('- ola: Ola, PO (you)'));
+  const dmPrompt = buildSystemPrompt(persona('ola'), [], { digest: '- none', team: personas });
+  assert.ok(dmPrompt.includes(`## Team\n${roster}\n\n## Agreements in force`));
+  assert.ok(!dmPrompt.includes('Members of'));
 });
