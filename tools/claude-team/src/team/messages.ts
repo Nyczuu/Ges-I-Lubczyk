@@ -12,9 +12,9 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const oneLine = (s: string) => !/[\r\n]/.test(s);
 const threadOf = (m: Message) => m.thread ?? m.id;
 
-/** Names the valid addressees (persona ids), since no prompt lists them. */
-function unknownAddressee(to: string, personas: { id: string }[], allowYou: boolean): string {
-  const ids = [...personas.map((p) => p.id), ...(allowYou ? ['you'] : [])];
+/** Names the valid addressees (persona ids other than the author's own). */
+function unknownAddressee(to: string, personas: { id: string }[], allowYou: boolean, author: string): string {
+  const ids = [...personas.map((p) => p.id).filter((id) => id !== author), ...(allowYou ? ['you'] : [])];
   return `unknown addressee "${to}"; use one of: ${ids.join(', ')}`;
 }
 
@@ -38,7 +38,7 @@ export function validateTeamMessage(input: unknown, ctx: Ctx): Result {
     if (e) return e;
     if (typeof raw.blocking !== 'boolean') return missing('blocking');
     if (to === author.id) return fail('a question cannot be addressed to yourself');
-    if (to !== 'you' && !personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, true));
+    if (to !== 'you' && !personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, true, author.id));
     m.to = to;
     m.blocking = raw.blocking;
     if (raw.options !== undefined) {
@@ -79,7 +79,7 @@ export function validateTeamMessage(input: unknown, ctx: Ctx): Result {
     const ref = str(raw.ref);
     if (ref === undefined) return missing('ref');
     if (to === author.id) return fail('a handoff cannot be addressed to yourself');
-    if (!personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, false));
+    if (!personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, false, author.id));
     if (!oneLine(ref)) return fail('ref must be a single line');
     m.to = to;
     m.ref = ref;
@@ -93,7 +93,7 @@ export function validateTeamMessage(input: unknown, ctx: Ctx): Result {
     const to = str(raw.to);
     if (to !== undefined) {
       if (to === author.id) return fail(`a ${type} cannot be addressed to yourself`);
-      if (!personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, false));
+      if (!personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, false, author.id));
       m.to = to;
     }
   } else {

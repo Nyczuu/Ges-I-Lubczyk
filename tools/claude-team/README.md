@@ -59,7 +59,8 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   channel; a persona's final reply text is transcript only and reaches nobody.
 - **Limits.** A message over 150 words (all free-text fields together) is rejected. A question still unresolved
   after two rounds between personas escalates to you.
-- **Your messages** in a ticket channel go to the PM unless they start with `@<persona-id>`.
+- **Your messages** in a ticket channel go to the PM unless they start with `@<persona-id>` (any case; a trailing `,`
+  or `:` is fine, as in `@Ola, ...`).
 - **Questions to you** show in the ticket channel and in the Needs you list (`GET /api/questions?status=open`). A mirror
   line, tagged with the asking persona and the ticket, also appears in `dm-piotr`. Answer with a reply to the
   question (`replyTo`); the asking persona runs next.

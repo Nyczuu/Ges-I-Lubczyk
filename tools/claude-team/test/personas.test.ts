@@ -51,6 +51,7 @@ test('handoff contracts end the duties of piotr, ola and tomek', () => {
   assert.match(duties('ola'), /Handoff contract: to TechLead, the spec at Status Ready \(`ref` = the spec file\) plus the open questions in `open`\.$/);
   assert.match(duties('tomek'), /Handoff contract: to PM, the refined spec \(`ref`\) plus the decisions taken\.$/);
   assert.match(duties('ada'), /never edits files\.$/);
+  assert.ok(duties('piotr').includes('When handing off to the PO before any artefact exists, `ref` is the ticket channel id (for example `gil-006`).'));
 });
 
 test('parses a valid persona', () => {

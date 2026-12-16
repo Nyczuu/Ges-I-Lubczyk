@@ -4,9 +4,10 @@ import path from 'node:path';
 import type { Agreement } from '../types.ts';
 import { readJson, writeJsonAtomic } from './atomic.ts';
 
+/** An agreement or ticket id that does not exist (HTTP 404). */
 export class NotFound extends Error {
   constructor(id: string) {
-    super(`agreement not found: ${id}`);
+    super(`not found: ${id}`);
     this.name = 'NotFound';
   }
 }

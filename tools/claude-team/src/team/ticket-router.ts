@@ -34,7 +34,8 @@ export interface DeskHost {
 
 const CAP_EXTENSION = 30;
 const READY_FOR_GATE = 'Ready for the spec gate';
-const MENTION = /^@([a-z0-9][a-z0-9-]*)(?:\s+|$)/;
+// `@ola`, `@Ola,` or `@ola:` at the start; the id is matched case-insensitively.
+const MENTION = /^@([a-z0-9][a-z0-9-]*)[,:]?(?:\s+|$)/i;
 
 /** Ticket-channel rules: who a message goes to, membership, questions to the developer, and the turn cap. */
 export class TicketDesk {
@@ -102,8 +103,9 @@ export class TicketDesk {
       to = question.author;
     } else {
       const m = MENTION.exec(text);
-      if (m && this.persona(m[1]!)) {
-        to = m[1]!;
+      const id = m?.[1]!.toLowerCase();
+      if (m && id && this.persona(id)) {
+        to = id;
         body = text.slice(m[0].length);
       }
     }

@@ -53,6 +53,7 @@ test('decide is idempotent-safe', () => {
   assert.equal(store.pending().length, 1);
   assert.equal(store.decide(a.id, 'accepted').status, 'accepted');
   assert.throws(() => store.decide(a.id, 'rejected'), AlreadyDecided);
+  assert.throws(() => store.decide('nope', 'accepted'), { name: 'NotFound', message: 'not found: nope' });
   assert.throws(() => store.decide('nope', 'accepted'), NotFound);
   assert.equal(new AgreementStore(dir).accepted('bartek').length, 1);
   assert.equal(store.pending().length, 0);

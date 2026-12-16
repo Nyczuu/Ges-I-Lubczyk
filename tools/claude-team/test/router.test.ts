@@ -797,3 +797,14 @@ test('stop works on an open ticket and drops its queued turns', async () => {
   await router.idle();
   assert.equal(calls.length, 2);
 });
+
+test('@mention is case-insensitive and tolerates a trailing comma or colon', async () => {
+  const { router, calls } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  const a = router.send(CH, '@Ola, check the scope');
+  const b = router.send(CH, '@TOMEK: refine it');
+  const c = router.send(CH, '@ola,');
+  await router.idle();
+  assert.deepEqual([a, b, c].map((m) => [m.to, m.text]), [['ola', 'check the scope'], ['tomek', 'refine it'], ['ola', '']]);
+  assert.deepEqual(calls.map(who).sort(), ['ola', 'ola', 'tomek']);
+});

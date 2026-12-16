@@ -42,6 +42,8 @@ test('ticket store round-trips and counts turns', () => {
   assert.equal(new TicketStore(file).get('gil-006')?.turnsUsed, 2);
   assert.equal(new TicketStore(file).list().length, 1);
   assert.throws(() => s.countTurn('nope'), NotFound);
+  // Shared by agreements and tickets, so the message names neither.
+  assert.throws(() => s.countTurn('nope'), { message: 'not found: nope' });
 });
 
 test('addMember is idempotent', () => {
