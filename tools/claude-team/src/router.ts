@@ -5,6 +5,7 @@ import type { runTurn } from './claude/runner.ts';
 import { buildSystemPrompt, compactInstruction } from './prompt.ts';
 import type { AgreementStore } from './state/agreements.ts';
 import type { ChannelLog } from './state/channels.ts';
+import { NoteStore } from './state/notes.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { Agreement, Message, Persona, TeamEvent } from './types.ts';
 
@@ -14,6 +15,7 @@ export interface RouterDeps {
   sessions: SessionMap;
   agreements: AgreementStore;
   runDir: string;
+  notesFile: string;
   repoRoot: string;
   mcpConfig: (persona: string, channel: string) => string;
   run: typeof runTurn;
@@ -26,10 +28,11 @@ export interface RouterDeps {
 export class Router {
   private deps: RouterDeps;
   private chains = new Map<string, Promise<void>>();
-  private notes = new Map<string, string[]>();
+  private notes: NoteStore;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
+    this.notes = new NoteStore(deps.notesFile);
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
@@ -48,13 +51,13 @@ export class Router {
     return message;
   }
 
-  /** Queues a one-line note about a decided agreement, prefixed to that persona's next direct-channel turn (memory only). */
+  /** Queues a one-line note about a decided agreement, prefixed to that persona's next direct-channel turn (persisted in the state dir). */
   noteAgreement(a: Agreement): void {
     const line = a.status === 'accepted'
       ? `[team note] The developer accepted this agreement; it is now in force: ${a.rule} (because ${a.why}).`
       : `[team note] The developer rejected the proposed agreement: ${a.rule}.`;
     const key = `${a.persona}::dm-${a.persona}`;
-    this.notes.set(key, [...(this.notes.get(key) ?? []), line]);
+    this.notes.add(key, line);
   }
 
   /** Resolves when every queue is empty. */
@@ -107,9 +110,8 @@ export class Router {
       this.post({ channel, author: who, kind, text });
 
     const key = `${persona.id}::${channel}`;
-    const taken = this.notes.get(key) ?? [];
-    this.notes.delete(key);
-    const requeue = () => { if (taken.length > 0) this.notes.set(key, [...taken, ...(this.notes.get(key) ?? [])]); };
+    const taken = this.notes.take(key);
+    const requeue = () => this.notes.restore(key, taken);
 
     try {
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);

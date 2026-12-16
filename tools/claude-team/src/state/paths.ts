@@ -12,6 +12,7 @@ export function repoId(repoRoot: string): string {
 export interface StatePaths {
   channelsDir: string;
   sessionsFile: string;
+  notesFile: string;
   memoryDir: string;
   runDir: string;
 }
@@ -21,6 +22,7 @@ export function statePaths(root?: string): StatePaths {
   return {
     channelsDir: path.join(base, 'channels'),
     sessionsFile: path.join(base, 'sessions.json'),
+    notesFile: path.join(base, 'notes.json'),
     memoryDir: path.join(base, 'memory'),
     runDir: path.join(base, 'run'),
   };

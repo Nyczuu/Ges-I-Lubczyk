@@ -34,7 +34,7 @@ function setup(fake: Fake, opts: { compactAt?: number } = {}) {
   };
   const router = new Router({
     personas, log, sessions, agreements,
-    runDir: p.runDir, repoRoot: root,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7,
     emit: (e) => events.push(e),
@@ -198,4 +198,20 @@ test('re-queues notes when the turn fails before a session result', async () => 
   assert.ok(calls[0].input.startsWith('[team note]'));
   assert.ok(calls[1].input.startsWith('[team note]'));
   assert.ok(calls[1].input.endsWith('two'));
+});
+
+test('notes survive a router restart', async () => {
+  const first = setup(() => ({}));
+  first.router.noteAgreement(propose(first.agreements, 'accepted'));
+  const calls: RunOptions[] = [];
+  const second = new Router({
+    personas, log: first.log, sessions: first.sessions, agreements: first.agreements,
+    runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
+    mcpConfig: () => 'x.json',
+    run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
+    bin: 'claude', contextWindow: 200000, compactAt: 0.7, emit: () => {},
+  });
+  second.send('dm-bartek', 'hi');
+  await second.idle();
+  assert.equal(calls[0].input, '[team note] The developer accepted this agreement; it is now in force: Rule X (because reason Y).\n\nhi');
 });

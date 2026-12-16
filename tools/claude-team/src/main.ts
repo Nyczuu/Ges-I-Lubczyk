@@ -76,6 +76,7 @@ let api = '';
 const router = new Router({
   personas, log, sessions, agreements,
   runDir: paths.runDir,
+  notesFile: paths.notesFile,
   repoRoot,
   mcpConfig: (persona, channel) => {
     fs.mkdirSync(paths.runDir, { recursive: true });
