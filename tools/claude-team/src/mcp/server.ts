@@ -81,7 +81,7 @@ server.registerTool(
     inputSchema: {
       channel: short.optional(),
       type: z.enum(MESSAGE_TYPES),
-      to: short.optional(),
+      to: short.describe("Persona id, or 'you' for a question to the developer. Required for question and handoff; optional for proposal and decision (delivers them to that persona).").optional(),
       text: z.string().min(1).max(4000),
       blocking: z.boolean().optional(),
       options: z.array(short).max(4).optional(),

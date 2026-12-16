@@ -89,6 +89,13 @@ export function validateTeamMessage(input: unknown, ctx: Ctx): Result {
     const why = str(raw.why);
     if (why === undefined) return missing('why');
     m.why = why;
+    // Optional: a proposal or decision addressed to a persona is delivered to it like a handoff.
+    const to = str(raw.to);
+    if (to !== undefined) {
+      if (to === author.id) return fail(`a ${type} cannot be addressed to yourself`);
+      if (!personas.some((p) => p.id === to)) return fail(unknownAddressee(to, personas, false));
+      m.to = to;
+    }
   } else {
     const e = needText();
     if (e) return e;

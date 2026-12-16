@@ -634,3 +634,18 @@ test('personas reply by the id in their input, and three rounds escalate', async
   ]);
   assert.equal(team.at(-1)!.escalatedFrom, 'ola');
 });
+
+test('a proposal or decision with `to` runs that persona\'s turn', async () => {
+  const { router, tickets, calls } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'Gift wrapping');
+  const p = posted(router.postTeam('piotr', CH, { type: 'proposal', to: 'ola', text: 'Wrap per order.', why: 'simpler' }));
+  await router.idle();
+  assert.equal(calls.length, 1);
+  assert.equal(who(calls[0]), 'ola');
+  assert.equal(calls[0].input, renderForInput(p, { personas, ticket: { ...t, members: ['piotr', 'ola'] } }));
+  posted(router.postTeam('piotr', CH, { type: 'decision', to: 'tomek', text: 'Wrap per order.', why: 'agreed' }));
+  await router.idle();
+  assert.equal(calls.length, 2);
+  assert.equal(who(calls[1]), 'tomek');
+  assert.deepEqual(tickets.get(CH)!.members, ['piotr', 'ola', 'tomek']);
+});

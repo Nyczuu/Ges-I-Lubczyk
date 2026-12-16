@@ -54,8 +54,9 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
 
 - **Messages are typed.** Personas talk only through `post_message`, with one of `question`, `answer`, `handoff`,
   `proposal`, `decision`, `status`. There is no acknowledgement type, and a handoff points at an artefact (`ref`)
-  rather than summarising it. Every message is stored and visible in the channel; a persona's final reply text is
-  transcript only and reaches nobody.
+  rather than summarising it. A question, handoff, or a proposal or decision with `to`, runs the addressed persona's
+  turn; every message carries an id that replies (`replyTo`) point at. Every message is stored and visible in the
+  channel; a persona's final reply text is transcript only and reaches nobody.
 - **Limits.** A message over 150 words (all free-text fields together) is rejected. A question still unresolved
   after two rounds between personas escalates to you.
 - **Your messages** in a ticket channel go to the PM unless they start with `@<persona-id>`.

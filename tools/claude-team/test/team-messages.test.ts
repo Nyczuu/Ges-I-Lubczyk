@@ -142,3 +142,21 @@ test('renders developer message and developer answer', () => {
   assert.equal(renderForInput(ans, { personas, ticket, question: qm }),
     `[GIL-006 · id d2 · the developer answered your question "${'q'.repeat(80)}"]\nOption 2`);
 });
+
+test('proposal and decision accept an optional persona addressee', () => {
+  for (const type of ['proposal', 'decision'] as const) {
+    const plain = validateTeamMessage({ type, text: 'd', why: 'w' }, ctx(a));
+    assert.ok(plain.ok);
+    if (plain.ok) assert.equal(plain.message.to, undefined);
+    const to = validateTeamMessage({ type, to: 'b', text: 'd', why: 'w' }, ctx(a));
+    assert.ok(to.ok);
+    if (to.ok) assert.equal(to.message.to, 'b');
+    assert.deepEqual(validateTeamMessage({ type, to: 'a', text: 'd', why: 'w' }, ctx(a)), { ok: false, error: `a ${type} cannot be addressed to yourself` });
+    assert.equal(validateTeamMessage({ type, to: 'you', text: 'd', why: 'w' }, ctx(a)).ok, false);
+    assert.equal(validateTeamMessage({ type, to: 'zed', text: 'd', why: 'w' }, ctx(a)).ok, false);
+  }
+  // A status never carries an addressee.
+  const st = validateTeamMessage({ type: 'status', to: 'b', text: 's' }, ctx(a));
+  assert.ok(st.ok);
+  if (st.ok) assert.equal(st.message.to, undefined);
+});

@@ -19,7 +19,7 @@ export interface Message {
   kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
-  to?: string;                 // persona id or 'you' (question, handoff; answers: the asker)
+  to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
   replyTo?: string;            // message id (answer; follow-up question)
   thread?: string;             // root question id, set by the backend
   blocking?: boolean;          // question
