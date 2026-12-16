@@ -41,6 +41,9 @@ later step gets its own plan:
   - lowercase labels;
   - Rail layout: icon rail, then the channel list, then the conversation.
 - Agreements are accepted by the developer before they are written. Personas only propose them.
+- Nothing durable relies on compaction. Agreements reach the persona through the appended system prompt
+  on every turn. Compaction is backend-triggered at **70%** of the context window (starting value), and
+  every compaction is logged in the channel as a `status` message.
 
 ## Review Focus
 
@@ -93,11 +96,12 @@ export interface Traits {
 export interface Persona {
   id: string; name: string; role: string; model: string; effort: Effort;
   tools: string[]; uses: string[]; traits: Traits;
+  compactFocus: { keep: string[]; drop: string[] };
   character: string; duties: string; file: string;
 }
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'agreement'; text: string; at: string; agreementId?: string;
+  kind: 'text' | 'system' | 'status' | 'agreement'; text: string; at: string; agreementId?: string;
 }
 export interface Agreement {
   id: string; persona: string; rule: string; why: string; withWhom: string;
@@ -139,7 +143,7 @@ Direct channel id for a persona: `dm-<personaId>`.
 `tsconfig.json` settings: `allowImportingTsExtensions`, `noEmit`, `module: nodenext`, `erasableSyntaxOnly: true`. Imports use the `.ts` extension.
 
 Persona file format: YAML frontmatter with `id`, `name`, `role`, `model`, `effort`, `tools`, `uses`
-and `traits` (all six keys). The markdown body has exactly two sections, `## Character` and
+`traits` (all six keys) and `compact_focus` (`keep` and `drop`, each a non-empty list of strings). The markdown body has exactly two sections, `## Character` and
 `## Duties`, whose text becomes `character` and `duties`.
 
 - **`bartek.md`:**
@@ -148,6 +152,7 @@ and `traits` (all six keys). The markdown body has exactly two sections, `## Cha
   - tools: `Read Grep Glob Edit Write Skill "Bash(dotnet build:*)" "Bash(dotnet test:*)" "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git add:*)" "Bash(git commit:*)"`.
   - uses: `plan-and-implement`, `unit-implementer`, `*-check skills`, `Docs/ai-harness/00-system-instructions.md`.
   - Character: "Asks why before changing an approach. Defends its decisions with reasons. Accepts a better argument and records the agreement."
+  - compact_focus: keep `current plan step`, `files touched`, `failing tests`, `in-progress decisions with their why`; drop `raw tool output`, `full diffs`.
   - Duties: implements and refactors code with tests; does not change specs.
 - **`kasia.md`:**
   - `id: kasia`, QA, `model: sonnet`, `effort: medium`.
@@ -156,10 +161,11 @@ and `traits` (all six keys). The markdown body has exactly two sections, `## Cha
   - uses: `testing-standards-check`, `test-engineer`.
   - Character: "Thinks in critical paths and failure modes. Names a missing test precisely, file and case."
   - Duties: reviews and proposes tests; analyses critical paths; does not write production code.
+  - compact_focus: keep `critical paths`, `known test gaps`, `flaky tests`; drop `raw tool output`, `full diffs`.
 
 - [ ] **Step 1: Write failing tests** in `test/personas.test.ts`:
   - `loads repo personas`: `loadPersonas('personas')` returns ids `['bartek','kasia']`; `bartek.traits.selfReview === 'full-reviewer'`; `bartek.character` contains `'Asks why'`.
-  - `rejects invalid persona with file and field`: `parsePersona` on text with `effort: extreme` throws matching `/bad\.md.*effort/`; with `traits.plan` missing throws `/bad\.md.*traits\.plan/`; with no `## Duties` section throws `/bad\.md.*duties/`.
+  - `rejects invalid persona with file and field`: `parsePersona` on text with `effort: extreme` throws matching `/bad\.md.*effort/`; with `traits.plan` missing throws `/bad\.md.*traits\.plan/`; with no `## Duties` section throws `/bad\.md.*duties/`; with `compact_focus.keep: []` throws `/bad\.md.*compact_focus\.keep/`.
 - [ ] **Step 2:** Run `npm install`, then `npm test` in `tools/claude-team/`. Expected: FAIL, because `personas.ts` is missing.
 - [ ] **Step 3:** Implement `parsePersona`/`loadPersonas` with the `yaml` package. Validate every field against the `types.ts` unions, and require positive integers.
 - [ ] **Step 4:** Run `npm test`. Expected: PASS. Run `npm run typecheck` with the `ui` part skipped until Task 8: the script runs `tsc --noEmit -p .` only until then.
@@ -207,7 +213,7 @@ and `traits` (all six keys). The markdown body has exactly two sections, `## Cha
 
 **Interfaces:**
 - Consumes: `Persona`, `Agreement[]`.
-- Produces: `buildSystemPrompt(p: Persona, accepted: Agreement[]): string`.
+- Produces: `buildSystemPrompt(p: Persona, accepted: Agreement[]): string`; `compactInstruction(p: Persona): string`, which returns `/compact Keep: <keep joined by '; '>. Drop: <drop joined by '; '>.`
 
 Prompt sections, in order:
 1. `# You are <name>, <role> on the developer's team`.
@@ -230,12 +236,13 @@ Prompt sections, in order:
 5. `## Harness you use`, one bullet per `uses` entry, followed by the line `These are pointers; read them, do not restate them.`
 6. `## Agreements in force`. One bullet per accepted agreement: `- <rule> (because <why>; agreed with <withWhom> in <channel>, <date YYYY-MM-DD>)`. When there are none: `- none yet`.
 7. `## Team protocol`, exact text:
-   `When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Keep replies short and concrete.`
+   `When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete.`
 
 - [ ] **Step 1: Write failing tests:**
   - `includes trait lines for bartek`: the prompt contains the `full-reviewer` line and the `any-ambiguity` line, and does not contain `For small changes`.
   - `lists accepted agreements with reason and source`: the prompt contains `- Plugin entities carry StoreId (because overrides leaked; agreed with you in dm-bartek, 2026-12-16)`.
   - `empty agreements say none yet`.
+  - `compact instruction uses the persona focus`: for Bartek it equals `/compact Keep: current plan step; files touched; failing tests; in-progress decisions with their why. Drop: raw tool output; full diffs.`
 - [ ] **Step 2:** Run `npm test`. Expected: FAIL.
 - [ ] **Step 3:** Implement `buildSystemPrompt`.
 - [ ] **Step 4:** Run `npm test`. Expected: PASS.
@@ -257,9 +264,10 @@ Prompt sections, in order:
       | {kind:'init'}
       | {kind:'activity'; text:string}
       | {kind:'assistant-turn'}
+      | {kind:'usage'; contextTokens:number}
       | {kind:'result'; ok:boolean; text:string; costUsd?:number}
     ```
-  - `runTurn(o: { bin: string; args: string[]; cwd: string; input: string; maxTurns: number; onEvent: (e: RunEvent) => void }): Promise<{ ok: boolean; text: string; sessionCreated: boolean }>`
+  - `runTurn(o: { bin: string; args: string[]; cwd: string; input: string; maxTurns: number; onEvent: (e: RunEvent) => void }): Promise<{ ok: boolean; text: string; sessionCreated: boolean; contextTokens: number }>`
 
 `buildArgs` returns, in this order:
 1. `-p`
@@ -275,7 +283,7 @@ The message goes to stdin, never into argv.
 
 How `parseLine` reads the stream:
 - A `system` line with `subtype:'init'` emits `init`. Other `system` lines emit nothing.
-- An `assistant` line emits `assistant-turn`, plus one `activity` per `tool_use` block. The activity text is the tool `name` and the first 60 characters of its JSON input.
+- An `assistant` line emits `usage` with `contextTokens = input_tokens + cache_read_input_tokens + cache_creation_input_tokens` from `message.usage` (missing fields count as 0), then `assistant-turn`, plus one `activity` per `tool_use` block. The activity text is the tool `name` and the first 60 characters of its JSON input.
 - A `result` line emits `result`, with `ok = subtype === 'success' && !is_error`, `text = result`, and `costUsd = total_cost_usd`.
 - A line that is not valid JSON returns `[]`.
 
@@ -285,6 +293,7 @@ How `runTurn` behaves:
 - It counts `assistant-turn` events. When the count passes `maxTurns`, it kills the child and resolves `{ok:false, text:'Stopped: turn cap of <n> reached.'}`.
 - On a non-zero exit with no `result` event, it resolves `{ok:false}` with the last 500 characters of stderr.
 - When the spawn fails (`ENOENT`), it resolves `{ok:false, text:'Cannot start claude: <message>'}`.
+- `contextTokens` in the result is the last `usage` value seen (0 if none).
 - It never rejects. `sessionCreated` is true once an `init` event was seen.
 
 `fake-claude.mjs` replays the fixture named in the env var `FAKE_STREAM` to stdout, then exits with `FAKE_EXIT` (default 0). It echoes its argv to the file named in `FAKE_ARGV_OUT`, if set.
@@ -294,6 +303,7 @@ How `runTurn` behaves:
   - `parses fixture stream`: `stream-ok.jsonl` yields activities, then a `result` with `ok:true` and `text:'Hi, I am Bartek.'`.
   - `runner returns result text`: run via `process.execPath` with `[fake-claude.mjs, ...]`; resolves `{ok:true, text:'Hi, I am Bartek.', sessionCreated:true}`.
   - `runner reports error result`: `stream-error.jsonl` (`is_error:true`, result `'usage limit reached'`) resolves `{ok:false, text:/usage limit/}`.
+  - `parses context usage`: an assistant line with usage `{input_tokens: 10, cache_read_input_tokens: 1000, cache_creation_input_tokens: 5}` yields `{kind:'usage', contextTokens: 1015}`.
   - `runner stops at turn cap`: `maxTurns: 1` on a fixture with 3 assistant lines resolves `{ok:false, text:'Stopped: turn cap of 1 reached.'}`.
   - `runner survives missing binary`: bin `'definitely-not-claude'` resolves `{ok:false, text:/Cannot start claude/, sessionCreated:false}`.
 - [ ] **Step 2:** Run `npm test`. Expected: FAIL.
@@ -310,7 +320,7 @@ How `runTurn` behaves:
 **Interfaces:**
 - Consumes: Tasks 2 to 4.
 - Produces:
-  - `class Router`, with constructor (it calls `buildArgs` and `buildSystemPrompt` itself) `(deps: { personas: Persona[]; log: ChannelLog; sessions: SessionMap; agreements: AgreementStore; runDir: string; repoRoot: string; mcpConfig: (persona: string, channel: string) => string; run: typeof runTurn; bin: string; emit: (e: TeamEvent) => void })`.
+  - `class Router`, with constructor (it calls `buildArgs` and `buildSystemPrompt` itself) `(deps: { personas: Persona[]; log: ChannelLog; sessions: SessionMap; agreements: AgreementStore; runDir: string; repoRoot: string; mcpConfig: (persona: string, channel: string) => string; run: typeof runTurn; bin: string; contextWindow: number; compactAt: number; emit: (e: TeamEvent) => void })`.
   - `send(channel: string, text: string): Message` records the developer's message and enqueues a turn.
   - `idle(): Promise<void>` resolves when every queue is empty. Tests use it.
 
@@ -322,7 +332,12 @@ Each turn does the following:
 5. Read the result:
    - `ok`: `markStarted`, append a `text` message authored by the persona, and emit it.
    - not `ok`: append a `system` message `<name> could not finish: <text>`. If `sessionCreated` is true, `markStarted` as well, so the next turn resumes instead of reusing `--session-id`.
-6. Emit `status idle`.
+6. **Compaction check.** If the turn returned `contextTokens / contextWindow >= compactAt`, run one more turn on the same session (`--resume`) with input `compactInstruction(persona)` before the queue moves on. Then:
+   - on success, append a `status` message `Compacted <name>'s context at <pct>%.` (pct rounded to an integer);
+   - on failure, append a `system` message `<name> could not compact: <text>`.
+
+   A failed compaction never blocks the queue.
+7. Emit `status idle`.
 
 There is one promise chain per `(persona, channel)` key. Different keys run in parallel.
 
@@ -334,6 +349,9 @@ There is one promise chain per `(persona, channel)` key. Different keys run in p
     - the log has the system message `Bartek could not finish: usage limit reached`;
     - status goes back to `idle`;
     - the next turn's args include `--resume`.
+  - `compacts above threshold`: `contextWindow: 200000`, `compactAt: 0.7`; the fake returns `contextTokens: 150000`. The next `run` input starts with `/compact Keep:`, and the log ends with the status message `Compacted Bartek's context at 75%.`
+  - `no compaction below threshold`: `contextTokens: 100000` gives exactly one `run` call.
+  - `failed compaction does not block`: the compaction run returns `ok:false`; a system message is logged and the next `send` still runs.
   - `accepted agreements reach the next turn's prompt`: accept one agreement, then `send`. The prompt file contains the rule.
 - [ ] **Step 2:** Run `npm test`. Expected: FAIL.
 - [ ] **Step 3:** Implement `Router`.
@@ -390,7 +408,7 @@ There is one promise chain per `(persona, channel)` key. Different keys run in p
     - a request with an `Origin` header that differs from `http://127.0.0.1:<port>` and `http://localhost:<port>` gets 403;
     - a request with a missing or wrong token gets 401, and so does a WS upgrade.
 - `main.ts`:
-  - It parses `--repo <path>` (default: `git rev-parse --show-toplevel`), `--port` (default `4870`) and `--state <dir>`. `CLAUDE_BIN` (default `claude`) selects the binary.
+  - It parses `--repo <path>` (default: `git rev-parse --show-toplevel`), `--port` (default `4870`), `--state <dir>`, `--context-window` (default `200000`) and `--compact-at` (default `0.7`). `CLAUDE_BIN` (default `claude`) selects the binary.
   - It creates the token with `randomBytes(24).toString('hex')`.
   - It wires the stores and the Router, listens on `127.0.0.1`, and prints `claude-team: http://127.0.0.1:<port>`.
 - [ ] **Step 1: Write failing tests** against `createServer` on port 0, with a fake router that records `send`:
@@ -433,7 +451,7 @@ What the UI shows, following the spec's UI section and the mockup's "Ticket chan
 - **Channel list:** a `people` group, one row per persona with a status dot (accent while working), plus an unread accent dot.
 - **Chat:**
   - Each message shows the author name, the role in secondary text, and the time in Roboto Mono.
-  - The developer's own messages are in secondary text, and `system` messages are in error colour.
+  - The developer's own messages are in secondary text, `system` messages are in error colour, and `status` messages are one line in secondary mono.
   - While the persona works, the last activity text shows under the feed in mono.
 - **AgreementCard:**
   - It has an accent left edge, the rule, `because <why>`, and the buttons *accept* (primary, check icon) and *reject* (secondary, x icon).
@@ -489,5 +507,10 @@ README content:
   - after you insist, an agreement card appears;
   - accept it, and Bartek's profile lists it;
   - restart the server and ask `What did we agree about plugin entities?`; the answer cites the rule. That proves memory survives a restart and the session resumes.
-- [ ] **Step 5:** Run the failure path. Stop the server, set `CLAUDE_BIN=definitely-not-claude`, start it again and send a message. Expected: the system message `Bartek could not finish: Cannot start claude: …`, and the dot back to idle.
-- [ ] **Step 6:** Commit: `docs(claude-team): README and smoke-tested slice 1`.
+- [ ] **Step 5:** Verify `/compact` under `claude -p --resume`. Restart with `--compact-at 0.01`, then send Bartek a short task (`Plan how you would add a StoreId column to one plugin entity.`). Expected:
+  - the status message `Compacted Bartek's context at …%.`;
+  - a follow-up question (`Which files were in your plan?`) gets an answer naming the files.
+
+  If the CLI treats `/compact …` as a plain prompt or errors, **stop and report to the developer**. The fallbacks are a PreCompact hook or session rotation (design doc, "Context compaction"); choosing between them is the developer's call.
+- [ ] **Step 6:** Run the failure path. Stop the server, set `CLAUDE_BIN=definitely-not-claude`, start it again and send a message. Expected: the system message `Bartek could not finish: Cannot start claude: …`, and the dot back to idle.
+- [ ] **Step 7:** Commit: `docs(claude-team): README and smoke-tested slice 1`.

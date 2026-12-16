@@ -111,6 +111,8 @@ A persona is a file `tools/claude-team/personas/<id>.md` (committed, English) wi
   decisions with reasons, accepts a better argument and records the agreement".
 - `duties`: what it owns and what it must not do (e.g. QA does not write production code).
 - `tools`: allowed tool list, passed as the session's `--allowedTools`.
+- `compact_focus`: what to keep and what to drop when this persona's working context is compacted
+  (see "Context compaction").
 - `traits`: the persona's work style, as **concrete settings and procedure steps**, never as adjectives.
   "Be careful" or "make no mistakes" in a prompt changes nothing; each trait must change something the
   backend or the persona's procedure actually does. A trait sets values for these knobs: `model` and
@@ -155,7 +157,36 @@ Initial roster and what each maps onto today:
 example), it proposes promoting it into `Docs/knowledge-base/`; the developer decides. Same shape as the
 harness self-improvement loop.
 
-**Growth (TODO, AI Engineer).** No compaction in the first version; personal memory grows unbounded.
+**Growth (TODO, AI Engineer).** No aggregation of personal memory in the first version; agreements grow
+unbounded.
+
+### Context compaction (per persona session)
+
+Long-lived sessions fill their context window. The rule: **nothing durable depends on compaction.**
+Agreements come in through the appended system prompt on every turn, and that prompt is never
+compacted. The "my other work" digest is rebuilt every turn. Channel history is on disk and reachable
+through `read_channel`. Compaction therefore only ever touches the working context of the current
+channel.
+
+- **`compact_focus` per persona**: a keep-list and a drop-list, by role. Starting values:
+  - Developer keeps the current plan step, files touched, failing tests, and in-progress decisions
+    with their why.
+  - QA keeps critical paths, known test gaps and flaky tests.
+  - PM keeps who holds what, questions waiting on the developer, gate state and turn caps.
+  - Architect keeps decisions plus the alternatives it rejected.
+  - PO and TechLead keep open questions, ACs and out-of-scope items.
+  - Everyone drops raw tool output and full diffs.
+- **The backend triggers compaction, not auto-compact.** It reads context usage from the stream-json
+  output. At a threshold (starting value **70%** of the window) it runs a `/compact <compact_focus>`
+  turn on that session before the next queued turn. Every compaction is logged in the channel as a
+  `status` message.
+- **Persona rule:** anything too costly to lose must be a message or an agreement, not only context.
+- **To verify during implementation:** that `/compact <instructions>` works under
+  `claude -p --resume`. If it does not, fall back to a PreCompact hook or to rotation (below).
+- **Alternative to evaluate: session rotation.** Start a fresh session seeded from the ticket digest,
+  with the plan on disk, instead of compacting.
+- **Tuning (AI Engineer).** The AI Engineer tunes the threshold and the focus lists. The signal is a
+  stat: questions re-asked after a compaction.
 
 ### Channels and conversation
 
@@ -349,6 +380,8 @@ session**: a channel with HR, the persona and the developer, run by an HR skill 
 - **Several personas per role** with different traits (e.g. a detail developer and a fast developer);
   traits must be concrete settings, not adjectives. The same persona may work on up to 5 tickets at
   once, with its memory (agreements plus a digest of its other work) shared across those sessions.
+- **Context compaction** is per persona, backend-triggered at 70% with a role-specific `compact_focus`;
+  nothing durable relies on it (agreements and digest come through the system prompt every turn).
 - **Feedback** on a persona goes through an HR feedback session in SBI form, ending in one change card.
 - **Autonomy after Gate C:** draft PR without asking; out-of-allowlist tool calls are asked of the
   developer; a draft per-ticket turn cap now, optimisation owned by the AI Engineer persona.
