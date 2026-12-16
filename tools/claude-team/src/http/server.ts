@@ -5,10 +5,11 @@ import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
-import type { Router } from '../router.ts';
+import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import type { ChannelLog } from '../state/channels.ts';
-import type { Persona, TeamEvent } from '../types.ts';
+import type { TicketStore } from '../state/tickets.ts';
+import type { Message, Persona, TeamEvent, Ticket } from '../types.ts';
 
 export interface ServerDeps {
   token: string;
@@ -18,6 +19,7 @@ export interface ServerDeps {
   log: ChannelLog;
   agreements: AgreementStore;
   router: Router;
+  tickets: TicketStore;
   uiDir: string | null;
   /** Receives every TeamEvent as `emitter.emit('event', e)`. */
   emitter: EventEmitter;
@@ -27,6 +29,10 @@ const NO_FRAMING = { 'x-frame-options': 'DENY', 'content-security-policy': "fram
 const MAX_BODY = 64 * 1024;
 const MAX_FIELD = 300;
 const UUID = /^[0-9a-f-]{36}$/;
+const TICKET_ID = /^[a-z][a-z0-9]*-\d{3,}$/;
+const MAX_TITLE = 120;
+const DEFAULT_LIMIT = 30;
+const MAX_LIMIT = 100;
 
 class HttpError extends Error {
   status: number;
@@ -77,8 +83,16 @@ export function createServer(deps: ServerDeps): http.Server {
   };
 
   const personaById = (id: string): Persona | undefined => deps.personas.find((p) => p.id === id);
-  const personaOfChannel = (channel: string): Persona | undefined =>
-    channel.startsWith('dm-') ? personaById(channel.slice(3)) : undefined;
+  /** A channel id is valid when it is `dm-<loaded persona>` or an existing ticket; checked before any log access. */
+  const channelExists = (channel: string): boolean =>
+    channel.startsWith('dm-') ? personaById(channel.slice(3)) !== undefined : ticketOf(channel) !== undefined;
+  const ticketOf = (id: string): Ticket | undefined => (TICKET_ID.test(id) ? deps.tickets.get(id) : undefined);
+  const object = (v: unknown): Record<string, unknown> => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'body must be an object');
+    return v as Record<string, unknown>;
+  };
+  const isOpenQuestion = (q: Message, log: Message[]): boolean =>
+    q.kind === 'team' && q.type === 'question' && q.to === 'you' && !log.some((m) => m.replyTo === q.id);
 
   const send = (res: http.ServerResponse, status: number, body: unknown): void => {
     const data = JSON.stringify(body);
@@ -183,6 +197,35 @@ export function createServer(deps: ServerDeps): http.Server {
         emit({ type: 'agreement', agreement });
         return send(res, 201, agreement);
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'messages') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        if (typeof b.channel !== 'string' || !ticketOf(b.channel)) throw new HttpError(400, 'unknown channel');
+        const r = deps.router.postTeam(persona.id, b.channel, b.message);
+        if (!r.ok) return send(res, r.status, { error: r.error });
+        return send(res, 201, { message: r.message, escalated: r.escalated });
+      }
+      if (method === 'GET' && seg.length === 3 && seg[1] === 'channels') {
+        const persona = personaById(url.searchParams.get('persona') ?? '');
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const rawLimit = url.searchParams.get('limit');
+        const limit = rawLimit === null ? DEFAULT_LIMIT : Number(rawLimit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new HttpError(400, `limit must be an integer from 1 to ${MAX_LIMIT}`);
+        const channel = seg[2]!;
+        if (!channelExists(channel)) return send(res, 404, { error: 'unknown channel' });
+        const own = channel === `dm-${persona.id}`;
+        if (!own && !ticketOf(channel)?.members.includes(persona.id)) return send(res, 403, { error: 'not a member' });
+        return send(res, 200, deps.log.list(channel).filter((m) => m.kind !== 'activity').slice(-limit));
+      }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'tickets') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const title = field(b.title, 'title');
+        if (title.length > MAX_TITLE) throw new HttpError(400, `title must be at most ${MAX_TITLE} characters`);
+        return send(res, 201, deps.router.openTicket(persona.id, title));
+      }
       return send(res, 404, { error: 'not found' });
     }
 
@@ -190,16 +233,40 @@ export function createServer(deps: ServerDeps): http.Server {
     if (method === 'GET' && seg.length === 2 && seg[1] === 'personas') {
       return send(res, 200, deps.personas.map(({ file: _file, ...p }) => ({ ...p, channel: `dm-${p.id}` })));
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'tickets') return send(res, 200, deps.tickets.list());
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'questions') {
+      if (url.searchParams.get('status') !== 'open') throw new HttpError(400, 'only status=open is supported');
+      const open: Message[] = [];
+      for (const t of deps.tickets.list()) {
+        const log = deps.log.list(t.id);
+        open.push(...log.filter((m) => isOpenQuestion(m, log)));
+      }
+      return send(res, 200, open);
+    }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'tickets' && seg[3] === 'cap') {
+      if (!ticketOf(seg[2]!)) return send(res, 404, { error: 'unknown ticket' });
+      const action = object(await readBody(req)).action;
+      if (action !== 'continue' && action !== 'stop') throw new HttpError(400, 'action must be continue or stop');
+      return send(res, 200, action === 'continue' ? deps.router.continueTicket(seg[2]!) : deps.router.stopTicket(seg[2]!));
+    }
     if (seg.length === 4 && seg[1] === 'channels' && seg[3] === 'messages') {
-      const persona = personaOfChannel(seg[2]);
-      if (!persona) return send(res, 404, { error: 'unknown channel' });
-      if (method === 'GET') return send(res, 200, deps.log.list(seg[2]));
+      const channel = seg[2]!;
+      if (!channelExists(channel)) return send(res, 404, { error: 'unknown channel' });
+      if (method === 'GET') return send(res, 200, deps.log.list(channel));
       if (method === 'POST') {
-        const b = (await readBody(req)) as Record<string, unknown> | null;
-        if (!b || typeof b !== 'object' || typeof b.text !== 'string' || b.text.trim() === '') {
-          throw new HttpError(400, 'text must be a non-empty string');
+        const b = object(await readBody(req));
+        if (typeof b.text !== 'string' || b.text.trim() === '') throw new HttpError(400, 'text must be a non-empty string');
+        let replyTo: string | undefined;
+        if (b.replyTo !== undefined) {
+          if (typeof b.replyTo !== 'string' || !UUID.test(b.replyTo)) throw new HttpError(400, 'replyTo must be a message id');
+          const ref = deps.log.list(channel).find((m) => m.id === b.replyTo);
+          if (!ref) throw new HttpError(400, 'replyTo must be a message in this channel');
+          if (ref.author === 'system' && ref.kind === 'team' && ref.type === 'question') {
+            throw new HttpError(400, 'use continue or stop for the turn cap');
+          }
+          replyTo = b.replyTo;
         }
-        return send(res, 202, deps.router.send(seg[2], b.text));
+        return send(res, 202, deps.router.send(channel, b.text, replyTo));
       }
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'agreements') {
@@ -233,6 +300,9 @@ export function createServer(deps: ServerDeps): http.Server {
     if (!originOk(req)) return send(res, 403, { error: 'forbidden origin' });
     route(req, res).catch((e: unknown) => {
       if (res.headersSent) { res.destroy(); return; }
+      if (e instanceof Forbidden) return send(res, 403, { error: e.message });
+      if (e instanceof Conflict) return send(res, 409, { error: e.message });
+      if (e instanceof NotFound) return send(res, 404, { error: e.message });
       if (e instanceof HttpError) {
         if (e.status === 413) res.setHeader('connection', 'close');
         return send(res, e.status, { error: e.message });

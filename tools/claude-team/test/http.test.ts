@@ -12,7 +12,10 @@ import { ChannelLog } from '../src/state/channels.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { createServer } from '../src/http/server.ts';
-import type { Router } from '../src/router.ts';
+import { Router } from '../src/router.ts';
+import { SessionMap } from '../src/state/sessions.ts';
+import { TicketStore } from '../src/state/tickets.ts';
+import type { Message } from '../src/types.ts';
 import type { TeamEvent } from '../src/types.ts';
 
 const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
@@ -24,6 +27,7 @@ async function setup(uiDir: string | null = null) {
   const p = statePaths(root);
   const log = new ChannelLog(p.channelsDir);
   const agreements = new AgreementStore(p.memoryDir);
+  const tickets = new TicketStore(p.ticketsFile);
   const emitter = new EventEmitter();
   const sent: [string, string][] = [];
   const noted: { status: string; rule: string }[] = [];
@@ -34,7 +38,7 @@ async function setup(uiDir: string | null = null) {
     },
     noteAgreement: (a: { status: string; rule: string }) => { noted.push({ status: a.status, rule: a.rule }); },
   } as unknown as Router;
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, uiDir, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, tickets, uiDir, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
@@ -240,5 +244,187 @@ test('static responses forbid framing', async () => {
       assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'none'");
       await r.text();
     }
+  } finally { await t.close(); }
+});
+
+// ---- tickets and team messages (real Router, stubbed claude runs) ----
+
+async function setupTeam() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-team-'));
+  const p = statePaths(root);
+  fs.mkdirSync(p.runDir, { recursive: true });
+  const log = new ChannelLog(p.channelsDir);
+  const agreements = new AgreementStore(p.memoryDir);
+  const tickets = new TicketStore(p.ticketsFile);
+  const emitter = new EventEmitter();
+  const router = new Router({
+    personas, log, sessions: new SessionMap(p.sessionsFile), agreements, tickets,
+    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
+    run: async () => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
+    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
+    emit: (e) => emitter.emit('event', e),
+  });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, tickets, uiDir: null, emitter });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
+    fetch(base + url, {
+      method,
+      headers: { 'x-team-token': url.startsWith('/internal/') ? INTERNAL : TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const open = async (persona = 'piotr', title = 'A ticket') => (await (await call('POST', '/internal/tickets', { persona, title })).json()) as { id: string; key: string };
+  return { call, log, tickets, router, emitter, open, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
+}
+
+test('lists tickets', async () => {
+  const t = await setupTeam();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/tickets')).json(), []);
+    const ticket = await t.open();
+    const list = await (await t.call('GET', '/api/tickets')).json() as { id: string }[];
+    assert.deepEqual(list.map((x) => x.id), [ticket.id]);
+  } finally { await t.close(); }
+});
+
+test('ticket channel messages are served, unknown ids 404', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    t.log.append({ channel: ticket.id, author: 'piotr', kind: 'text', text: 'hello' });
+    const ok = await t.call('GET', `/api/channels/${ticket.id}/messages`);
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as Message[]).length, 1);
+    for (const id of ['gil-999', 'dm-nobody', '..%2Fx', 'x']) {
+      assert.equal((await t.call('GET', `/api/channels/${id}/messages`)).status, 404, id);
+      assert.equal((await t.call('POST', `/api/channels/${id}/messages`, { text: 'hi' })).status, 404, id);
+    }
+  } finally { await t.close(); }
+});
+
+test('posting to a ticket channel validates replyTo and refuses the turn-cap card', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    const q = t.log.append({ channel: ticket.id, author: 'piotr', kind: 'team', type: 'question', to: 'you', blocking: true, text: 'which?' });
+    const cap = t.log.append({ channel: ticket.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true, text: 'cap reached' });
+    const post = (body: unknown) => t.call('POST', `/api/channels/${ticket.id}/messages`, body);
+    assert.equal((await post({ text: 'x', replyTo: 'nope' })).status, 400);
+    assert.equal((await post({ text: 'x', replyTo: '0'.repeat(36) })).status, 400);
+    const capRes = await post({ text: 'x', replyTo: cap.id });
+    assert.equal(capRes.status, 400);
+    assert.equal(((await capRes.json()) as { error: string }).error, 'use continue or stop for the turn cap');
+    const ok = await post({ text: 'the first', replyTo: q.id });
+    assert.equal(ok.status, 202);
+    assert.equal(((await ok.json()) as Message).replyTo, q.id);
+  } finally { await t.close(); }
+});
+
+test('internal message rejects invalid input', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    const before = t.log.list(ticket.id).length;
+    const post = (body: unknown) => t.call('POST', '/internal/messages', body);
+    assert.equal((await post({ persona: 'nobody', channel: ticket.id, message: { type: 'status', text: 'x' } })).status, 400);
+    assert.equal((await post({ persona: 'piotr', channel: 'gil-999', message: { type: 'status', text: 'x' } })).status, 400);
+    const words = await post({ persona: 'piotr', channel: ticket.id, message: { type: 'status', text: 'word '.repeat(200) } });
+    assert.equal(words.status, 400);
+    assert.match(((await words.json()) as { error: string }).error, /150/);
+    assert.equal((await post({ persona: 'ola', channel: ticket.id, message: { type: 'status', text: 'x' } })).status, 403);
+    assert.equal(t.log.list(ticket.id).length, before);
+    const ok = await post({ persona: 'piotr', channel: ticket.id, message: { type: 'status', text: 'on it' } });
+    assert.equal(ok.status, 201);
+    const body = await ok.json() as { message: Message; escalated: boolean };
+    assert.equal(body.message.text, 'on it');
+    assert.equal(body.escalated, false);
+  } finally { await t.close(); }
+});
+
+test('read_channel refuses non-member', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    t.log.append({ channel: ticket.id, author: 'piotr', kind: 'text', text: 'one' });
+    t.log.append({ channel: ticket.id, author: 'piotr', kind: 'activity', text: 'noise' });
+    t.log.append({ channel: ticket.id, author: 'piotr', kind: 'text', text: 'two' });
+    const get = (persona: string, channel: string, extra = '') => t.call('GET', `/internal/channels/${channel}?persona=${persona}${extra}`);
+    const denied = await get('ola', ticket.id);
+    assert.equal(denied.status, 403);
+    assert.equal(((await denied.json()) as { error: string }).error, 'not a member');
+    assert.equal((await get('ola', 'dm-piotr')).status, 403);
+    assert.equal((await get('ola', 'dm-ola')).status, 200);
+    const mine = await (await get('piotr', ticket.id)).json() as Message[];
+    assert.deepEqual(mine.map((m) => m.text), ['one', 'two']);
+    const last = await (await get('piotr', ticket.id, '&limit=1')).json() as Message[];
+    assert.deepEqual(last.map((m) => m.text), ['two']);
+    assert.equal((await get('piotr', ticket.id, '&limit=0')).status, 400);
+    assert.equal((await get('nobody', ticket.id)).status, 400);
+    assert.equal((await get('piotr', 'gil-999')).status, 404);
+  } finally { await t.close(); }
+});
+
+test('open questions endpoint excludes answered ones', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    const ask = (text: string) => t.log.append({ channel: ticket.id, author: 'piotr', kind: 'team', type: 'question', to: 'you', blocking: true, text });
+    const answered = ask('answered');
+    const open = ask('still open');
+    t.log.append({ channel: ticket.id, author: 'you', kind: 'text', text: 'yes', replyTo: answered.id });
+    t.log.append({ channel: ticket.id, author: 'piotr', kind: 'team', type: 'question', to: 'ola', blocking: false, text: 'to a persona' });
+    const r = await t.call('GET', '/api/questions?status=open');
+    assert.equal(r.status, 200);
+    assert.deepEqual(((await r.json()) as Message[]).map((m) => m.text), [open.text]);
+    assert.equal((await t.call('GET', '/api/questions')).status, 400);
+  } finally { await t.close(); }
+});
+
+test('cap continue only when stopped', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    const cap = (id: string, action: unknown) => t.call('POST', `/api/tickets/${id}/cap`, { action });
+    assert.equal((await cap(ticket.id, 'continue')).status, 409);
+    assert.equal((await cap(ticket.id, 'stop')).status, 409);
+    assert.equal((await cap(ticket.id, 'later')).status, 400);
+    assert.equal((await cap('gil-999', 'continue')).status, 404);
+    t.tickets.setStatus(ticket.id, 'stopped');
+    const r = await cap(ticket.id, 'continue');
+    assert.equal(r.status, 200);
+    const body = await r.json() as { status: string; turnCap: number };
+    assert.equal(body.status, 'open');
+    assert.equal(body.turnCap, 90);
+  } finally { await t.close(); }
+});
+
+test('internal tickets is PM only', async () => {
+  const t = await setupTeam();
+  try {
+    assert.equal((await t.call('POST', '/internal/tickets', { persona: 'ola', title: 'x' })).status, 403);
+    assert.equal((await t.call('POST', '/internal/tickets', { persona: 'nobody', title: 'x' })).status, 400);
+    assert.equal((await t.call('POST', '/internal/tickets', { persona: 'piotr', title: '' })).status, 400);
+    assert.equal((await t.call('POST', '/internal/tickets', { persona: 'piotr', title: 'x'.repeat(121) })).status, 400);
+    const r = await t.call('POST', '/internal/tickets', { persona: 'piotr', title: 'Real one' });
+    assert.equal(r.status, 201);
+    const ticket = await r.json() as { key: string; members: string[] };
+    assert.equal(ticket.key, 'GIL-001');
+    assert.deepEqual(ticket.members, ['piotr']);
+    assert.deepEqual(t.tickets.list().map((x) => x.key), ['GIL-001']);
+  } finally { await t.close(); }
+});
+
+test('new routes demand the right token', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    const api = await t.call('GET', '/api/tickets', undefined, { 'x-team-token': INTERNAL });
+    assert.equal(api.status, 401);
+    const internal = await t.call('GET', `/internal/channels/${ticket.id}?persona=piotr`, undefined, { 'x-team-token': TOKEN });
+    assert.equal(internal.status, 401);
+    const missing = await fetch(`${(await t.call('GET', '/api/tickets')).url}`.replace('/api/tickets', '/internal/tickets'), { method: 'POST' });
+    assert.equal(missing.status, 401);
   } finally { await t.close(); }
 });

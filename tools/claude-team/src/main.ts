@@ -26,6 +26,8 @@ const { values } = parseArgs({
     'context-window': { type: 'string', default: '200000' },
     'compact-at': { type: 'string', default: '0.7' },
     'turn-timeout-min': { type: 'string', default: '20' },
+    'ticket-prefix': { type: 'string' },
+    'ticket-turn-cap': { type: 'string', default: '60' },
   },
 });
 
@@ -42,6 +44,7 @@ const port = num('port', values.port!, (n) => Number.isInteger(n) && n >= 0 && n
 const contextWindow = num('context-window', values['context-window']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const compactAt = num('compact-at', values['compact-at']!, (n) => n > 0 && n <= 1, 'a number above 0 and at most 1');
 const turnTimeoutMin = num('turn-timeout-min', values['turn-timeout-min']!, (n) => n > 0, 'a positive number');
+const ticketTurnCap = num('ticket-turn-cap', values['ticket-turn-cap']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 
 function resolveRepo(): string {
   if (values.repo) return path.resolve(values.repo);
@@ -73,10 +76,13 @@ const log = new ChannelLog(paths.channelsDir);
 const sessions = new SessionMap(paths.sessionsFile);
 const agreements = new AgreementStore(paths.memoryDir);
 const tickets = new TicketStore(paths.ticketsFile);
-// Task 6 adds --ticket-prefix and --ticket-turn-cap; these are their defaults.
 const specsDir = path.join(repoRoot, 'Docs', 'Specs');
-const ticketPrefix = inferPrefix(specsDir) ?? 'T';
-const ticketTurnCap = 60;
+// `DM` is reserved: a ticket channel id such as `dm-001` would collide with the `dm-<persona>` direct channels.
+const ticketPrefix = values['ticket-prefix'] ?? inferPrefix(specsDir) ?? 'T';
+if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ticketPrefix === 'DM') {
+  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM');
+  process.exit(1);
+}
 
 // Filled in once the real port is known (port 0 is allowed).
 let api = '';
@@ -100,7 +106,7 @@ const router = new Router({
   emit,
 });
 
-const server = createServer({ token, internalToken, personas, log, agreements, router, uiDir, emitter });
+const server = createServer({ token, internalToken, personas, log, agreements, router, tickets, uiDir, emitter });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);
