@@ -1,7 +1,8 @@
 # claude-team
 
-A local web messenger for chatting 1:1 with Claude personas (Bartek, developer; Kasia, QA). Each persona is a headless
-`claude -p` run with its own system prompt, tools and memory. Design:
+A local web messenger for chatting with Claude personas: PM Piotr, PO Ola, TechLead Tomek, Architect Ada, Bartek
+(developer) and Kasia (QA). Each persona is a headless `claude -p` run with its own system prompt, tools and memory.
+You chat 1:1 in direct channels, and the personas work together in ticket channels. Design:
 [`Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md`](../../Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md).
 
 ## Prerequisites
@@ -22,6 +23,8 @@ The server prints `claude-team: http://127.0.0.1:4870` and binds to `127.0.0.1` 
 Every `/api` call and the WebSocket need a per-start token (embedded in the served page) and a same-origin `Origin`.
 
 Options: `--repo <path>` (default: the enclosing git repo), `--port` (default 4870), `--state <dir>`,
+`--ticket-prefix` (default: inferred from `Docs/Specs/<PREFIX>-<NNN>-*` folder names; overrides the inferred
+prefix), `--ticket-turn-cap` (default 60; persona turns per ticket before the team stops and asks you),
 `--context-window` (default 200000), `--compact-at` (default 0.7; backend-triggered `/compact` at that fraction of the
 window, logged in the channel as a status message), `--turn-timeout-min` (default 20; a turn running longer is
 killed, with its whole process tree, and reported in the channel).
@@ -43,11 +46,36 @@ repo under `personas/`.
 Personas run your own `claude` CLI, so every turn counts against your Claude subscription limits, the same as if you
 typed it yourself. Opus personas with high effort use them quickly.
 
-## Slice 1 scope and limits
+## Ticket channels (slice 2a)
 
-- Direct channels only (`dm-<persona>`). No ticket channels, no persona-to-persona chat.
-- Persona edits land in the **current working tree** of `--repo`, because worktree isolation arrives with ticket
-  channels. Bartek can `git add` and `git commit` onto the current branch of `--repo`. Personas cannot push (no `git push`, `gh` or network tools).
+Say what you want in `dm-piotr`. Piotr (PM) opens a ticket, which gets its own channel `<key lower-cased>` (for example
+`gil-006`), and hands it to Ola (PO). Personas join the ticket as they are addressed (Tomek, TechLead, and Ada, Architect, among them); the ticket
+key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` folders and existing tickets.
+
+- **Messages are typed.** Personas talk only through `post_message`, with one of `question`, `answer`, `handoff`,
+  `proposal`, `decision`, `status`. There is no acknowledgement type, and a handoff points at an artefact (`ref`)
+  rather than summarising it. Every message is stored and visible in the channel; a persona's final reply text is
+  transcript only and reaches nobody.
+- **Limits.** A message over 150 words (all free-text fields together) is rejected. A question still unresolved
+  after two rounds between personas escalates to you.
+- **Your messages** in a ticket channel go to the PM unless they start with `@<persona-id>`.
+- **Questions to you** show in the ticket channel and in the Needs you list (`GET /api/questions?status=open`). A mirror
+  line, tagged with the asking persona and the ticket, also appears in `dm-piotr`. Answer with a reply to the
+  question (`replyTo`); the asking persona runs next.
+- **Cap card.** At `--ticket-turn-cap` persona turns the ticket stops and the channel gets a cap question from
+  `system`. Answer it with `continue` (adds 30 turns) or `stop`, via the card in the UI or
+  `POST /api/tickets/<id>/cap {"action":"continue"|"stop"}`. A normal reply to it is refused.
+- **Where it ends.** In 2a the team stops at the status `Ready for the spec gate.` posted by Piotr once Tomek hands
+  back a refined ticket. Nothing is implemented; the ticket becomes `ready-for-gate`.
+- **Spec files land in your working tree.** Ola and Tomek write and edit spec files under `Docs/Specs/<KEY>-*/` in the
+  **current working tree** of `--repo`; worktrees come in 2b. Nothing is committed for you, so review and commit or
+  delete them yourself.
+
+## Limits
+
+- Direct channels (`dm-<persona>`) keep working as in slice 1: edits by Bartek land in the **current working tree** of
+  `--repo` and he can `git add` and `git commit` onto its current branch. Personas cannot push (no `git push`, `gh` or
+  network tools).
 - Personas only *propose* agreements. A proposal is stored when it is made and takes effect (reaches the persona's
   system prompt) once you accept it in the UI.
 - The "a persona cannot accept its own agreement" boundary holds at the tool-permission level only: personas get just
