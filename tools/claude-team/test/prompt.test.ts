@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { loadPersonas, parsePersona } from '../src/personas.ts';
+import { buildSystemPrompt, compactInstruction } from '../src/prompt.ts';
+import type { Agreement, Persona } from '../src/types.ts';
+
+const personasDir = fileURLToPath(new URL('../personas', import.meta.url));
+const personas = loadPersonas(personasDir);
+
+function persona(id: string): Persona {
+  const found = personas.find((p) => p.id === id);
+  assert.ok(found, `persona ${id} exists`);
+  return found;
+}
+
+const bartek = persona('bartek');
+
+function agreement(over: Partial<Agreement> = {}): Agreement {
+  return {
+    id: 'a1',
+    persona: 'bartek',
+    rule: 'Plugin entities carry StoreId',
+    why: 'overrides leaked',
+    withWhom: 'you',
+    channel: 'dm-bartek',
+    at: '2026-12-16T10:00:00.000Z',
+    status: 'accepted',
+    ...over,
+  };
+}
+
+test('includes trait lines for bartek', () => {
+  const prompt = buildSystemPrompt(persona('bartek'), []);
+  assert.ok(prompt.includes('Before reporting work as done, run the reviewer agent on your diff and fix what it finds.'));
+  assert.ok(prompt.includes('Ask the developer whenever a requirement can be read more than one way.'));
+  assert.ok(prompt.includes('Write the tests the repo\'s testing standards require, plus tests for edge cases you can name.'));
+  assert.ok(prompt.includes('Before changing code, post a short plan naming the files you will change.'));
+  assert.ok(!prompt.includes('For small changes'));
+});
+
+test('includes trait lines for kasia and omits the line for a none value', () => {
+  const prompt = buildSystemPrompt(persona('kasia'), []);
+  assert.ok(prompt.includes('For small changes, start without a separate plan.'));
+  assert.ok(prompt.includes('Before reporting work as done, check it against the repo\'s *-check skills that apply.'));
+  assert.ok(prompt.includes('Ask the developer only when you cannot continue without an answer.'));
+  assert.ok(!prompt.includes('Before changing code, post a short plan'));
+  assert.ok(!prompt.includes('reviewer agent'));
+});
+
+test('omits the self-review line when selfReview is none', () => {
+  const p = parsePersona(
+    `---
+id: x
+name: X
+role: Dev
+model: opus
+effort: high
+tools: [Read]
+uses: [a]
+traits:
+  plan: none
+  selfReview: none
+  tests: gates
+  asksWhen: blocked
+  turnsPerTask: 10
+  maxActiveTickets: 5
+compact_focus:
+  keep: [a]
+  drop: [b]
+---
+
+## Character
+
+Calm.
+
+## Duties
+
+Works.
+`,
+    'x.md',
+  );
+  const prompt = buildSystemPrompt(p, []);
+  assert.ok(!prompt.includes('Before reporting work as done'));
+  assert.ok(prompt.includes('Write the tests the repo\'s testing standards require.'));
+});
+
+test('renders identity, character, duties and harness pointers in order', () => {
+  const prompt = buildSystemPrompt(persona('bartek'), []);
+  const headings = prompt.split('\n').filter((l) => l.startsWith('#'));
+  assert.deepEqual(headings, [
+    '# You are Bartek, Developer on the developer\'s team',
+    '## Character',
+    '## Duties',
+    '## How you work',
+    '## Harness you use',
+    '## Agreements in force',
+    '## Team protocol',
+  ]);
+  assert.ok(prompt.includes('Asks why before changing an approach.'));
+  assert.ok(prompt.includes('Implements and refactors code with tests; does not change specs.'));
+  assert.ok(prompt.includes('- plan-and-implement\n- unit-implementer\n- *-check skills\n- Docs/ai-harness/00-system-instructions.md\n'));
+  assert.ok(prompt.includes('These are pointers; read them, do not restate them.'));
+});
+
+test('team protocol text is exact', () => {
+  const prompt = buildSystemPrompt(persona('kasia'), []);
+  assert.ok(prompt.endsWith(
+    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete.',
+  ));
+});
+
+test('lists accepted agreements with reason and source', () => {
+  const prompt = buildSystemPrompt(bartek, [agreement()]);
+  assert.ok(prompt.includes('- Plugin entities carry StoreId (because overrides leaked; agreed with you in dm-bartek, 2026-12-16)'));
+  assert.ok(!prompt.includes('- none yet'));
+});
+
+test('empty agreements say none yet', () => {
+  const prompt = buildSystemPrompt(bartek, []);
+  assert.ok(prompt.includes('## Agreements in force\n- none yet\n'));
+});
+
+test('compact instruction uses the persona focus', () => {
+  assert.equal(
+    compactInstruction(bartek),
+    '/compact Keep: current plan step; files touched; failing tests; in-progress decisions with their why. Drop: raw tool output; full diffs.',
+  );
+});
