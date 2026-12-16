@@ -4,7 +4,7 @@ name: Ola
 role: PO
 model: opus
 effort: high
-tools: [Read, Grep, Glob, Skill, "Write(Docs/Specs/**)", "Edit(Docs/Specs/**)"]
+tools: [Read, Grep, Glob, Skill, Agent, "Write(Docs/Specs/**)", "Edit(Docs/Specs/**)"]
 uses:
   - spec-authoring
   - Docs/Specs/TEMPLATE-task.md

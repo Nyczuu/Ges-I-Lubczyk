@@ -48,6 +48,9 @@ test('first turn uses session-id, later resume', () => {
     'Read', 'Grep', 'Bash(dotnet build:*)',
     'mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel',
   ]);
+  // --tools limits the built-in tools to the persona's own (patterns stripped, de-duplicated) plus TodoWrite.
+  assert.equal(first[first.indexOf('--tools') + 1], 'Read,Grep,Bash,TodoWrite');
+  assert.ok(first.indexOf('--tools') < i);
   assert.equal(first[0], '-p');
   assert.deepEqual(first.slice(1, 4), ['--output-format', 'stream-json', '--verbose']);
   assert.ok(first.join(' ').includes('--model sonnet --effort high --permission-mode dontAsk'));
@@ -161,4 +164,18 @@ test('PM gets open_ticket, others do not', () => {
   assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket']);
   assert.deepEqual(teamTools({ ...persona, role: 'PO' }), common);
   assert.deepEqual(teamTools(persona), common);
+});
+
+test('built-in tools come from the persona tools, never the team MCP tools', () => {
+  const p: Persona = { ...persona, tools: ['Read', 'Bash(git diff:*)', 'Bash(git log:*)', 'Edit(Docs/Specs/**)', 'Agent', 'TodoWrite', 'Edit'] };
+  const args = buildArgs({ ...base, persona: p, started: false });
+  assert.equal(args.filter((a) => a === '--tools').length, 1);
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,Bash,Edit,Agent,TodoWrite');
+  assert.ok(!args[args.indexOf('--tools') + 1].includes('mcp__'));
+});
+
+test('ola and tomek may dispatch agents', async () => {
+  const { loadPersonas } = await import('../src/personas.ts');
+  const all = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+  for (const id of ['ola', 'tomek']) assert.ok(all.find((p) => p.id === id)!.tools.includes('Agent'), id);
 });

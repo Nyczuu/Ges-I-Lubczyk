@@ -18,6 +18,16 @@ export function teamTools(p: Persona): string[] {
   ];
 }
 
+/**
+ * The built-in tools a persona's run can see at all (`--tools`): its tool names with any `(pattern)` stripped,
+ * de-duplicated, plus TodoWrite. `--allowedTools` only pre-approves; this is what makes the list a real limit.
+ * MCP tools are not built-ins and stay in `--allowedTools` only.
+ */
+export function builtinTools(p: Persona): string[] {
+  const names = p.tools.map((t) => t.replace(/\(.*\)$/s, '').trim()).filter((t) => !t.startsWith('mcp__'));
+  return [...new Set([...names, 'TodoWrite'])];
+}
+
 /** CLI args for one headless turn. The message itself goes to stdin, never argv. */
 export function buildArgs(o: ArgsInput): string[] {
   return [
@@ -27,6 +37,7 @@ export function buildArgs(o: ArgsInput): string[] {
     '--append-system-prompt-file', o.promptFile,
     '--model', o.persona.model, '--effort', o.persona.effort,
     '--permission-mode', 'dontAsk',
+    '--tools', builtinTools(o.persona).join(','),
     '--mcp-config', o.mcpConfigFile, '--strict-mcp-config',
     // Each tool is its own argv entry: tools contain spaces, e.g. "Bash(dotnet build:*)".
     '--allowedTools', ...o.persona.tools, ...teamTools(o.persona),

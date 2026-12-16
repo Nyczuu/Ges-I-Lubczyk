@@ -104,7 +104,7 @@ name: Dana
 role: Reviewer
 model: opus            # CLI --model
 effort: high           # low | medium | high | xhigh | max
-tools: [Read, Grep, Glob, "Bash(git diff:*)"]   # each entry is an --allowedTools value
+tools: [Read, Grep, Glob, "Bash(git diff:*)"]   # the only built-in tools the persona has; see below
 uses: [Docs/ai-harness/00-system-instructions.md] # pointers to harness parts, never copies
 traits:
   plan: per-unit             # none | per-unit
@@ -123,6 +123,12 @@ compact_focus:
 ## Duties
 ...
 ```
+
+`tools` is a real limit, not only a pre-approval. Each entry is an `--allowedTools` value (a `(pattern)` such as
+`Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
+`TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
+subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, and `open_ticket` for the PM) are
+added for every persona.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.
 

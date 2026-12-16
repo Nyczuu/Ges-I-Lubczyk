@@ -4,7 +4,7 @@ name: Tomek
 role: TechLead
 model: opus
 effort: high
-tools: [Read, Grep, Glob, Skill, "Edit(Docs/Specs/**)"]
+tools: [Read, Grep, Glob, Skill, Agent, "Edit(Docs/Specs/**)"]
 uses:
   - refinement-check
   - Docs/ai-harness/00-system-instructions.md
