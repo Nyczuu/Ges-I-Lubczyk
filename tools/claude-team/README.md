@@ -43,7 +43,8 @@ Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides 
 
 Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `sessions.json` (persona session ids),
 `memory/` (agreements), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
-turn) and `run/` (generated MCP configs and prompt files). Persona definitions live in the
+turn), `feedback.json` (feedback sessions and their change cards) and `run/` (generated MCP configs and prompt
+files). Persona definitions live in the
 repo under `personas/`.
 
 ## Subscription limits
@@ -174,6 +175,36 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   candidates keep the persona's role and duties and get a different name and different traits. The button shows only
   when an HR persona exists and the profile is not HR itself.
 
+## Feedback sessions (slice 4b)
+
+- **Start one.** In a persona's profile, write what should change in the `feedback` field and press `start feedback
+  session` (or `POST /api/feedback {"persona":"<id>","text":"..."}`, 1-1000 characters). This opens a channel `fb-<NNN>`
+  (key `FB-<NNN>`) with Hania (HR), the persona and you, and wakes Hania with your text. A persona has at most one
+  open session, HR cannot be the subject, and the field needs an HR persona. While the session is open, the field
+  links to it, and Hania may read the persona's direct and ticket channels to find a situation.
+- **SBI, two rounds.** Hania works in situation, behaviour, impact, not praise-criticism-praise: she asks you for one
+  concrete situation, or offers one from the channel history, then asks the persona, who may push back in character.
+  She can address the persona at most twice; after that she has to propose or close. Your own `@<persona-id>` message
+  is not counted. Your messages go to Hania unless they answer an open question (to its asker) or start with
+  `@<persona-id>`. A session stops at 16 persona turns.
+- **The change card.** Hania ends with one card: the situation, behaviour and impact, plus at least one of: knob
+  changes (`model`, `effort` and the traits listed under
+  [Profile editing](#board-run-details-and-profile-editing-slice-3)), replacement `Character` (up to 600 characters)
+  or `Duties` (up to 1500) text, and at most one agreement (rule and why). Every change must land on a knob, the text
+  or an agreement; feedback that maps to nothing ends without a card.
+- **Apply, edit, drop.** `apply` writes the knobs, then the Character/Duties text, then accepts the agreement. It
+  compares against the persona's current values, so a knob that already matches is skipped. If a step fails, the
+  earlier steps stay written and logged, the card stays pending and the error names the failed step; apply again
+  after fixing it. `edit` means replying to Hania in the session; her revised card supersedes the old one. `drop`
+  closes the session and touches nothing. API: `GET /api/feedback/proposals?status=pending`,
+  `POST /api/feedback/proposals/<id> {"action":"apply"|"drop"}`.
+- **No change.** When the feedback maps to nothing, Hania closes the session with a reason, posted as `No change: ...`.
+  She can only do this before she posts a card; a posted card is yours to apply or drop.
+- **Change log.** Knob and text changes appear in the profile's change log credited to `feedback FB-<NNN>`; the
+  agreement appears with the persona's agreements, already accepted.
+- **The file.** Knob and text changes rewrite `<personas-dir>/<id>.md`, and the channel says `<file> changed; commit
+  it.` The backend does not commit: **commit the changed persona file**. An agreement-only card changes no file.
+
 ## Limits
 
 - Direct channels (`dm-<persona>`) keep working as in slice 1: edits by Bartek land in the **current working tree** of
@@ -219,8 +250,8 @@ compact_focus:
 `Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
 subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
-and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills` and
-`make_candidates` for HR) are added by role. Hania can also write this file for you; see Hiring through HR.
+and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
+`make_candidates`, `propose_change` and `close_feedback` for HR) are added by role. Hania can also write this file for you; see Hiring through HR.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.
 
