@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { aieItemOutcome, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { aieItemOutcome, aieWhyLabel, canPromote, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { AieCard, Agreement, Approval, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -726,4 +726,41 @@ test('the UI loads every AI Engineer card and every agreement status, not only p
   assert.ok(api.includes("'/api/aie/cards')"));
   assert.ok(!api.includes('/api/aie/cards?status=pending'));
   assert.ok(api.includes('agreements?status=all'));
+});
+
+test('a merge row labels its why as the reason that goes into the prompt; other rows say why', () => {
+  assert.equal(aieWhyLabel({ id: 'i', action: 'merge', agreements: ['a1', 'a2'], rule: 'r', why: 'w', status: 'pending' }), 'because (goes into the prompt)');
+  assert.equal(aieWhyLabel({ id: 'i', action: 'retire', agreement: 'a1', why: 'w', status: 'pending' }), 'why');
+  assert.equal(aieWhyLabel({ id: 'i', action: 'promote', agreement: 'a1', file: 'f', why: 'w', status: 'pending' }), 'why');
+  assert.equal(aieWhyLabel({ id: 'i', target: 'team', key: 'compactAt', value: 0.8, from: 0.7, why: 'w', status: 'pending' }), 'why');
+  const src = fs.readFileSync(new URL('../ui/src/components/AieCard.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes('aieWhyLabel(item)'));
+});
+
+test('a promote row shows the exact line that lands, from the agreement and not the item\'s why', () => {
+  const agreements: Record<string, Agreement> = { a1: { ...agreement('a1', 'accepted'), rule: 'E2E only for critical paths', why: 'they are slow' } };
+  const personas = [persona('bartek', 'Bartek')];
+  const item = { id: 'i', action: 'promote' as const, agreement: 'a1', file: 'Docs/knowledge-base/01-testing.md', why: 'everyone follows it', status: 'pending' as const };
+  assert.equal(promoteLine(item, 'bartek', agreements, personas, '2026-12-17T10:00:00.000Z'),
+    '- E2E only for critical paths (because they are slow; promoted from Bartek\'s agreement, 2026-12-17)');
+  assert.equal(promoteLine(item, 'bartek', {}, personas, '2026-12-17T10:00:00.000Z'), undefined);
+  const src = fs.readFileSync(new URL('../ui/src/components/AieCard.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes('promoteLine('));
+});
+
+test('the Settings hint for sweepHours names the scouting sweep', () => {
+  const src = fs.readFileSync(new URL('../ui/src/components/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes("hint: 'how often the scouting sweep snapshots GitHub stars (0 = off)'"));
+  assert.ok(!src.includes('AI Engineer sweeps'));
+});
+
+test('the profile promote picker starts empty and promote waits for a chosen file', () => {
+  const files = ['Docs/knowledge-base/00-index.md', 'Docs/knowledge-base/01-testing.md'];
+  assert.equal(canPromote(files, ''), false);
+  assert.equal(canPromote(files, 'Docs/knowledge-base/gone.md'), false);
+  assert.equal(canPromote(files, files[1]!), true);
+  const src = fs.readFileSync(new URL('../ui/src/components/Profile.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes('<option value="">choose a file</option>'));
+  assert.ok(src.includes('useState(\'\')'));
+  assert.ok(src.includes('disabled={busy || !canPromote(files, file)}'));
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Agreement, Change, PersonaStatsRecord, Effort, FeedbackSession, PersonaEdit, ScoutingSession, Traits } from '../../../src/types.ts';
 import { api } from '../api.ts';
 import type { PersonaStats, PersonaView } from '../state.ts';
-import { personaStatRows } from '../state.ts';
+import { canPromote, personaStatRows } from '../state.ts';
 
 interface Props {
   persona: PersonaView;
@@ -51,27 +51,30 @@ function day(at: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toLowerCase();
 }
 
-/** One accepted agreement's promote control: a knowledge-base file and a button, guarded while the call runs. */
+/**
+ * One accepted agreement's promote control: a knowledge-base file and a button, guarded while the call runs. The picker
+ * starts on an empty choice, so nothing is promoted into a file the developer did not pick.
+ */
 function Promote({ files, onPromote }: { files: string[]; onPromote: (file: string) => void | Promise<void> }) {
-  const [file, setFile] = useState(files[0] ?? '');
+  const [file, setFile] = useState('');
   const [busy, setBusy] = useState(false);
   if (files.length === 0) return null;
-  const chosen = files.includes(file) ? file : files[0]!;
   const go = async (): Promise<void> => {
-    if (busy) return;
+    if (busy || !canPromote(files, file)) return;
     setBusy(true);
     try {
-      await onPromote(chosen);
+      await onPromote(file);
     } finally {
       setBusy(false);
     }
   };
   return (
     <div class="btns promote">
-      <select aria-label="knowledge-base file" value={chosen} onChange={(e) => setFile(e.currentTarget.value)}>
+      <select aria-label="knowledge-base file" value={canPromote(files, file) ? file : ''} onChange={(e) => setFile(e.currentTarget.value)}>
+        <option value="">choose a file</option>
         {files.map((f) => <option key={f} value={f}>{f}</option>)}
       </select>
-      <button type="button" class="b sm" disabled={busy} onClick={() => void go()}>promote</button>
+      <button type="button" class="b sm" disabled={busy || !canPromote(files, file)} onClick={() => void go()}>promote</button>
     </div>
   );
 }

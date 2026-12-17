@@ -1,9 +1,10 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { AieCard, Agreement, Approval, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
 import { isActive } from '../../src/team/ticket-state.ts';
+import { promotedLine } from '../../src/kb/promote-line.ts';
 
 export { isCapCard, isQuestionToYou };
 
@@ -302,6 +303,26 @@ export function aieItemOutcome(item: { status: string }): string | undefined {
 /** The rules a merge item folds together. Looked up among every agreement seen, because after the apply they are retired. */
 export function mergedRules(agreements: Record<string, Agreement>, ids: string[]): { id: string; rule: string | undefined; status: Agreement['status'] | undefined }[] {
   return ids.map((id) => ({ id, rule: agreements[id]?.rule, status: agreements[id]?.status }));
+}
+
+/** The label of an item's why: a merge's why becomes the reason in the persona's prompt, so it says so. */
+export function aieWhyLabel(item: MemoryItem | TuningItem): string {
+  return 'action' in item && item.action === 'merge' ? 'because (goes into the prompt)' : 'why';
+}
+
+/**
+ * The exact line a promote item lands in the knowledge-base file: built from the agreement (its rule and why) and the
+ * persona's name, dated `now`. Undefined while the agreement is not loaded.
+ */
+export function promoteLine(item: Extract<MemoryItem, { action: 'promote' }>, persona: string, agreements: Record<string, Agreement>, personas: PersonaView[], now: string): string | undefined {
+  const a = agreements[item.agreement];
+  if (!a) return undefined;
+  return promotedLine({ rule: a.rule, why: a.why, persona: personas.find((p) => p.id === persona)?.name ?? persona, at: now });
+}
+
+/** The profile's promote button is enabled only for a file chosen from the list. */
+export function canPromote(files: string[], file: string): boolean {
+  return file !== '' && files.includes(file);
 }
 
 export type TuningRow =

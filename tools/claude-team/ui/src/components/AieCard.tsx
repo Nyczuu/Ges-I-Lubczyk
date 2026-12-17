@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { AieCard as Card, Agreement, MemoryItem, TuningItem } from '../../../src/types.ts';
-import { aieItemOutcome, mergedRules, tuningRow, type PersonaView } from '../state.ts';
+import { aieItemOutcome, aieWhyLabel, mergedRules, promoteLine, tuningRow, type PersonaView } from '../state.ts';
 import { Icon } from './icons.tsx';
 
 export type AieAction = 'apply' | 'skip';
@@ -36,7 +36,7 @@ function Rule({ id, agreements }: { id: string; agreements: Record<string, Agree
   );
 }
 
-function MemoryBody({ item, agreements }: { item: MemoryItem; agreements: Record<string, Agreement> }) {
+function MemoryBody({ item, persona, agreements, personas }: { item: MemoryItem; persona: string; agreements: Record<string, Agreement>; personas: PersonaView[] }) {
   if (item.action === 'merge') {
     return (
       <>
@@ -56,11 +56,14 @@ function MemoryBody({ item, agreements }: { item: MemoryItem; agreements: Record
       </>
     );
   }
+  // The line as it will land: the agreement's own rule and why, not the item's why (the reason to promote).
+  const line = promoteLine(item, persona, agreements, personas, new Date().toISOString());
   return (
     <>
       <div class="mono">promote</div>
       <Rule id={item.agreement} agreements={agreements} />
       <Line label="into" value={item.file} />
+      {line !== undefined && <Line label="lands as" value={line} />}
     </>
   );
 }
@@ -92,14 +95,14 @@ function TuningBody({ item, nameOf }: { item: TuningItem; nameOf: (id: string) =
   return <div class="rule"><b>{scope}{row.key}</b>: <span class="mono">{row.from} → {row.to}</span></div>;
 }
 
-function Row({ item, live, busy, personas, agreements, onDecide }: {
-  item: MemoryItem | TuningItem; live: boolean; busy: boolean; personas: PersonaView[]; agreements: Record<string, Agreement>; onDecide: (action: AieAction) => void;
+function Row({ item, persona, live, busy, personas, agreements, onDecide }: {
+  item: MemoryItem | TuningItem; persona: string; live: boolean; busy: boolean; personas: PersonaView[]; agreements: Record<string, Agreement>; onDecide: (action: AieAction) => void;
 }) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   return (
     <li class="item" aria-label={`item ${item.id}`}>
-      {'target' in item ? <TuningBody item={item} nameOf={nameOf} /> : <MemoryBody item={item} agreements={agreements} />}
-      <Line label="why" value={item.why} />
+      {'target' in item ? <TuningBody item={item} nameOf={nameOf} /> : <MemoryBody item={item} persona={persona} agreements={agreements} personas={personas} />}
+      <Line label={aieWhyLabel(item)} value={item.why} />
       {item.status === 'pending' && live ? (
         <div class="btns">
           <button type="button" class="b p" disabled={busy} onClick={() => onDecide('apply')}><Icon name="check" />apply</button>
@@ -141,7 +144,7 @@ export function AieCard({ card, loaded, personas, agreements, onDecide }: Props)
       <div class="why">{card.kind === 'memory' ? 'memory cleanup' : 'tuning'}</div>
       <Line label="evidence" value={card.evidence} />
       <ul class="items">
-        {card.items.map((i) => <Row key={i.id} item={i} live={live} busy={busy} personas={personas} agreements={agreements} onDecide={(action) => void decide(i.id, action)} />)}
+        {card.items.map((i) => <Row key={i.id} item={i} persona={card.persona ?? ''} live={live} busy={busy} personas={personas} agreements={agreements} onDecide={(action) => void decide(i.id, action)} />)}
       </ul>
       {card.status === 'superseded' && <div class="mono outcome">superseded</div>}
     </div>
