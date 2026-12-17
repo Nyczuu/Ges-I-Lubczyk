@@ -547,3 +547,14 @@ test('AI Engineer memory and tuning tools call the backend', async () => {
     assert.equal(r.content[0].text, 'cite the stat behind compactAt');
   }, undefined, { error: 'cite the stat behind compactAt' });
 });
+
+test('propose_memory says a merge\'s why is the reason for the merged rule', async () => {
+  const base = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)))[0]!;
+  const p = { ...base, role: 'AI Engineer' };
+  const env = (mcpConfigFor({ api: 'x', token: 't', persona: p.id, channel: 'c', serverPath: 's', tools: teamTools(p) }) as any).mcpServers.team.env as Record<string, string>;
+  await withServer(200, async (client) => {
+    const tool: any = (await client.listTools()).tools.find((t) => t.name === 'propose_memory');
+    const items = String(tool.inputSchema.properties.items.description);
+    assert.match(items, /A merge's why is the reason for the merged rule, written to follow "because" in the persona's prompt; put why the merge is needed in evidence\./);
+  }, undefined, {}, { env: { TEAM_TOOLS: env.TEAM_TOOLS! } });
+});

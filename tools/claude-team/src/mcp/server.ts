@@ -465,7 +465,7 @@ if (offered('propose_memory')) server.registerTool(
     inputSchema: {
       persona: short.describe('The persona id whose agreements the card changes.'),
       evidence: z.string().describe('What you saw that calls for the card (1-600 characters).'),
-      items: z.array(z.object({}).passthrough()).describe('1-10 items: { action: "merge", agreements: [2-5 ids], rule, why }, { action: "retire", agreement, why } or { action: "promote", agreement, file, why }. rule and why are single lines of at most 300 characters; file is a Docs/knowledge-base/NN-name.md path. An agreement appears in one item only.'),
+      items: z.array(z.object({}).passthrough()).describe('1-10 items: { action: "merge", agreements: [2-5 ids], rule, why }, { action: "retire", agreement, why } or { action: "promote", agreement, file, why }. rule and why are single lines of at most 300 characters; file is a Docs/knowledge-base/NN-name.md path. An agreement appears in one item only. A merge\'s why is the reason for the merged rule, written to follow "because" in the persona\'s prompt; put why the merge is needed in evidence.'),
     },
   },
   async ({ persona: target, evidence, items }) => {

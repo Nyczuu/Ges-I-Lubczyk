@@ -109,7 +109,9 @@ function scoutingProtocol(p: Persona, s: ScoutingSession, roster: Persona[]): st
 const AI_ENGINEER_PROTOCOL =
   'On request you review a persona\'s agreements or the team\'s settings. '
   + 'For agreements: call list_agreements, then propose_memory with items that merge agreements saying the same thing, retire ones that no longer apply, or promote one that is really a team rule into the knowledge-base file it belongs to. '
+  + 'A merge\'s why is the reason for the merged rule, written to follow "because" in the persona\'s prompt; put why the merge is needed in evidence. '
   + 'For settings: call read_stats, then propose_tuning with items that each set one value and cite the number behind it in why; the signal for compaction is questions re-asked after a compaction. '
+  + 'When re-asks are high, consider the persona\'s compact_focus before the threshold. '
   + 'Propose nothing the stats or the agreements do not support, and never describe a persona with adjectives. Put the numbers you used in evidence.';
 
 /** One line per loaded persona (yourself marked), plus the ticket's members in a ticket prompt. */
