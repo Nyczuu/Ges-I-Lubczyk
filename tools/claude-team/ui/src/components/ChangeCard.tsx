@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { ChangeProposal } from '../../../src/types.ts';
-import type { PersonaView } from '../state.ts';
+import { proposalRows, type PersonaView } from '../state.ts';
 import { Icon } from './icons.tsx';
 
 export type ProposalAction = 'apply' | 'drop';
@@ -12,25 +12,13 @@ interface Props {
   loaded: boolean;
   /** The persona the feedback is about; its current values are the old side of each knob. */
   subject: PersonaView | undefined;
+  /** The session's outcome (`applied`, `dropped`, `closed (no change)`) shown when the card itself is not known. */
+  outcome?: string;
   /** Session key shown above the card, e.g. `FB-001`. */
   source?: string;
   onDecide: (id: string, action: ProposalAction) => void | Promise<void>;
   /** Focuses the composer of the session channel, to reply to HR with changes. */
   onEdit: () => void;
-}
-
-/** `field: old → new` for each knob the card sets; old is the persona's value now, not when the card was written. */
-export function knobDiffs(proposal: ChangeProposal, subject: PersonaView | undefined): { field: string; from: string; to: string }[] {
-  const out: { field: string; from: string; to: string }[] = [];
-  const edit = proposal.edit;
-  if (!edit) return out;
-  if (edit.model !== undefined) out.push({ field: 'model', from: subject?.model ?? '?', to: edit.model });
-  if (edit.effort !== undefined) out.push({ field: 'effort', from: subject?.effort ?? '?', to: edit.effort });
-  for (const [k, v] of Object.entries(edit.traits ?? {})) {
-    const now = subject?.traits[k as keyof PersonaView['traits']];
-    out.push({ field: k, from: now === undefined ? '?' : String(now), to: String(v) });
-  }
-  return out;
 }
 
 function Line({ label, value }: { label: string; value: string }) {
@@ -43,9 +31,15 @@ function Line({ label, value }: { label: string; value: string }) {
 }
 
 /** HR's change card from a feedback session. Every value is persona-written: rendered as text nodes only. */
-export function ChangeCard({ proposal, loaded, subject, source, onDecide, onEdit }: Props) {
+export function ChangeCard({ proposal, loaded, subject, outcome, source, onDecide, onEdit }: Props) {
   const [busy, setBusy] = useState(false);
-  if (!proposal) return <div class="card" aria-label="change card"><div class="why">{loaded ? 'change card closed' : 'change card loading…'}</div></div>;
+  if (!proposal) {
+    return (
+      <div class="card" aria-label="change card">
+        {outcome ? <div class="mono outcome">{outcome}</div> : <div class="why">{loaded ? 'change card closed' : 'change card loading…'}</div>}
+      </div>
+    );
+  }
   const open = proposal.status === 'pending';
   // One decision at a time per card: set before the call, cleared after.
   const decide = async (action: ProposalAction): Promise<void> => {
@@ -57,32 +51,29 @@ export function ChangeCard({ proposal, loaded, subject, source, onDecide, onEdit
       setBusy(false);
     }
   };
-  const diffs = knobDiffs(proposal, subject);
+  const rows = proposalRows(proposal, subject, !open);
   return (
     <div class="card change" aria-label={open ? 'change card waiting on you' : 'change card'}>
       {source && <div class="mono">{source}</div>}
       <Line label="situation" value={proposal.situation} />
       <Line label="behaviour" value={proposal.behaviour} />
       <Line label="impact" value={proposal.impact} />
-      {diffs.length > 0 && (
+      {rows.knobs.length > 0 && (
         <ul class="diffs mono">
-          {diffs.map((d) => <li key={d.field}>{d.field}: {d.from} → {d.to}</li>)}
+          {rows.knobs.map((d) => (
+            <li key={d.field}>
+              {d.from === undefined ? `${d.field} → ${d.to}` : d.already ? `${d.field}: ${d.from} (already)` : `${d.field}: ${d.from} → ${d.to}`}
+            </li>
+          ))}
         </ul>
       )}
-      {proposal.character !== undefined && (
-        <div class="textdiff">
-          <div class="mono">character</div>
-          <div class="old">{subject?.character ?? ''}</div>
-          <div class="new">{proposal.character}</div>
+      {rows.texts.map((t) => (
+        <div key={t.field} class="textdiff">
+          <div class="mono">{t.field}{t.already ? ' (already matches)' : ''}</div>
+          {t.old !== undefined && !t.already && <div class="old">{t.old}</div>}
+          <div class="new">{t.new}</div>
         </div>
-      )}
-      {proposal.duties !== undefined && (
-        <div class="textdiff">
-          <div class="mono">duties</div>
-          <div class="old">{subject?.duties ?? ''}</div>
-          <div class="new">{proposal.duties}</div>
-        </div>
-      )}
+      ))}
       {proposal.agreement && (
         <div class="agr">
           <div class="mono">agreement</div>

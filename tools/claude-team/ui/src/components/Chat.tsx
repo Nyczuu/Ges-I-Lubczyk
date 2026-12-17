@@ -54,8 +54,11 @@ function FeedbackCard({ m, personas, proposals, feedback, loaded, onDecide, onEd
   loaded: boolean; onDecide: Props['onDecideProposal']; onEdit: () => void;
 }) {
   const proposal = m.proposalId ? proposals[m.proposalId] : undefined;
-  const subject = personas.find((p) => p.id === feedback[proposal?.session ?? m.channel]?.persona);
-  return <ChangeCard proposal={proposal} loaded={loaded} subject={subject} onDecide={onDecide} onEdit={onEdit} />;
+  const sessionId = proposal?.session ?? m.channel;
+  const subject = personas.find((p) => p.id === feedback[sessionId]?.persona);
+  const status = feedback[sessionId]?.status;
+  const outcome = status === 'applied' || status === 'dropped' ? status : status === 'closed' ? 'closed (no change)' : undefined;
+  return <ChangeCard proposal={proposal} loaded={loaded} subject={subject} outcome={outcome} onDecide={onDecide} onEdit={onEdit} />;
 }
 
 function Author({ m, personas }: { m: Message; personas: PersonaView[] }) {

@@ -204,6 +204,42 @@ export function feedbackSessions(s: UiState): FeedbackSession[] {
   return Object.values(s.feedback).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
 }
 
+export interface ProposalRows {
+  knobs: { field: string; from?: string; to: string; already: boolean }[];
+  texts: { field: 'character' | 'duties'; old?: string; new: string; already: boolean }[];
+}
+
+/**
+ * What a change card proposes, row by row. A pending card is compared with the persona as it is now (`already` marks a
+ * no-op); a decided card is not, because after an apply the persona already holds the new values.
+ */
+export function proposalRows(p: ChangeProposal, persona: PersonaView | undefined, decided: boolean): ProposalRows {
+  const knobs: ProposalRows['knobs'] = [];
+  const add = (field: string, to: string, now: unknown): void => {
+    if (decided) knobs.push({ field, to, already: false });
+    else knobs.push({ field, from: now === undefined ? '?' : String(now), to, already: now !== undefined && String(now) === to });
+  };
+  const edit = p.edit;
+  if (edit?.model !== undefined) add('model', edit.model, persona?.model);
+  if (edit?.effort !== undefined) add('effort', edit.effort, persona?.effort);
+  for (const [k, v] of Object.entries(edit?.traits ?? {})) add(k, String(v), persona?.traits[k as keyof PersonaView['traits']]);
+  const texts: ProposalRows['texts'] = [];
+  for (const field of ['character', 'duties'] as const) {
+    const next = p[field];
+    if (next === undefined) continue;
+    if (decided) texts.push({ field, new: next, already: false });
+    else texts.push({ field, old: persona?.[field] ?? '', new: next, already: persona?.[field] === next });
+  }
+  return { knobs, texts };
+}
+
+/** The outcome of a session's change card when the card itself is not in state (decided before this page loaded). */
+export function proposalOutcome(s: UiState, session: string): string | undefined {
+  const status = s.feedback[session]?.status;
+  if (status === 'applied' || status === 'dropped') return status;
+  return status === 'closed' ? 'closed (no change)' : undefined;
+}
+
 function byId<T extends { id: string }>(list: T[]): Record<string, T> {
   return Object.fromEntries(list.map((a) => [a.id, a]));
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardCards, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, pendingProposals, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { boardCards, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -327,6 +327,37 @@ test('feedback channels appear newest first', () => {
   s = reduce(s, { type: 'feedback', session: fbSession(3, 'open', 'kasia') });
   s = reduce(s, { type: 'feedback', session: fbSession(2, 'applied') });
   assert.deepEqual(feedbackSessions(s).map((x) => x.id), ['fb-003', 'fb-002', 'fb-001']);
+});
+
+test('proposalRows diffs a pending card against the current persona and shows a decided card as proposed', () => {
+  const bartek = persona('bartek', 'Bartek');
+  const p: ChangeProposal = { ...fbProposal('p1', 'fb-001'), edit: { effort: 'high', traits: { tests: 'gates' } }, duties: 'build', character: 'blunt' };
+  const pending = proposalRows(p, bartek, false);
+  // effort already equals the proposal (no-op); tests changes edge-cases -> gates.
+  assert.deepEqual(pending.knobs, [
+    { field: 'effort', from: 'high', to: 'high', already: true },
+    { field: 'tests', from: 'edge-cases', to: 'gates', already: false },
+  ]);
+  assert.deepEqual(pending.texts, [
+    { field: 'character', old: 'calm', new: 'blunt', already: false },
+    { field: 'duties', old: 'build', new: 'build', already: true },
+  ]);
+  // Decided: no comparison with the persona, which may already hold the new values.
+  const decided = proposalRows({ ...p, status: 'applied' }, bartek, true);
+  assert.deepEqual(decided.knobs, [{ field: 'effort', to: 'high', already: false }, { field: 'tests', to: 'gates', already: false }]);
+  assert.deepEqual(decided.texts, [{ field: 'character', new: 'blunt', already: false }, { field: 'duties', new: 'build', already: false }]);
+});
+
+test('proposalOutcome falls back to the session status', () => {
+  let s = reduce(loaded(), { type: 'feedback', session: fbSession(1, 'applied') });
+  s = reduce(s, { type: 'feedback', session: fbSession(2, 'dropped') });
+  s = reduce(s, { type: 'feedback', session: fbSession(3, 'closed') });
+  s = reduce(s, { type: 'feedback', session: fbSession(4, 'proposed') });
+  assert.equal(proposalOutcome(s, 'fb-001'), 'applied');
+  assert.equal(proposalOutcome(s, 'fb-002'), 'dropped');
+  assert.equal(proposalOutcome(s, 'fb-003'), 'closed (no change)');
+  assert.equal(proposalOutcome(s, 'fb-004'), undefined);
+  assert.equal(proposalOutcome(s, 'fb-009'), undefined);
 });
 
 test('a persona event for a new id adds the persona and its channel', () => {
