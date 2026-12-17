@@ -1,6 +1,6 @@
 import { Icon, type IconName } from './icons.tsx';
 
-export type View = 'inbox' | 'chats' | 'board' | 'team' | 'runs';
+export type View = 'inbox' | 'chats' | 'board' | 'team' | 'runs' | 'settings';
 
 interface Props {
   view: View;
@@ -37,7 +37,7 @@ export function Rail({ view, waiting, onView }: Props) {
       <RailButton icon="board" label="board" on={view === 'board'} onClick={() => onView('board')} />
       <RailButton icon="team" label="team" on={view === 'team'} onClick={() => onView('team')} />
       <div class="rail-end">
-        <RailButton icon="gear" label="settings" />
+        <RailButton icon="gear" label="settings" on={view === 'settings'} onClick={() => onView('settings')} />
       </div>
     </nav>
   );

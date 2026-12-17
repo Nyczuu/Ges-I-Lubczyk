@@ -439,6 +439,8 @@ export function createServer(deps: ServerDeps): http.Server {
     if (method === 'GET' && seg.length === 2 && seg[1] === 'settings') {
       return send(res, 200, { ...deps.settings.get(), defaults: deps.settings.defaults() });
     }
+    // The team-wide change log (AI Engineer tuning), newest first.
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'settings' && seg[2] === 'changes') return send(res, 200, deps.changes.list('team'));
     if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'changes') {
       if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });
       return send(res, 200, deps.changes.list(seg[2]!));
@@ -620,7 +622,10 @@ export function createServer(deps: ServerDeps): http.Server {
     }
     if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'agreements') {
       if (!personaById(seg[2])) return send(res, 404, { error: 'unknown persona' });
-      return send(res, 200, deps.agreements.accepted(seg[2]));
+      const status = url.searchParams.get('status');
+      if (status === null) return send(res, 200, deps.agreements.accepted(seg[2]));
+      if (status !== 'all') throw new HttpError(400, 'status must be all, or omitted for accepted agreements');
+      return send(res, 200, deps.agreements.all(seg[2]));
     }
     if (method === 'POST' && seg.length === 3 && seg[1] === 'agreements') {
       if (!UUID.test(seg[2])) return send(res, 404, { error: 'unknown agreement' });

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard as Card, Ticket } from '../../../src/types.ts';
+import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard as Card, Ticket } from '../../../src/types.ts';
 import { cardOutcome, mirrorTicket, proposalOutcome, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
 import { Composer } from './Composer.tsx';
 import { OfferGroupCard } from './OfferGroupCard.tsx';
+import { AieCard, type AieAction } from './AieCard.tsx';
 import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
 import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
@@ -33,6 +34,7 @@ interface Props {
   proposals: Record<string, ChangeProposal>;
   feedback: Record<string, FeedbackSession>;
   cards: Record<string, Card>;
+  aieCards: Record<string, AieCardData>;
   scouting: Record<string, ScoutingSession>;
   loaded: boolean;
   /** Ids of the open questions to the developer. */
@@ -46,6 +48,7 @@ interface Props {
   onDiscardOffer: (groupId: string) => void | Promise<void>;
   onDecideProposal: (id: string, action: ProposalAction) => void | Promise<void>;
   onDecideItem: (cardId: string, itemId: string, action: ItemAction) => void | Promise<void>;
+  onDecideAie: (cardId: string, itemId: string, action: AieAction) => void | Promise<void>;
   onCap: (action: CapAction) => void;
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
@@ -96,8 +99,10 @@ interface ItemProps {
   proposals: Record<string, ChangeProposal>;
   feedback: Record<string, FeedbackSession>;
   cards: Record<string, Card>;
+  aieCards: Record<string, AieCardData>;
   scouting: Record<string, ScoutingSession>;
   loaded: boolean;
+  onDecideAie: Props['onDecideAie'];
   onDecideItem: Props['onDecideItem'];
   onDecide: Props['onDecide'];
   onDecideApproval: Props['onDecideApproval'];
@@ -108,7 +113,7 @@ interface ItemProps {
   onOpenTicket: Props['onOpenTicket'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, proposals, feedback, cards, scouting, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onDecideProposal, onDecideItem, onEdit, onOpenTicket }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, proposals, feedback, cards, aieCards, scouting, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onEdit, onOpenTicket }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -135,6 +140,8 @@ function Item({ m, personas, tickets, agreements, approvals, offers, proposals, 
         <FeedbackCard m={m} personas={personas} proposals={proposals} feedback={feedback} loaded={loaded} onDecide={onDecideProposal} onEdit={onEdit} />
       ) : m.kind === 'scouting' ? (
         <ScoutingCard m={m} personas={personas} cards={cards} scouting={scouting} loaded={loaded} onDecide={onDecideItem} />
+      ) : m.kind === 'aie' ? (
+        <AieCard card={m.aieCardId ? aieCards[m.aieCardId] : undefined} loaded={loaded} personas={personas} agreements={agreements} onDecide={onDecideAie} />
       ) : (
         <div class="body">{m.text}</div>
       )}
@@ -218,7 +225,7 @@ export function Chat(props: Props) {
               onOverlap={props.onOverlap}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} proposals={props.proposals} feedback={props.feedback} cards={props.cards} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
           ))}
         </ol>
         {shown.length === 0 && (

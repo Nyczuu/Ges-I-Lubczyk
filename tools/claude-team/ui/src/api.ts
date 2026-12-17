@@ -1,4 +1,4 @@
-import type { Agreement, Approval, Change, ChangeProposal, FeedbackSession, Message, OfferGroup, PersonaEdit, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -73,11 +73,29 @@ export const api = {
   /** Adds or skips one suggested skill; the WS `scouting` event (and `persona` after an add) updates state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
   decideItem: (card: string, item: string, action: 'add' | 'skip') =>
     call<SuggestionCard>('POST', `/api/scouting/cards/${enc(card)}/items/${enc(item)}`, { action }),
+  /** Every AI Engineer card, decided and superseded ones included. */
+  aieCards: () => call<AieCard[]>('GET', '/api/aie/cards'),
+  /** Applies or skips one memory or tuning item; the WS `aie`, `agreement`, `settings` and `persona` events update state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
+  decideAieItem: (card: string, item: string, action: 'apply' | 'skip') =>
+    call<AieCard>('POST', `/api/aie/cards/${enc(card)}/items/${enc(item)}`, { action }),
+  /** Knowledge-base file paths a rule may be promoted into. */
+  knowledgeFiles: () => call<string[]>('GET', '/api/knowledge-files'),
+  /** Promotes an accepted agreement's rule into a knowledge-base file; the WS `agreement` event updates state. 409 when it is no longer accepted. */
+  promote: (persona: string, agreement: string, file: string) =>
+    call<Agreement>('POST', `/api/personas/${enc(persona)}/agreements/${enc(agreement)}/promote`, { file }),
+  /** The live team settings and their defaults. */
+  settings: () => call<TeamSettings & { defaults: TeamSettings }>('GET', '/api/settings'),
+  /** The team-wide change log (AI Engineer tuning), newest first. */
+  settingsChanges: () => call<Change[]>('GET', '/api/settings/changes'),
+  /** One stats record per persona. */
+  stats: () => call<PersonaStatsRecord[]>('GET', '/api/stats'),
   /** Observer runs recorded for a ticket key. */
   runs: (key: string) => call<RunSummary[]>('GET', `/api/runs?ticket=${enc(key)}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${enc(id)}`),
   pending: () => call<Agreement[]>('GET', '/api/agreements?status=pending'),
   accepted: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements`),
+  /** Every agreement of a persona, whatever its status: retired and promoted ones included. */
+  allAgreements: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements?status=all`),
   decide: (id: string, decision: 'accepted' | 'rejected') => call<Agreement>('POST', `/api/agreements/${enc(id)}`, { decision }),
 };
 

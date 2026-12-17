@@ -1231,6 +1231,37 @@ test('a persona re-asking after a compaction shows up in the stats route', async
   } finally { await t.close(); }
 });
 
+test('GET /api/settings/changes returns only the team change log, newest first', async () => {
+  const t = await setup();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/settings/changes')).json(), []);
+    const log = new ChangeLog(t.p.memoryDir);
+    log.append([
+      { persona: 'team', field: 'compactAt', from: '0.7', to: '0.8', by: 'TC-001', at: '2026-01-01T00:00:00.000Z' },
+      { persona: 'bartek', field: 'turnsPerTask', from: '10', to: '12', by: 'you', at: '2026-01-02T00:00:00.000Z' },
+      { persona: 'team', field: 'sweepHours', from: '0', to: '6', by: 'TC-002', at: '2026-01-03T00:00:00.000Z' },
+    ]);
+    const list = (await (await t.call('GET', '/api/settings/changes')).json()) as { persona: string; field: string }[];
+    assert.deepEqual(list.map((c) => [c.persona, c.field]), [['team', 'sweepHours'], ['team', 'compactAt']]);
+  } finally { await t.close(); }
+});
+
+test('GET /api/personas/:id/agreements: accepted by default, every status with status=all, 400 otherwise', async () => {
+  const t = await setup();
+  try {
+    const mk = (rule: string) => t.agreements.propose({ persona: 'bartek', rule, why: 'w', withWhom: 'you', channel: 'dm-bartek' });
+    const a = mk('rule a'); const b = mk('rule b'); mk('rule c');
+    t.agreements.decide(a.id, 'accepted');
+    t.agreements.decide(b.id, 'accepted');
+    t.agreements.retire('bartek', b.id, 'MC-001', 'retired');
+    const rules = async (q: string) => ((await (await t.call('GET', `/api/personas/bartek/agreements${q}`)).json()) as { rule: string }[]).map((x) => x.rule);
+    assert.deepEqual(await rules(''), ['rule a']);
+    assert.deepEqual(await rules('?status=all'), ['rule a', 'rule b', 'rule c']);
+    assert.equal((await t.call('GET', '/api/personas/bartek/agreements?status=pending')).status, 400);
+    assert.equal((await t.call('GET', '/api/personas/nobody/agreements?status=all')).status, 404);
+  } finally { await t.close(); }
+});
+
 // ---- AI Engineer cards (slice 5) ----
 
 test('AI Engineer routes: internal tools, the card list, item decisions, knowledge files and the profile promote', async () => {

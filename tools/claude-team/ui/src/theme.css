@@ -234,3 +234,16 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .install { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
 .install code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; color: var(--txt); background: var(--bg); padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pf .chk { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--sub); }
+
+/* AI Engineer card, agreement promote, settings view */
+.aie .rule { overflow-wrap: anywhere; }
+.aie .merged, .aie .plain { list-style: none; margin: 4px 0; padding: 0; }
+.aie .merged li, .aie .plain li { margin-top: 2px; overflow-wrap: anywhere; }
+.aie .dim, .pf .ag.dim { opacity: 0.55; }
+.aie .v .mono.dim { display: block; font-size: 11px; }
+.pf .promote { margin-top: 4px; align-items: center; }
+.pf .promote select { min-width: 0; max-width: 100%; }
+.pf .ag { overflow-wrap: anywhere; }
+.settings .vals { border-collapse: collapse; width: 100%; font-size: 13px; }
+.settings .vals th, .settings .vals td { text-align: left; padding: 6px 12px 6px 0; vertical-align: top; font-weight: 400; }
+.settings .vals thead th { color: var(--sub); font-size: 12px; }

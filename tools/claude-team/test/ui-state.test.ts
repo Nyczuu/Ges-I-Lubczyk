@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardCards, cardOutcome, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
+import { aieItemOutcome, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { AieCard, Agreement, Approval, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -620,4 +620,110 @@ test('the UI loads every suggestion card, not only pending ones', () => {
   assert.ok(!api.includes('/api/scouting/cards?status=pending'));
   const row = fs.readFileSync(new URL('../ui/src/components/SuggestionCard.tsx', import.meta.url), 'utf8');
   assert.ok(!row.includes("item.status === 'pending' ? 'superseded'"));
+});
+
+// ---- AI Engineer cards, settings and stats (slice 5) ----
+
+const aieCard = (id: string, statuses: ('pending' | 'applied' | 'skipped')[], status: AieCard['status'] = 'pending', at = '2026-12-17T10:05:00.000Z'): AieCard => ({
+  id, key: `MC-${id}`, kind: 'memory', by: 'marta', channel: 'dm-marta', persona: 'bartek', evidence: 'three overlapping rules', status, at,
+  items: statuses.map((st, i) => ({ id: `i${i}`, action: 'retire' as const, agreement: 'a1', why: 'w', status: st })),
+});
+const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 };
+const record = (o: Partial<PersonaStatsRecord> = {}): PersonaStatsRecord => ({
+  persona: 'bartek', turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, ...o,
+});
+
+test('aie events upsert a card by id; settings events replace the settings and keep the defaults', () => {
+  let s = reduce(loaded(), { type: 'aie', card: aieCard('c1', ['pending']) });
+  s = reduce(s, { type: 'aie', card: aieCard('c1', ['pending']) });
+  assert.deepEqual(Object.keys(s.aieCards), ['c1']);
+  s = reduce(s, { type: 'aie', card: aieCard('c1', ['applied'], 'decided') });
+  assert.equal(s.aieCards.c1!.status, 'decided');
+  assert.equal(s.settings, null);
+  s = reduce(s, { type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [], settings: SETTINGS, defaults: SETTINGS, stats: [record({ turns: 3 })] });
+  assert.deepEqual(s.defaults, SETTINGS);
+  s = reduce(s, { type: 'settings', settings: { ...SETTINGS, compactAt: 0.8 } });
+  assert.equal(s.settings!.compactAt, 0.8);
+  assert.deepEqual(s.defaults, SETTINGS);
+  assert.equal(s.stats.bartek!.turns, 3);
+});
+
+test('loaded keeps an aie card that arrived over the socket during the fetch and adds the fetched ones', () => {
+  let s = reduce(loaded(), { type: 'aie', card: aieCard('live', ['pending']) });
+  s = reduce(s, { type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [], aieCards: [aieCard('old', ['applied'], 'decided')] });
+  assert.deepEqual(Object.keys(s.aieCards).sort(), ['live', 'old']);
+});
+
+test('loaded keeps retired and promoted agreements so a merge card can show the rules it merged', () => {
+  const s = reduce(loaded(), {
+    type: 'loaded', personas: [persona('bartek', 'Bartek')], messages: {}, pending: [], accepted: [agreement('a2', 'accepted')],
+    inactive: [agreement('a1', 'retired'), agreement('a3', 'promoted')], tickets: [], questions: [],
+  });
+  assert.deepEqual(Object.keys(s.agreements).sort(), ['a1', 'a2', 'a3']);
+  assert.equal(s.agreements.a1!.status, 'retired');
+});
+
+test('pendingAie counts a card only while it is pending and has a pending item', () => {
+  let s = loaded();
+  const add = (c: AieCard): void => { s = reduce(s, { type: 'aie', card: c }); };
+  add(aieCard('live', ['pending', 'applied'], 'pending', '2026-12-17T10:07:00.000Z'));
+  add(aieCard('older', ['skipped', 'pending'], 'pending', '2026-12-17T10:06:00.000Z'));
+  add(aieCard('done', ['applied', 'skipped'], 'decided'));
+  add(aieCard('sup', ['pending'], 'superseded'));
+  add(aieCard('stale', ['applied'], 'pending'));
+  assert.deepEqual(pendingAie(s).map((c) => c.id), ['older', 'live']);
+});
+
+test('aieItemOutcome labels a decided item and says nothing for a pending one', () => {
+  assert.equal(aieItemOutcome({ status: 'applied' }), 'applied');
+  assert.equal(aieItemOutcome({ status: 'skipped' }), 'skipped');
+  assert.equal(aieItemOutcome({ status: 'pending' }), undefined);
+});
+
+test('mergedRules looks the merged agreements up in every status, retired ones included', () => {
+  const s = reduce(loaded(), {
+    type: 'loaded', personas: [persona('bartek', 'Bartek')], messages: {}, pending: [], accepted: [],
+    inactive: [{ ...agreement('a1', 'retired'), rule: 'Rule one.' }, { ...agreement('a2', 'retired'), rule: 'Rule two.' }], tickets: [], questions: [],
+  });
+  assert.deepEqual(mergedRules(s.agreements, ['a2', 'a1', 'gone']), [
+    { id: 'a2', rule: 'Rule two.', status: 'retired' }, { id: 'a1', rule: 'Rule one.', status: 'retired' }, { id: 'gone', rule: undefined, status: undefined },
+  ]);
+});
+
+test('tuningRow describes a team setting, a persona setting and a compactFocus change', () => {
+  assert.deepEqual(tuningRow({ id: 'i', target: 'team', key: 'compactAt', value: 0.8, from: 0.7, why: 'w', status: 'pending' }), { scope: 'team', key: 'compactAt', from: '0.7', to: '0.8' });
+  assert.deepEqual(tuningRow({ id: 'i', target: 'persona', persona: 'bartek', key: 'turnsPerTask', value: 50, from: 40, why: 'w', status: 'pending' }), { scope: 'bartek', key: 'turnsPerTask', from: '40', to: '50' });
+  const focus = tuningRow({ id: 'i', target: 'persona', persona: 'bartek', key: 'compactFocus', value: { keep: ['a'], drop: ['b'] }, from: { keep: [], drop: ['b', 'c'] }, why: 'w', status: 'pending' });
+  assert.deepEqual(focus, { scope: 'bartek', key: 'compactFocus', lists: true, keep: ['a'], drop: ['b'], wasKeep: [], wasDrop: ['b', 'c'] });
+});
+
+test('avgTurnsPerTicket and asksPerTicket average over the tickets the persona worked on', () => {
+  assert.equal(avgTurnsPerTicket(undefined), undefined);
+  assert.equal(avgTurnsPerTicket(record()), undefined);
+  assert.equal(avgTurnsPerTicket(record({ tickets: { 'GIL-1': 10, 'GIL-2': 5 } })), 7.5);
+  assert.equal(asksPerTicket(record({ tickets: { 'GIL-1': 10, 'GIL-2': 5 }, asks: { 'GIL-1': 3 } })), 1.5);
+  assert.equal(asksPerTicket(record({ asks: { 'GIL-9': 2 } })), undefined);
+});
+
+test('personaStatRows is the five profile numbers in order, with a dash for a persona with no tickets', () => {
+  assert.deepEqual(personaStatRows(undefined).map((r) => r.value), ['0', '0', '–', '–', '0']);
+  const rows = personaStatRows(record({ tickets: { 'GIL-1': 10, 'GIL-2': 5 }, asks: { 'GIL-1': 3 }, compactions: 2, reasked: 1, capStops: 4 }));
+  assert.deepEqual(rows.map((r) => [r.label, r.value]), [
+    ['compactions', '2'], ['re-asked', '1'], ['avg turns per ticket', '7.5'], ['asks per ticket', '1.5'], ['cap stops', '4'],
+  ]);
+});
+
+test('profileAgreements lists accepted agreements first, then retired and promoted ones, never pending or rejected', () => {
+  const a = (id: string, status: Agreement['status'], at: string): Agreement => ({ ...agreement(id, status), at });
+  const rec = Object.fromEntries([a('r', 'retired', '2026-12-01T00:00:00.000Z'), a('p', 'pending', '2026-12-02T00:00:00.000Z'), a('x', 'rejected', '2026-12-02T00:00:00.000Z'),
+    a('b', 'accepted', '2026-12-04T00:00:00.000Z'), a('a', 'accepted', '2026-12-03T00:00:00.000Z'), a('m', 'promoted', '2026-12-05T00:00:00.000Z'),
+    { ...a('o', 'accepted', '2026-12-01T00:00:00.000Z'), persona: 'kasia' }].map((x) => [x.id, x]));
+  assert.deepEqual(profileAgreements(rec, 'bartek').map((x) => x.id), ['a', 'b', 'r', 'm']);
+});
+
+test('the UI loads every AI Engineer card and every agreement status, not only pending or accepted ones', () => {
+  const api = fs.readFileSync(new URL('../ui/src/api.ts', import.meta.url), 'utf8');
+  assert.ok(api.includes("'/api/aie/cards')"));
+  assert.ok(!api.includes('/api/aie/cards?status=pending'));
+  assert.ok(api.includes('agreements?status=all'));
 });

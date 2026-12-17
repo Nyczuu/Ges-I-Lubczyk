@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Change, Effort, FeedbackSession, PersonaEdit, ScoutingSession, Traits } from '../../../src/types.ts';
+import type { Agreement, Change, PersonaStatsRecord, Effort, FeedbackSession, PersonaEdit, ScoutingSession, Traits } from '../../../src/types.ts';
 import { api } from '../api.ts';
 import type { PersonaStats, PersonaView } from '../state.ts';
+import { personaStatRows } from '../state.ts';
 
 interface Props {
   persona: PersonaView;
+  /** The persona's accepted agreements first, then retired and promoted ones (shown dimmed with their status). */
   agreements: Agreement[];
   stats: PersonaStats;
+  /** This persona's AI Engineer record; undefined until stats load. */
+  record: PersonaStatsRecord | undefined;
+  /** Promotes an accepted agreement's rule into a knowledge-base file; the caller reports failures itself. */
+  onPromote: (agreementId: string, file: string) => void | Promise<void>;
+  /** Asks the AI Engineer to review this persona's agreements; undefined when there is no AI Engineer. */
+  onReview?: () => void;
   /** Opens the persona's direct chat. */
   onMessage: () => void;
   /** Asks HR for a clone of this persona; undefined when there is no HR persona or this is HR. */
@@ -41,7 +49,32 @@ function day(at: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toLowerCase();
 }
 
-export function Profile({ persona, agreements, stats, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession }: Props) {
+/** One accepted agreement's promote control: a knowledge-base file and a button, guarded while the call runs. */
+function Promote({ files, onPromote }: { files: string[]; onPromote: (file: string) => void | Promise<void> }) {
+  const [file, setFile] = useState(files[0] ?? '');
+  const [busy, setBusy] = useState(false);
+  if (files.length === 0) return null;
+  const chosen = files.includes(file) ? file : files[0]!;
+  const go = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onPromote(chosen);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="btns promote">
+      <select aria-label="knowledge-base file" value={chosen} onChange={(e) => setFile(e.currentTarget.value)}>
+        {files.map((f) => <option key={f} value={f}>{f}</option>)}
+      </select>
+      <button type="button" class="b sm" disabled={busy} onClick={() => void go()}>promote</button>
+    </div>
+  );
+}
+
+export function Profile({ persona, agreements, stats, record, onPromote, onReview, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession }: Props) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -50,6 +83,7 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
   const [scoutError, setScoutError] = useState('');
   const [scoutBusy, setScoutBusy] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
+  const [files, setFiles] = useState<string[]>([]);
   const [error, setError] = useState('');
   /** Bumped after a rejected edit so uncontrolled inputs remount showing the persona's real value. */
   const [rev, setRev] = useState(0);
@@ -76,6 +110,13 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
     setScoutSkipped(false);
     setScoutError('');
   }, [persona.id]);
+
+  // The files a rule may be promoted into; a failed fetch just hides the controls.
+  useEffect(() => {
+    let live = true;
+    api.knowledgeFiles().then((list) => { if (live) setFiles(list); }, () => {});
+    return () => { live = false; };
+  }, []);
 
   // Reload the log whenever the persona opens or its defaults or traits change, including from another tab.
   const sig = JSON.stringify([persona.model, persona.effort, persona.traits, persona.character, persona.duties]);
@@ -153,13 +194,14 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
           {persona.name}<span>{persona.role}</span>
         </h1>
         <p class="character">{persona.character}</p>
-        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button>{onClone && <button type="button" class="b" onClick={onClone}>clone</button>}</div>
+        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button>{onClone && <button type="button" class="b" onClick={onClone}>clone</button>}{onReview && <button type="button" class="b" onClick={onReview}>review memory with Marta</button>}</div>
         <h2>stats</h2>
         <div class="stats">
           <span><b>{stats.active}</b> active</span>
           <span><b>{stats.withPr}</b> draft prs</span>
           <span><b>{stats.asks}</b> asks waiting</span>
           <span><b>{stats.agreements}</b> agreements</span>
+          {personaStatRows(record).map((r) => <span key={r.label}><b>{r.value}</b> {r.label}</span>)}
         </div>
         {error && <p class="err" role="alert">{error}</p>}
         {onFeedback && (
@@ -271,14 +313,15 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
         </div>
       </section>
       <section>
-        <h2>agreements · {agreements.length}</h2>
+        <h2>agreements · {agreements.filter((a) => a.status === 'accepted').length}</h2>
         {agreements.length === 0 && <p class="empty">no accepted agreements yet.</p>}
         <ul>
           {agreements.map((a) => (
-            <li key={a.id} class="ag">
+            <li key={a.id} class={`ag${a.status === 'accepted' ? '' : ' dim'}`}>
               <div>{a.rule}</div>
               <div class="y">because {a.why}</div>
-              <div class="src">with {a.withWhom} · {a.channel} · {day(a.at)}</div>
+              <div class="src">with {a.withWhom} · {a.channel} · {day(a.at)}{a.status !== 'accepted' && ` · ${a.status}`}</div>
+              {a.status === 'accepted' && <Promote files={files} onPromote={(file) => onPromote(a.id, file)} />}
             </li>
           ))}
         </ul>

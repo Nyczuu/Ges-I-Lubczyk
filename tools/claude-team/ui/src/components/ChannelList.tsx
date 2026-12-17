@@ -22,11 +22,13 @@ interface Props {
   /** Scouting sessions, newest first; empty to hide the group. */
   scouting: ScoutingSession[];
   onSelectScouting: (s: ScoutingSession) => void;
+  /** Persona ids whose direct channel holds a card that waits on the developer (the AI Engineer's). */
+  waitingPersonas?: ReadonlySet<string>;
   filterRef: Ref<HTMLInputElement>;
 }
 
 export function ChannelList(props: Props) {
-  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, filterRef } = props;
+  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, waitingPersonas, filterRef } = props;
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
   const shown = q ? personas.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) : personas;
@@ -144,16 +146,17 @@ export function ChannelList(props: Props) {
         {shown.map((p) => {
           const working = status[p.id]?.status === 'working';
           const isUnread = unread[p.channel] === true;
+          const waits = waitingPersonas?.has(p.id) === true;
           return (
             <li key={p.id}>
               <button
                 type="button"
                 class={`c${p.channel === selected ? ' on' : ''}`}
                 aria-current={p.channel === selected ? 'true' : undefined}
-                aria-label={`${p.name}, ${p.role}${working ? ', working' : ''}${isUnread ? ', unread' : ''}`}
+                aria-label={`${p.name}, ${p.role}${working ? ', working' : ''}${waits ? ', waiting on you' : ''}${isUnread ? ', unread' : ''}`}
                 onClick={() => onSelect(p)}
               >
-                <span class={`st${working ? ' busy' : ''}`} aria-hidden="true" />
+                <span class={`st${working || waits ? ' busy' : ''}`} aria-hidden="true" />
                 {p.name}
                 {isUnread && <span class="u" aria-hidden="true" />}
               </button>

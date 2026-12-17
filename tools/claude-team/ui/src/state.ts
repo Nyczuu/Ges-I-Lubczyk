@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -36,6 +36,13 @@ export interface UiState {
   scouting: Record<string, ScoutingSession>;
   /** Every suggestion card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
   cards: Record<string, SuggestionCard>;
+  /** Every AI Engineer card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
+  aieCards: Record<string, AieCard>;
+  /** The team settings and their defaults; null until the first load. */
+  settings: TeamSettings | null;
+  defaults: TeamSettings | null;
+  /** Per-persona stats by persona id; refreshed when the team view opens. */
+  stats: Record<string, PersonaStatsRecord>;
   /** True once the first `loaded` action has been applied, so a group missing from `offers` is known to be closed. */
   loaded: boolean;
   unread: Record<string, boolean>;
@@ -56,7 +63,11 @@ export type UiAction =
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
     tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
     scouting?: ScoutingSession[]; cards?: SuggestionCard[];
+    aieCards?: AieCard[]; settings?: TeamSettings; defaults?: TeamSettings; stats?: PersonaStatsRecord[];
+    /** Retired and promoted agreements (the rest of `status=all`): a merge card shows the rules it merged. */
+    inactive?: Agreement[];
   }
+  | { type: 'stats'; stats: PersonaStatsRecord[] }
   | { type: 'pending'; pending: Agreement[] }
   | { type: 'approvals'; approvals: Approval[] }
   | { type: 'open'; channel: string }
@@ -64,7 +75,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, aieCards: {}, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -259,7 +270,7 @@ export function pendingCards(s: Pick<UiState, 'cards' | 'scouting'>): Suggestion
  * What a card row shows once it has no buttons: `added` or `skipped`, or nothing for an item left pending, since its
  * card was superseded and says so once.
  */
-export function itemOutcome(item: SuggestionCard['items'][number]): string | undefined {
+export function itemOutcome(item: { status: string }): string | undefined {
   return item.status === 'pending' ? undefined : item.status;
 }
 
@@ -271,6 +282,79 @@ export function scoutingSessions(s: Pick<UiState, 'scouting'>): ScoutingSession[
 /** The outcome of a session's card when the card itself is not in state (decided before this page loaded). */
 export function cardOutcome(s: Pick<UiState, 'scouting'>, session: string): string | undefined {
   return s.scouting[session]?.status === 'closed' ? 'closed' : undefined;
+}
+
+/** True while some item of the card still waits on the developer. */
+const hasPendingAieItem = (c: AieCard): boolean => c.items.some((i) => i.status === 'pending');
+
+/** AI Engineer cards still waiting on the developer, oldest first. A decided or superseded card no longer waits. */
+export function pendingAie(s: Pick<UiState, 'aieCards'>): AieCard[] {
+  return Object.values(s.aieCards)
+    .filter((c) => c.status === 'pending' && hasPendingAieItem(c))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** What an AI Engineer item shows once it has no buttons: `applied` or `skipped`, or nothing for one left pending. */
+export function aieItemOutcome(item: { status: string }): string | undefined {
+  return item.status === 'pending' ? undefined : item.status;
+}
+
+/** The rules a merge item folds together. Looked up among every agreement seen, because after the apply they are retired. */
+export function mergedRules(agreements: Record<string, Agreement>, ids: string[]): { id: string; rule: string | undefined; status: Agreement['status'] | undefined }[] {
+  return ids.map((id) => ({ id, rule: agreements[id]?.rule, status: agreements[id]?.status }));
+}
+
+export type TuningRow =
+  | { scope: string; key: string; from: string; to: string; lists?: undefined }
+  | { scope: string; key: 'compactFocus'; lists: true; keep: string[]; drop: string[]; wasKeep: string[]; wasDrop: string[] };
+
+/** One tuning item as display parts: `scope` is `team` or a persona id. */
+export function tuningRow(item: TuningItem): TuningRow {
+  const scope = item.target === 'team' ? 'team' : item.persona;
+  if (item.key === 'compactFocus') {
+    const v = item.value as { keep: string[]; drop: string[] };
+    const f = item.from as { keep: string[]; drop: string[] };
+    return { scope, key: 'compactFocus', lists: true, keep: v.keep, drop: v.drop, wasKeep: f.keep, wasDrop: f.drop };
+  }
+  return { scope, key: item.key, from: String(item.from), to: String(item.value) };
+}
+
+export type { MemoryItem };
+
+/** A persona's agreements for its profile: accepted ones first, then retired and promoted ones (dimmed there). Pending and rejected ones are not shown. */
+export function profileAgreements(agreements: Record<string, Agreement>, persona: string): Agreement[] {
+  const mine = Object.values(agreements).filter((a) => a.persona === persona);
+  const by = (a: Agreement, b: Agreement): number => a.at.localeCompare(b.at);
+  return [
+    ...mine.filter((a) => a.status === 'accepted').sort(by),
+    ...mine.filter((a) => a.status === 'retired' || a.status === 'promoted').sort(by),
+  ];
+}
+
+const tickets = (r: PersonaStatsRecord): number => Object.keys(r.tickets).length;
+const sum = (o: Record<string, number>): number => Object.values(o).reduce((a, b) => a + b, 0);
+
+/** Turns per ticket the persona worked on; undefined when it has worked on none. */
+export function avgTurnsPerTicket(r: PersonaStatsRecord | undefined): number | undefined {
+  return r && tickets(r) > 0 ? sum(r.tickets) / tickets(r) : undefined;
+}
+
+/** Questions to the developer per ticket the persona worked on; undefined when it has worked on none. */
+export function asksPerTicket(r: PersonaStatsRecord | undefined): number | undefined {
+  return r && tickets(r) > 0 ? sum(r.asks) / tickets(r) : undefined;
+}
+
+const oneDecimal = (n: number | undefined): string => (n === undefined ? '–' : String(Math.round(n * 10) / 10));
+
+/** The profile's AI Engineer numbers, in display order. A persona with no record yet reads zeros and dashes. */
+export function personaStatRows(r: PersonaStatsRecord | undefined): { label: string; value: string }[] {
+  return [
+    { label: 'compactions', value: String(r?.compactions ?? 0) },
+    { label: 're-asked', value: String(r?.reasked ?? 0) },
+    { label: 'avg turns per ticket', value: oneDecimal(avgTurnsPerTicket(r)) },
+    { label: 'asks per ticket', value: oneDecimal(asksPerTicket(r)) },
+    { label: 'cap stops', value: String(r?.capStops ?? 0) },
+  ];
 }
 
 function byId<T extends { id: string }>(list: T[]): Record<string, T> {
@@ -294,7 +378,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
         personas: e.personas,
         messages,
         pending: e.pending,
-        agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
+        agreements: { ...s.agreements, ...byId(e.inactive ?? []), ...byId(e.accepted), ...byId(e.pending) },
         approvals: withPending(s.approvals, e.approvals ?? []),
         offers: withPendingOffers(s.offers, e.offers ?? []),
         feedback: { ...s.feedback, ...byId(e.feedback ?? []) },
@@ -302,6 +386,10 @@ export function reduce(s: UiState, e: UiAction): UiState {
         scouting: { ...s.scouting, ...byId(e.scouting ?? []) },
         // The fetched list is every card; one that arrived over the socket during the fetch stays.
         cards: { ...s.cards, ...byId(e.cards ?? []) },
+        aieCards: { ...s.aieCards, ...byId(e.aieCards ?? []) },
+        settings: e.settings ?? s.settings,
+        defaults: e.defaults ?? s.defaults,
+        stats: e.stats ? { ...s.stats, ...Object.fromEntries(e.stats.map((r) => [r.persona, r])) } : s.stats,
         loaded: true,
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
@@ -355,8 +443,11 @@ export function reduce(s: UiState, e: UiAction): UiState {
         cards: e.card ? { ...s.cards, [e.card.id]: e.card } : s.cards,
       };
     case 'aie':
+      return { ...s, aieCards: { ...s.aieCards, [e.card.id]: e.card } };
     case 'settings':
-      return s; // Task 6 fills these in.
+      return { ...s, settings: e.settings };
+    case 'stats':
+      return { ...s, stats: { ...s.stats, ...Object.fromEntries(e.stats.map((r) => [r.persona, r])) } };
     case 'persona': {
       // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;

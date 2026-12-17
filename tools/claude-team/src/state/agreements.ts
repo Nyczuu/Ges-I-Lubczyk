@@ -66,6 +66,11 @@ export class AgreementStore {
     return this.read(persona).filter((a) => a.status === 'accepted');
   }
 
+  /** Every agreement of the persona, whatever its status. */
+  all(persona: string): Agreement[] {
+    return this.read(persona);
+  }
+
   /** Record an agreement the developer already accepted elsewhere (an AI Engineer merge). */
   addAccepted(o: { persona: string; rule: string; why: string; withWhom: string; channel: string }): Agreement {
     const agreement: Agreement = { ...o, id: randomUUID(), at: new Date().toISOString(), status: 'accepted' };

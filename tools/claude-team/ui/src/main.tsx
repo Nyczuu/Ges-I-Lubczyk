@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import type { ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, feedbackSessions, initialState, pendingApprovals, pendingCards, pendingOffers, pendingProposals, personaStats, reduce, scoutingSessions, waitsOnYou } from './state.ts';
+import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingOffers, pendingProposals, personaStats, reduce, scoutingSessions, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -11,6 +11,8 @@ import type { ProposalAction } from './components/ChangeCard.tsx';
 import { Chat } from './components/Chat.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
+import { Settings } from './components/Settings.tsx';
+import type { AieAction } from './components/AieCard.tsx';
 import type { ItemAction } from './components/SuggestionCard.tsx';
 import { Rail, type View } from './components/Rail.tsx';
 import { RunDetails } from './components/RunDetails.tsx';
@@ -37,16 +39,24 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards] = await Promise.all([
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, settingsNow, stats] = await Promise.all([
         api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.cards(),
+        api.aieCards(), api.settings(), api.stats(),
       ]);
       const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id)];
-      const [lists, accepted] = await Promise.all([
+      const [lists, perPersona] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
-        Promise.all(personas.map((p) => api.accepted(p.id))),
+        // Every status: a merge card shows rules that are retired by now, and the profile dims retired and promoted ones.
+        Promise.all(personas.map((p) => api.allAgreements(p.id))),
       ]);
       const messages = Object.fromEntries(channels.map((c, i) => [c, lists[i]]));
-      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals, offers, feedback, proposals, scouting, cards });
+      const everyAgreement = perPersona.flat();
+      const { defaults, ...settings } = settingsNow;
+      dispatch({
+        type: 'loaded', personas, messages, pending, accepted: everyAgreement.filter((a) => a.status === 'accepted'),
+        inactive: everyAgreement.filter((a) => a.status === 'retired' || a.status === 'promoted'),
+        tickets, questions, approvals, offers, feedback, proposals, scouting, cards, aieCards, settings, defaults, stats,
+      });
       setError('');
     } catch (e) {
       setError(`could not load: ${(e as Error).message}`);
@@ -80,6 +90,9 @@ function App() {
   const proposals = useMemo(() => pendingProposals(s), [s.proposals, s.feedback]);
   const sessions = useMemo(() => feedbackSessions(s), [s.feedback]);
   const cards = useMemo(() => pendingCards(s), [s.cards, s.scouting]);
+  const aieCards = useMemo(() => pendingAie(s), [s.aieCards]);
+  const aieWaiting = useMemo(() => new Set(aieCards.map((c) => c.by)), [aieCards]);
+  const aie = s.personas.find((p) => p.role === 'AI Engineer');
   const scoutings = useMemo(() => scoutingSessions(s), [s.scouting]);
   const hr = s.personas.find((p) => p.role === 'HR');
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
@@ -92,6 +105,14 @@ function App() {
     api.runs(ticketKey).then((list) => { if (live) setRunCount(list.length); }, () => {});
     return () => { live = false; };
   }, [ticketKey]);
+
+  // Stats have no event: refetch when a view that shows them opens or the shown persona changes.
+  useEffect(() => {
+    if (view !== 'team') return;
+    let live = true;
+    api.stats().then((stats) => { if (live) dispatch({ type: 'stats', stats }); }, () => {});
+    return () => { live = false; };
+  }, [view, profileId]);
 
   const runsFrom = useRef<View>('chats');
   const openRuns = useCallback((id: string) => {
@@ -128,10 +149,10 @@ function App() {
         gAt.current = Date.now();
         return;
       }
-      if (plain && (key === 'b' || key === 'i') && Date.now() - gAt.current <= 1000) {
+      if (plain && (key === 'b' || key === 'i' || key === 's') && Date.now() - gAt.current <= 1000) {
         gAt.current = 0;
         e.preventDefault();
-        setView(key === 'b' ? 'board' : 'inbox');
+        setView(key === 'b' ? 'board' : key === 'i' ? 'inbox' : 'settings');
         return;
       }
       gAt.current = 0;
@@ -246,6 +267,49 @@ function App() {
     }
   }, [load]);
 
+  const decideAie = useCallback(async (cardId: string, itemId: string, action: AieAction) => {
+    try {
+      // The WS `aie`, `agreement`, `settings` and `persona` events update state; nothing to apply here.
+      await api.decideAieItem(cardId, itemId, action);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Decided elsewhere or its target is gone: reload so the row drops its buttons.
+        setError(e.message);
+        void load();
+      } else {
+        // A 422 (the persona file layout cannot be edited) carries the step that failed; the row stays pending.
+        setError(`could not ${action}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
+  const promote = useCallback(async (persona: string, agreementId: string, file: string) => {
+    try {
+      // The WS `agreement` event updates state.
+      await api.promote(persona, agreementId, file);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        setError(e.message);
+        void load();
+      } else {
+        setError(`could not promote: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
+  const review = useCallback(async (name: string) => {
+    if (!aie) return;
+    try {
+      await api.send(aie.channel, `Review ${name}'s agreements.`);
+      setError('');
+      openChat(aie.channel);
+    } catch (e) {
+      setError(`could not send: ${(e as Error).message}`);
+    }
+  }, [aie, openChat]);
+
   const startScouting = useCallback(async (persona: string, text: string, includeSkipped: boolean) => {
     try {
       const created = await api.startScouting([persona], text, includeSkipped);
@@ -306,13 +370,14 @@ function App() {
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || s.questions.length > 0} onView={setView} />
-      {view !== 'inbox' && view !== 'board' && view !== 'runs' && (
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || aieCards.length > 0 || s.questions.length > 0} onView={setView} />
+      {view !== 'inbox' && view !== 'board' && view !== 'runs' && view !== 'settings' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
           personas={s.personas}
           tickets={view === 'chats' ? tickets : []}
           waiting={waiting}
+          waitingPersonas={aieWaiting}
           status={s.status}
           unread={s.unread}
           selected={view === 'team' ? `dm-${profileId}` : channel}
@@ -334,6 +399,8 @@ function App() {
           feedback={s.feedback}
           cards={cards}
           scouting={s.scouting}
+          aieCards={aieCards}
+          agreements={s.agreements}
           questions={s.questions}
           tickets={s.tickets}
           personas={s.personas}
@@ -345,6 +412,7 @@ function App() {
           onDecideProposal={decideProposal}
           onEditProposal={(p: ChangeProposal) => openChat(p.session)}
           onDecideItem={decideItem}
+          onDecideAie={decideAie}
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
@@ -372,6 +440,7 @@ function App() {
           proposals={s.proposals}
           feedback={s.feedback}
           cards={s.cards}
+          aieCards={s.aieCards}
           scouting={s.scouting}
           loaded={s.loaded}
           openQuestions={openQuestions}
@@ -383,6 +452,7 @@ function App() {
           onDiscardOffer={discardOffer}
           onDecideProposal={decideProposal}
           onDecideItem={decideItem}
+          onDecideAie={decideAie}
           onCap={cap}
           onGate={gate}
           onOverlap={overlap}
@@ -391,11 +461,15 @@ function App() {
           onRuns={() => ticket && openRuns(ticket.id)}
         />
       )}
+      {view === 'settings' && <Settings settings={s.settings} defaults={s.defaults} />}
       {view === 'team' && profile && (
         <Profile
           persona={profile}
-          agreements={Object.values(s.agreements).filter((a) => a.persona === profile.id && a.status === 'accepted')}
+          agreements={profileAgreements(s.agreements, profile.id)}
           stats={personaStats(s, profile.id)}
+          record={s.stats[profile.id]}
+          onPromote={(agreementId, file) => promote(profile.id, agreementId, file)}
+          onReview={aie && aie.id !== profile.id ? () => void review(profile.name) : undefined}
           onMessage={() => openChat(profile.channel)}
           onClone={hr && hr.id !== profile.id ? () => void clone(profile.name, profile.role) : undefined}
           onFeedback={hr && hr.id !== profile.id ? (text) => startFeedback(profile.id, text) : undefined}
