@@ -225,6 +225,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, tickets: { ...s.tickets, [e.ticket.id]: e.ticket } };
     case 'approval':
       return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
+    case 'offer':
+      return s; // handled by the hiring UI in a later task
     case 'persona': {
       // Replace the persona by id; the event may carry no channel, so the known one stays.
       const { file: _file, ...rest } = e.persona;

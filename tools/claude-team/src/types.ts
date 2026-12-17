@@ -16,7 +16,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -31,6 +31,7 @@ export interface Message {
   escalatedFrom?: string;      // question rerouted to 'you'
   card?: 'cap' | 'gate' | 'overlap';  // set on system cards (kind 'team', type 'question', to 'you')
   approvalId?: string;         // kind 'approval'
+  offerGroup?: string;         // kind 'offer': OfferGroup id
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -82,4 +83,31 @@ export type TeamEvent =
   | { type: 'agreement'; agreement: Agreement }
   | { type: 'ticket'; ticket: Ticket }
   | { type: 'approval'; approval: Approval }
-  | { type: 'persona'; persona: Persona };
+  | { type: 'persona'; persona: Persona }
+  | { type: 'offer'; group: OfferGroup };
+export interface SkillEntry {
+  name: string;            // what a persona puts in `uses`: '<skill>' for repo, '<plugin>:<skill>' for plugins
+  kind: 'skill' | 'agent';
+  source: string;          // 'repo' or 'plugin:<plugin>@<marketplace>'
+  description: string;     // frontmatter description, single line, max 300 chars
+}
+export interface PersonaDraft {
+  id: string; name: string; role: string; model: string; effort: Effort;
+  tools: string[]; uses: string[]; traits: Traits;
+  compactFocus: { keep: string[]; drop: string[] };
+  character: string; duties: string;
+}
+export interface Candidate {
+  draft: PersonaDraft;
+  pitch: string;                    // one line: how this candidate differs from the others
+  reasons: Record<string, string>;  // uses entry -> why this role needs it (one per uses entry)
+  skills: { name: string; source: string | null; installed: boolean }[];  // one per uses entry, filled by the backend from the catalog
+  warnings: string[];
+}
+export interface OfferGroup {
+  id: string; by: string; channel: string; request: string;  // request: the developer message it answers (<= 300 chars)
+  candidates: Candidate[];          // 2..3
+  status: 'pending' | 'hired' | 'discarded' | 'superseded';
+  hired?: string;                   // draft id of the hired candidate
+  at: string;
+}
