@@ -48,7 +48,9 @@ test('handoff contracts end the duties of piotr, ola and tomek', () => {
   const ps = loadPersonas('personas');
   const duties = (id: string) => ps.find((p) => p.id === id)!.duties;
   assert.match(duties('piotr'), /Handoff contract: to PO, the goal in the developer's words and links to related tickets\.$/);
-  assert.match(duties('ola'), /Handoff contract: to TechLead, the spec at Status Ready \(`ref` = the spec file\) plus the open questions in `open`\.$/);
+  assert.match(duties('ola'), /Handoff contract: to TechLead, the spec at Status Ready, or Draft after two intake rounds \(`ref` = the spec file\), plus the open questions and assumed decisions in `open`\.$/);
+  assert.ok(duties('ola').includes('Runs at most two `spec-intake` rounds per ticket.'));
+  assert.ok(duties('ola').includes('`Assumed (verify later): <decision>, following <source>`'));
   assert.match(duties('tomek'), /Handoff contract: to PM, the refined spec \(`ref`\) plus the decisions taken\.$/);
   assert.match(duties('ada'), /never edits files\.$/);
   assert.ok(duties('piotr').includes('When handing off to the PO before any artefact exists, `ref` is the ticket channel id (for example `gil-006`).'));

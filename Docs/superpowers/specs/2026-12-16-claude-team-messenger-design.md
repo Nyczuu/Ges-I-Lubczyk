@@ -432,6 +432,10 @@ session**: a channel with HR, the persona and the developer, run by an HR skill 
 - **Feedback** on a persona goes through an HR feedback session in SBI form, ending in one change card.
 - **Autonomy after Gate C:** draft PR without asking; out-of-allowlist tool calls are asked of the
   developer; a draft per-ticket turn cap now, optimisation owned by the AI Engineer persona.
+- **PO spec intake is capped at two rounds** (found in the 2a smoke: the PO kept asking the developer
+  and never handed off). After two rounds the PO hands off a Draft with the gaps in `open`. Before
+  asking, the PO looks for a precedent (earlier specs, the knowledge base, the closest case in code),
+  follows the convention and records it as `Assumed (verify later)` instead of asking.
 
 ## What is left to the builder
 
