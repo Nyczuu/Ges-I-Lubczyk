@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Stage, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -32,6 +32,10 @@ export interface UiState {
   feedback: Record<string, FeedbackSession>;
   /** Every change card the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
   proposals: Record<string, ChangeProposal>;
+  /** Every scouting session the UI has seen, by channel id (`sc-001`). */
+  scouting: Record<string, ScoutingSession>;
+  /** Every suggestion card the UI has seen, by id; cards with a pending item are listed in Needs you. */
+  cards: Record<string, SuggestionCard>;
   /** True once the first `loaded` action has been applied, so a group missing from `offers` is known to be closed. */
   loaded: boolean;
   unread: Record<string, boolean>;
@@ -51,6 +55,7 @@ export type UiAction =
   | {
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
     tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
+    scouting?: ScoutingSession[]; cards?: SuggestionCard[];
   }
   | { type: 'pending'; pending: Agreement[] }
   | { type: 'approvals'; approvals: Approval[] }
@@ -59,7 +64,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -240,6 +245,33 @@ export function proposalOutcome(s: Pick<UiState, 'feedback'>, session: string): 
   return status === 'closed' ? 'closed (no change)' : undefined;
 }
 
+/** True while some item of the card still waits on the developer. */
+const hasPendingItem = (c: SuggestionCard): boolean => c.items.some((i) => i.status === 'pending');
+
+/** Suggestion cards still waiting on the developer, oldest first. A card whose session is known to be closed no longer waits. */
+export function pendingCards(s: Pick<UiState, 'cards' | 'scouting'>): SuggestionCard[] {
+  return Object.values(s.cards)
+    .filter((c) => hasPendingItem(c) && s.scouting[c.session]?.status !== 'closed')
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** The fetched list is every card with a pending item: a known one missing from it was decided meanwhile. */
+function withPendingCards(known: Record<string, SuggestionCard>, fetched: SuggestionCard[]): Record<string, SuggestionCard> {
+  const now = byId(fetched);
+  const kept = Object.fromEntries(Object.entries(known).filter(([id, c]) => !hasPendingItem(c) || id in now));
+  return { ...kept, ...now };
+}
+
+/** Scouting sessions, newest first, for the channel list. */
+export function scoutingSessions(s: Pick<UiState, 'scouting'>): ScoutingSession[] {
+  return Object.values(s.scouting).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+}
+
+/** The outcome of a session's card when the card itself is not in state (decided before this page loaded). */
+export function cardOutcome(s: Pick<UiState, 'scouting'>, session: string): string | undefined {
+  return s.scouting[session]?.status === 'closed' ? 'closed' : undefined;
+}
+
 function byId<T extends { id: string }>(list: T[]): Record<string, T> {
   return Object.fromEntries(list.map((a) => [a.id, a]));
 }
@@ -266,6 +298,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         offers: withPendingOffers(s.offers, e.offers ?? []),
         feedback: { ...s.feedback, ...byId(e.feedback ?? []) },
         proposals: withPendingProposals(s.proposals, e.proposals ?? []),
+        scouting: { ...s.scouting, ...byId(e.scouting ?? []) },
+        cards: withPendingCards(s.cards, e.cards ?? []),
         loaded: true,
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
@@ -313,7 +347,11 @@ export function reduce(s: UiState, e: UiAction): UiState {
         proposals: e.proposal ? { ...s.proposals, [e.proposal.id]: e.proposal } : s.proposals,
       };
     case 'scouting':
-      return s; // the scouting UI state lands with a later slice 4c task; the event is only typed here
+      return {
+        ...s,
+        scouting: { ...s.scouting, [e.session.id]: e.session },
+        cards: e.card ? { ...s.cards, [e.card.id]: e.card } : s.cards,
+      };
     case 'persona': {
       // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;

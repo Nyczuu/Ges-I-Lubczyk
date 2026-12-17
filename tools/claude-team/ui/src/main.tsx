@@ -1,8 +1,8 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import type { ChangeProposal, FeedbackSession, Message, OfferGroup } from '../../src/types.ts';
+import type { ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, feedbackSessions, initialState, pendingApprovals, pendingOffers, pendingProposals, personaStats, reduce, waitsOnYou } from './state.ts';
+import { feedMode, feedbackSessions, initialState, pendingApprovals, pendingCards, pendingOffers, pendingProposals, personaStats, reduce, scoutingSessions, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -11,6 +11,7 @@ import type { ProposalAction } from './components/ChangeCard.tsx';
 import { Chat } from './components/Chat.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
+import type { ItemAction } from './components/SuggestionCard.tsx';
 import { Rail, type View } from './components/Rail.tsx';
 import { RunDetails } from './components/RunDetails.tsx';
 import type { CapAction, OverlapAction } from './components/TeamMessage.tsx';
@@ -36,16 +37,16 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals] = await Promise.all([
-        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(),
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards] = await Promise.all([
+        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.pendingCards(),
       ]);
-      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id)];
+      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id)];
       const [lists, accepted] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
         Promise.all(personas.map((p) => api.accepted(p.id))),
       ]);
       const messages = Object.fromEntries(channels.map((c, i) => [c, lists[i]]));
-      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals, offers, feedback, proposals });
+      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals, offers, feedback, proposals, scouting, cards });
       setError('');
     } catch (e) {
       setError(`could not load: ${(e as Error).message}`);
@@ -67,16 +68,19 @@ function App() {
 
   const ticket = s.tickets[channel];
   const session = ticket ? undefined : s.feedback[channel];
-  const chat = ticket || session ? undefined : s.personas.find((p) => p.channel === channel);
+  const scoutingSession = ticket || session ? undefined : s.scouting[channel];
+  const chat = ticket || session || scoutingSession ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
   const runsFor = s.tickets[runsTicket];
-  const openChannel = view === 'chats' && (chat || ticket || session) ? channel : '';
+  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
   const offers = useMemo(() => pendingOffers(s), [s.offers]);
   const proposals = useMemo(() => pendingProposals(s), [s.proposals, s.feedback]);
   const sessions = useMemo(() => feedbackSessions(s), [s.feedback]);
+  const cards = useMemo(() => pendingCards(s), [s.cards, s.scouting]);
+  const scoutings = useMemo(() => scoutingSessions(s), [s.scouting]);
   const hr = s.personas.find((p) => p.role === 'HR');
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
@@ -225,6 +229,35 @@ function App() {
     }
   }, [load, openChat]);
 
+  const decideItem = useCallback(async (cardId: string, itemId: string, action: ItemAction) => {
+    try {
+      // The WS `scouting` event (and `persona` after an add) updates state; nothing to apply here.
+      await api.decideItem(cardId, itemId, action);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Decided elsewhere or its session ended: reload so the row drops its buttons.
+        setError(e.message);
+        void load();
+      } else {
+        // A 422 (the persona file layout cannot be edited) carries the step that failed; the row stays pending.
+        setError(`could not ${action}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
+  const startScouting = useCallback(async (persona: string, text: string, includeSkipped: boolean) => {
+    try {
+      const created = await api.startScouting([persona], text, includeSkipped);
+      setError('');
+      dispatch({ type: 'scouting', session: created });
+      openChat(created.id);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) void load();
+      throw e;
+    }
+  }, [load, openChat]);
+
   const send = useCallback(async (text: string, replyTo?: string) => {
     if (!openChannel) return;
     try {
@@ -267,13 +300,13 @@ function App() {
   const gate = useCallback(() => answerCard('approve', (id) => api.gate(id, 'approve')), [answerCard]);
   const overlap = useCallback((action: OverlapAction) => answerCard(action, (id) => api.overlap(id, action)), [answerCard]);
 
-  const working = ticket || session
-    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id))
+  const working = ticket || session || scoutingSession
+    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id ?? scoutingSession?.id))
     : chat !== undefined && s.status[chat.id]?.status === 'working' && s.status[chat.id]?.channel === chat.channel;
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && view !== 'board' && view !== 'runs' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
@@ -287,6 +320,8 @@ function App() {
           onSelectTicket={(t) => openChat(t.id)}
           sessions={view === 'chats' ? sessions : []}
           onSelectSession={(x: FeedbackSession) => openChat(x.id)}
+          scouting={view === 'chats' ? scoutings : []}
+          onSelectScouting={(x: ScoutingSession) => openChat(x.id)}
           filterRef={filterRef}
         />
       )}
@@ -297,6 +332,8 @@ function App() {
           offers={offers}
           proposals={proposals}
           feedback={s.feedback}
+          cards={cards}
+          scouting={s.scouting}
           questions={s.questions}
           tickets={s.tickets}
           personas={s.personas}
@@ -307,6 +344,7 @@ function App() {
           onEditOffer={(g: OfferGroup) => openChat(g.channel)}
           onDecideProposal={decideProposal}
           onEditProposal={(p: ChangeProposal) => openChat(p.session)}
+          onDecideItem={decideItem}
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
@@ -314,12 +352,13 @@ function App() {
       {view === 'runs' && (runsFor
         ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => (runsFrom.current === 'board' ? setView('board') : openChat(runsFor.id))} />
         : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}
-      {view === 'chats' && (chat || ticket || session) && (
+      {view === 'chats' && (chat || ticket || session || scoutingSession) && (
         <Chat
           key={channel}
           persona={chat}
           ticket={ticket}
           session={session}
+          scoutingSession={scoutingSession}
           personas={s.personas}
           tickets={s.tickets}
           messages={s.messages[channel] ?? []}
@@ -332,6 +371,8 @@ function App() {
           offers={s.offers}
           proposals={s.proposals}
           feedback={s.feedback}
+          cards={s.cards}
+          scouting={s.scouting}
           loaded={s.loaded}
           openQuestions={openQuestions}
           focusId={focusId}
@@ -341,6 +382,7 @@ function App() {
           onHire={hire}
           onDiscardOffer={discardOffer}
           onDecideProposal={decideProposal}
+          onDecideItem={decideItem}
           onCap={cap}
           onGate={gate}
           onOverlap={overlap}
@@ -359,6 +401,8 @@ function App() {
           onFeedback={hr && hr.id !== profile.id ? (text) => startFeedback(profile.id, text) : undefined}
           session={sessions.find((x) => x.persona === profile.id && (x.status === 'open' || x.status === 'proposed'))}
           onOpenSession={(id) => openChat(id)}
+          onScout={(text, includeSkipped) => startScouting(profile.id, text, includeSkipped)}
+          scoutingSession={scoutings.find((x) => x.personas.includes(profile.id) && x.status !== 'closed')}
           onEdited={(p) => dispatch({ type: 'persona', persona: { ...p, file: '' } })}
         />
       )}

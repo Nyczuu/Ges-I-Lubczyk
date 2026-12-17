@@ -1,6 +1,6 @@
 import type { Ref } from 'preact';
 import { useState } from 'preact/hooks';
-import type { FeedbackSession, Ticket } from '../../../src/types.ts';
+import type { FeedbackSession, ScoutingSession, Ticket } from '../../../src/types.ts';
 import type { PersonaStatus, PersonaView } from '../state.ts';
 
 interface Props {
@@ -19,11 +19,14 @@ interface Props {
   /** Feedback sessions, newest first; empty to hide the group. */
   sessions: FeedbackSession[];
   onSelectSession: (s: FeedbackSession) => void;
+  /** Scouting sessions, newest first; empty to hide the group. */
+  scouting: ScoutingSession[];
+  onSelectScouting: (s: ScoutingSession) => void;
   filterRef: Ref<HTMLInputElement>;
 }
 
 export function ChannelList(props: Props) {
-  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, filterRef } = props;
+  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, filterRef } = props;
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
   const shown = q ? personas.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) : personas;
@@ -31,6 +34,10 @@ export function ChannelList(props: Props) {
 
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const shownSessions = q ? sessions.filter((x) => x.key.toLowerCase().includes(q) || nameOf(x.persona).toLowerCase().includes(q)) : sessions;
+
+  const shownScouting = q
+    ? scouting.filter((x) => x.key.toLowerCase().includes(q) || x.personas.some((id) => nameOf(id).toLowerCase().includes(q)))
+    : scouting;
 
   return (
     <nav class="list" aria-label="channels">
@@ -46,6 +53,7 @@ export function ChannelList(props: Props) {
           if (e.key === 'Enter') {
             if (shownTickets[0]) onSelectTicket(shownTickets[0]);
             else if (shownSessions[0]) onSelectSession(shownSessions[0]);
+            else if (shownScouting[0]) onSelectScouting(shownScouting[0]);
             else if (shown[0]) onSelect(shown[0]);
           }
           if (e.key === 'Escape') { setFilter(''); e.currentTarget.blur(); }
@@ -95,6 +103,33 @@ export function ChannelList(props: Props) {
                   >
                     <span class={`st${x.status === 'proposed' ? ' busy' : ' none'}`} aria-hidden="true" />
                     <span class="ttl">{x.key} · {nameOf(x.persona)}</span>
+                    <span class="st-word mono">{x.status}</span>
+                    {isUnread && <span class="u" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {shownScouting.length > 0 && (
+        <>
+          <div class="h">scouting</div>
+          <ul class="grp">
+            {shownScouting.map((x) => {
+              const isUnread = unread[x.id] === true;
+              const names = x.personas.map(nameOf).join(', ');
+              return (
+                <li key={x.id}>
+                  <button
+                    type="button"
+                    class={`c${x.id === selected ? ' on' : ''}`}
+                    aria-current={x.id === selected ? 'true' : undefined}
+                    aria-label={`${x.key}, scouting for ${names}, ${x.status}${isUnread ? ', unread' : ''}`}
+                    onClick={() => onSelectScouting(x)}
+                  >
+                    <span class={`st${x.status === 'proposed' ? ' busy' : ' none'}`} aria-hidden="true" />
+                    <span class="ttl">{x.key} · {names}</span>
                     <span class="st-word mono">{x.status}</span>
                     {isUnread && <span class="u" aria-hidden="true" />}
                   </button>

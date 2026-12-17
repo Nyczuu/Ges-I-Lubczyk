@@ -1,4 +1,4 @@
-import type { Agreement, Approval, Change, ChangeProposal, FeedbackSession, Message, OfferGroup, PersonaEdit, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Change, ChangeProposal, FeedbackSession, Message, OfferGroup, PersonaEdit, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -64,6 +64,15 @@ export const api = {
   startFeedback: (persona: string, text: string) => call<FeedbackSession>('POST', '/api/feedback', { persona, text }),
   /** Applies or drops a change card; the WS `feedback` and `persona` events update state. 409 when it was decided already. */
   decideProposal: (id: string, action: 'apply' | 'drop') => call<ChangeProposal>('POST', `/api/feedback/proposals/${enc(id)}`, { action }),
+  scoutingSessions: () => call<ScoutingSession[]>('GET', '/api/scouting'),
+  /** Suggestion cards with a pending item. */
+  pendingCards: () => call<SuggestionCard[]>('GET', '/api/scouting/cards?status=pending'),
+  /** Starts a scouting session for the given personas; rejects with the server's reason (409 when HR, R&D or the AI Engineer is missing, 404 for an unknown persona). */
+  startScouting: (personas: string[], request: string, includeSkipped?: boolean) =>
+    call<ScoutingSession>('POST', '/api/scouting', includeSkipped ? { personas, request, includeSkipped } : { personas, request }),
+  /** Adds or skips one suggested skill; the WS `scouting` event (and `persona` after an add) updates state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
+  decideItem: (card: string, item: string, action: 'add' | 'skip') =>
+    call<SuggestionCard>('POST', `/api/scouting/cards/${enc(card)}/items/${enc(item)}`, { action }),
   /** Observer runs recorded for a ticket key. */
   runs: (key: string) => call<RunSummary[]>('GET', `/api/runs?ticket=${enc(key)}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${enc(id)}`),

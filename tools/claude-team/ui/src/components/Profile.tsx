@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Change, Effort, FeedbackSession, PersonaEdit, Traits } from '../../../src/types.ts';
+import type { Agreement, Change, Effort, FeedbackSession, PersonaEdit, ScoutingSession, Traits } from '../../../src/types.ts';
 import { api } from '../api.ts';
 import type { PersonaStats, PersonaView } from '../state.ts';
 
@@ -18,6 +18,10 @@ interface Props {
   /** This persona's open feedback session, if any; the field is replaced by a link to it. */
   session?: FeedbackSession;
   onOpenSession: (id: string) => void;
+  /** Starts a skill-scouting session for this persona and opens it; rejects with the server's reason. Undefined when scouting is not available. */
+  onScout?: (text: string, includeSkipped: boolean) => Promise<void>;
+  /** This persona's open scouting session, if any; the field is replaced by a link to it. */
+  scoutingSession?: ScoutingSession;
 }
 
 type EnumTrait = 'plan' | 'selfReview' | 'tests' | 'asksWhen';
@@ -37,10 +41,14 @@ function day(at: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toLowerCase();
 }
 
-export function Profile({ persona, agreements, stats, onMessage, onClone, onEdited, onFeedback, session, onOpenSession }: Props) {
+export function Profile({ persona, agreements, stats, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession }: Props) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [scoutText, setScoutText] = useState('');
+  const [scoutSkipped, setScoutSkipped] = useState(false);
+  const [scoutError, setScoutError] = useState('');
+  const [scoutBusy, setScoutBusy] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
   const [error, setError] = useState('');
   /** Bumped after a rejected edit so uncontrolled inputs remount showing the persona's real value. */
@@ -64,6 +72,9 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
     setEffortDraft(null);
     setFeedbackText('');
     setFeedbackError('');
+    setScoutText('');
+    setScoutSkipped(false);
+    setScoutError('');
   }, [persona.id]);
 
   // Reload the log whenever the persona opens or its defaults or traits change, including from another tab.
@@ -110,6 +121,21 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
     }
   };
 
+  const startScouting = async (): Promise<void> => {
+    const id = persona.id;
+    const text = scoutText.trim();
+    if (!onScout || !text || scoutBusy) return;
+    setScoutBusy(true);
+    try {
+      await onScout(text, scoutSkipped);
+      if (shown.current === id) { setScoutText(''); setScoutError(''); }
+    } catch (err) {
+      if (shown.current === id) setScoutError((err as Error).message);
+    } finally {
+      setScoutBusy(false);
+    }
+  };
+
   const models = MODELS.includes(persona.model) ? MODELS : [...MODELS, persona.model];
   const effortIdx = Math.max(0, EFFORTS.indexOf(persona.effort));
   const effortShown = effortDraft ?? effortIdx;
@@ -153,6 +179,32 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
                 {feedbackError && <p class="err" role="alert">{feedbackError}</p>}
                 <div class="btns">
                   <button type="button" class="b" disabled={feedbackBusy || feedbackText.trim() === ''} onClick={() => void startFeedback()}>start feedback session</button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {onScout && (
+          <>
+            <h2>scout skills</h2>
+            {scoutingSession ? (
+              <p>
+                <button type="button" class="link" onClick={() => onOpenSession(scoutingSession.id)}>{scoutingSession.key} is {scoutingSession.status} · open the session</button>
+              </p>
+            ) : (
+              <>
+                <label class="k" for="pf-scout">what is {persona.name} missing?</label>
+                <textarea
+                  id="pf-scout" rows={3} maxLength={1000} value={scoutText} placeholder="the gap: what they cannot do well today"
+                  onInput={(e) => setScoutText(e.currentTarget.value)}
+                />
+                <label class="chk">
+                  <input type="checkbox" checked={scoutSkipped} onChange={(e) => setScoutSkipped(e.currentTarget.checked)} />
+                  include skipped
+                </label>
+                {scoutError && <p class="err" role="alert">{scoutError}</p>}
+                <div class="btns">
+                  <button type="button" class="b" disabled={scoutBusy || scoutText.trim() === ''} onClick={() => void startScouting()}>start scouting</button>
                 </div>
               </>
             )}

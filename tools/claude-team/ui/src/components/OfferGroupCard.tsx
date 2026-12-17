@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { Candidate, OfferGroup } from '../../../src/types.ts';
+import { InstallCommand } from './SuggestionCard.tsx';
 
 interface Props {
   /** The group the message points at; undefined until the offers have loaded. */
@@ -31,6 +32,7 @@ function Column({ c, group, hired, busy, onHire }: { c: Candidate; group: OfferG
             <span class="mono">{sk.name}</span>
             {c.reasons[sk.name] && <div class="why">{c.reasons[sk.name]}</div>}
             <div class="mono why">{sk.installed ? sk.source : 'not installed'}</div>
+            {sk.install && <InstallCommand command={sk.install} />}
           </li>
         ))}
       </ul>

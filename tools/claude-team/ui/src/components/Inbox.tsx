@@ -1,9 +1,10 @@
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../../../src/types.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, SuggestionCard as Card, ScoutingSession, Ticket } from '../../../src/types.ts';
 import { isCapCard, time, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
 import { OfferGroupCard } from './OfferGroupCard.tsx';
+import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
 import { Icon } from './icons.tsx';
 
 interface Props {
@@ -13,6 +14,9 @@ interface Props {
   /** Change cards waiting on the developer. */
   proposals: ChangeProposal[];
   feedback: Record<string, FeedbackSession>;
+  /** Suggestion cards with a pending item. */
+  cards: Card[];
+  scouting: Record<string, ScoutingSession>;
   questions: Message[];
   tickets: Record<string, Ticket>;
   personas: PersonaView[];
@@ -25,15 +29,16 @@ interface Props {
   onDecideProposal: (id: string, action: ProposalAction) => void | Promise<void>;
   /** Opens the session channel of a change card, where its composer is. */
   onEditProposal: (p: ChangeProposal) => void;
+  onDecideItem: (cardId: string, itemId: string, action: ItemAction) => void | Promise<void>;
   onOpenQuestion: (q: Message) => void;
 }
 
 /** Needs you: pending agreements, then open questions grouped by ticket. */
-export function Inbox({ pending, approvals, offers, proposals, feedback, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onOpenQuestion }: Props) {
+export function Inbox({ pending, approvals, offers, proposals, feedback, cards, scouting, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onOpenQuestion }: Props) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const groups = new Map<string, Message[]>();
   for (const q of questions) groups.set(q.channel, [...(groups.get(q.channel) ?? []), q]);
-  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && questions.length === 0;
+  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && cards.length === 0 && questions.length === 0;
 
   return (
     <main class="chat inbox" aria-label="inbox">
@@ -90,6 +95,18 @@ export function Inbox({ pending, approvals, offers, proposals, feedback, questio
                   </li>
                 );
               })}
+            </ol>
+          </section>
+        )}
+        {cards.length > 0 && (
+          <section aria-label="skill suggestions">
+            <h2 class="h">skill suggestions</h2>
+            <ol class="col" aria-live="polite">
+              {cards.map((c) => (
+                <li key={c.id}>
+                  <SuggestionCard card={c} loaded subject={nameOf(c.persona)} source={scouting[c.session]?.key ?? c.session} onDecide={onDecideItem} />
+                </li>
+              ))}
             </ol>
           </section>
         )}

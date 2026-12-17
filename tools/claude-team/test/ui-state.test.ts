@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardCards, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../src/types.ts';
+import { boardCards, cardOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -523,4 +523,66 @@ test('the session-status to outcome-label mapping lives only in state.ts', () =>
   const chat = fs.readFileSync(new URL('../ui/src/components/Chat.tsx', import.meta.url), 'utf8');
   assert.ok(!chat.includes('closed (no change)'));
   assert.ok(chat.includes('proposalOutcome('));
+});
+
+const scSession = (n: number, status: ScoutingSession['status'] = 'open'): ScoutingSession => ({
+  id: `sc-00${n}`, key: `SC-00${n}`, personas: ['bartek'], hr: 'hania', rnd: 'rafal', aie: 'marta', request: 'needs a linter',
+  origin: 'developer', includeSkipped: false, status, turnsUsed: 0, at: `2026-12-17T10:0${n}:00.000Z`,
+});
+const scCard = (id: string, session: string, statuses: ('pending' | 'added' | 'skipped')[] = ['pending']): SuggestionCard => ({
+  id, session, persona: 'bartek', status: statuses.includes('pending') ? 'pending' : 'decided', at: '2026-12-17T10:05:00.000Z',
+  items: statuses.map((status, i) => ({ id: `i${i}`, uses: `skill-${i}`, adds: 'a', why: 'w', overlap: 'none', trust: 'installed' as const, install: null, status })),
+});
+
+test('scouting events upsert sessions and cards; a card with a pending item counts in Needs you', () => {
+  let s = reduce(loaded(), { type: 'scouting', session: scSession(1) });
+  assert.deepEqual(Object.keys(s.scouting), ['sc-001']);
+  assert.deepEqual(pendingCards(s), []);
+  s = reduce(s, { type: 'scouting', session: scSession(1, 'proposed'), card: scCard('c1', 'sc-001', ['pending', 'added']) });
+  s = reduce(s, { type: 'scouting', session: scSession(1, 'proposed'), card: scCard('c1', 'sc-001', ['pending', 'added']) });
+  assert.equal(Object.keys(s.scouting).length, 1);
+  assert.equal(s.scouting['sc-001'].status, 'proposed');
+  assert.deepEqual(pendingCards(s).map((c) => c.id), ['c1']);
+  s = reduce(s, { type: 'scouting', session: scSession(1, 'proposed'), card: scCard('c1', 'sc-001', ['skipped', 'added']) });
+  assert.deepEqual(pendingCards(s), []);
+  assert.equal(s.cards.c1.status, 'decided');
+});
+
+test('a card of a closed session does not count, and a reload drops a pending card the server no longer lists', () => {
+  let s = reduce(loaded(), { type: 'scouting', session: scSession(1, 'proposed'), card: scCard('c1', 'sc-001') });
+  s = reduce(s, { type: 'scouting', session: scSession(1, 'closed') });
+  assert.deepEqual(pendingCards(s), []);
+  s = reduce(loaded(), { type: 'scouting', session: scSession(2, 'proposed'), card: scCard('c2', 'sc-002') });
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [],
+    scouting: [scSession(2, 'closed')], cards: [],
+  });
+  assert.equal(s.cards.c2, undefined);
+  assert.equal(s.scouting['sc-002'].status, 'closed');
+  s = reduce(s, { type: 'scouting', session: scSession(3, 'proposed'), card: scCard('c3', 'sc-003') });
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [],
+    scouting: [scSession(3, 'proposed')], cards: [scCard('c3', 'sc-003')],
+  });
+  assert.deepEqual(pendingCards(s).map((c) => c.id), ['c3']);
+});
+
+test('scouting channels appear newest first', () => {
+  let s = reduce(loaded(), { type: 'scouting', session: scSession(1) });
+  s = reduce(s, { type: 'scouting', session: scSession(3) });
+  s = reduce(s, { type: 'scouting', session: scSession(2, 'closed') });
+  assert.deepEqual(scoutingSessions(s).map((x) => x.id), ['sc-003', 'sc-002', 'sc-001']);
+});
+
+test('cardOutcome maps a closed session to closed and says nothing for a live one', () => {
+  let s = reduce(loaded(), { type: 'scouting', session: scSession(1, 'closed') });
+  s = reduce(s, { type: 'scouting', session: scSession(2, 'proposed') });
+  assert.equal(cardOutcome(s, 'sc-001'), 'closed');
+  assert.equal(cardOutcome(s, 'sc-002'), undefined);
+  assert.equal(cardOutcome(s, 'sc-009'), undefined);
+});
+
+test('the scouting outcome label mapping lives only in state.ts', () => {
+  const chat = fs.readFileSync(new URL('../ui/src/components/Chat.tsx', import.meta.url), 'utf8');
+  assert.ok(chat.includes('cardOutcome('));
 });

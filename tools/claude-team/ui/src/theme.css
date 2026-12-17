@@ -223,3 +223,14 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .pf textarea { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; background: var(--alt); border-radius: 8px; border: 0; resize: vertical; line-height: 1.5; }
 .pf .link { color: var(--main); text-align: left; }
 .pf .link:hover { text-decoration: underline; }
+
+/* Suggestion card (skill scouting) */
+.suggest .items { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 12px; }
+.suggest .item { padding: 8px 10px; background: var(--alt); border-radius: 8px; overflow-wrap: anywhere; }
+.suggest .item .k { width: 64px; }
+.suggest .badge { font-family: var(--mono); font-size: 11px; color: var(--sub); padding: 1px 6px; border-radius: 4px; background: var(--bg); }
+.suggest .badge.reviewed { color: var(--err); }
+.suggest .warn { color: var(--err); font-size: 12px; margin-top: 4px; }
+.install { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.install code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; color: var(--txt); background: var(--bg); padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf .chk { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--sub); }
