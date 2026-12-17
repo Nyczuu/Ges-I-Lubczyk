@@ -42,6 +42,11 @@ function githubRepo(source: unknown): string | undefined {
   return undefined;
 }
 
+/** The names registered in `known_marketplaces.json`, whether or not their plugins can be read; empty when unreadable. */
+export function registeredMarketplaces(pluginsDir: string): string[] {
+  return Object.keys(readObject(join(pluginsDir, 'known_marketplaces.json')) ?? {});
+}
+
 /** Every plugin of every locally known marketplace. Rebuilt on each call; unreadable files contribute nothing. */
 export function buildMarketplaceCatalog(pluginsDir: string): MarketplacePlugin[] {
   const installed = installedKeys(pluginsDir);

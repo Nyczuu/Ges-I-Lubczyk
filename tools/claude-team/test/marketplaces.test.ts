@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { buildMarketplaceCatalog, isSafeRepo, marketplaceInstall, searchMarketplaces, thirdPartyInstall } from '../src/hr/marketplaces.ts';
+import { buildMarketplaceCatalog, isSafeRepo, marketplaceInstall, registeredMarketplaces, searchMarketplaces, thirdPartyInstall } from '../src/hr/marketplaces.ts';
 import { BadRequest } from '../src/team/ticket-router.ts';
 
 const FIXTURES = join(import.meta.dirname, 'fixtures', 'plugins');
@@ -32,6 +32,12 @@ test('repo comes from github sources and github url/git-subdir sources only', ()
 test('descriptions are one line of at most 300 characters', () => {
   const c = buildMarketplaceCatalog(FIXTURES);
   assert.ok(c.every((p) => !p.description.includes('\n') && p.description.length <= 300));
+});
+
+test('registeredMarketplaces lists every known_marketplaces.json key', () => {
+  // `ghost` has no readable plugins and is still registered.
+  assert.deepEqual(registeredMarketplaces(FIXTURES), ['alpha', 'beta', 'ghost', 'bad name; rm']);
+  assert.deepEqual(registeredMarketplaces(mkdtempSync(join(tmpdir(), 'none-'))), []);
 });
 
 test('a missing pluginsDir gives an empty catalog', () => {

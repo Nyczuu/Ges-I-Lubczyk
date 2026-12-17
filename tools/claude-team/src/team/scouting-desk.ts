@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AlreadyDecided, NotFound } from '../state/agreements.ts';
-import { buildMarketplaceCatalog, isSafeRepo, searchMarketplaces } from '../hr/marketplaces.ts';
+import { buildMarketplaceCatalog, isSafeRepo, registeredMarketplaces, searchMarketplaces } from '../hr/marketplaces.ts';
 import { buildSkillCatalog } from '../hr/skills.ts';
 import { appendPersonaUse, personaEvent, repoRelative } from '../personas-edit.ts';
 import { parsePersona } from '../personas.ts';
@@ -223,6 +223,7 @@ export class ScoutingDesk {
         persona: subject, session,
         installed: buildSkillCatalog({ repoRoot: this.d.repoRoot, pluginsDir: this.d.pluginsDir }),
         catalog: buildMarketplaceCatalog(this.d.pluginsDir),
+        registered: registeredMarketplaces(this.d.pluginsDir),
         skipped: this.d.scouting.skipped(subject.id),
         latestFetch: (repo) => this.d.scouting.latestFetch(repo),
         latestReview: (repo) => this.d.scouting.latestReview(repo),

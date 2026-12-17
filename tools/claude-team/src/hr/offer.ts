@@ -117,7 +117,7 @@ function resolveUse(u: string, catalog: SkillEntry[], repoRoot: string): string 
 }
 
 /** The plugin a `uses` entry names: `<plugin>:<skill>` or a bare plugin name; null for paths and wildcards. */
-function pluginOf(u: string): string | null {
+export function pluginOf(u: string): string | null {
   if (u.includes('/') || u.includes('*') || u.endsWith('.md')) return null;
   const plugin = u.includes(':') ? u.slice(0, u.indexOf(':')) : u;
   return plugin === '' ? null : plugin;

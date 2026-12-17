@@ -23,9 +23,10 @@ const reviewOf = (o: Partial<SourceReview> = {}): SourceReview => ({
   repo: 'acme/skills', sha: 'a'.repeat(40), verdict: 'ok', notes: 'clean', by: 'marta', at: '2026-12-17T02:00:00.000Z', ...o,
 });
 
-function ctx(o: { skipped?: string[]; includeSkipped?: boolean; fetch?: SourceFetch; review?: SourceReview } = {}) {
+function ctx(o: { skipped?: string[]; includeSkipped?: boolean; fetch?: SourceFetch; review?: SourceReview; registered?: string[] } = {}) {
   return {
     persona: bartek, session: { ...session, includeSkipped: o.includeSkipped ?? false }, installed, catalog, skipped: o.skipped ?? [],
+    registered: o.registered ?? ['official'],
     latestFetch: (repo: string) => (o.fetch && o.fetch.repo === repo ? o.fetch : undefined),
     latestReview: (repo: string) => (o.review && o.review.repo === repo ? o.review : undefined),
   };
@@ -82,6 +83,32 @@ test('trust: a plugin the reviewed marketplace installs from outside the reposit
   const twice = fetchOf({ marketplace: { name: 'acme', plugins: ['lint-pack'] }, external: ['lint-pack'] });
   assert.throws(() => validateCard([item({ uses: 'lint-pack:x', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: twice, review: reviewOf() })),
     refused('lint-pack installs code from outside the reviewed repository'));
+});
+
+test('uses must belong to the plugin whose trust it carries', () => {
+  const known = [...catalog, { name: 'playwright', marketplace: 'claude-plugins-official', description: 'browser', installed: false }];
+  const c = { ...ctx({ registered: ['official', 'claude-plugins-official'] }), catalog: known };
+  assert.throws(() => validateCard([item({ uses: 'other:x', plugin: 'playwright', marketplace: 'claude-plugins-official' })], c),
+    refused('other:x does not belong to playwright'));
+  for (const uses of ['playwright-extra', 'playwright:', 'playwright:a b', 'playwright:x:y', 'Docs/playwright.md']) {
+    assert.throws(() => validateCard([item({ uses, plugin: 'playwright', marketplace: 'claude-plugins-official' })], c),
+      refused(`${uses} does not belong to playwright`), uses);
+  }
+  for (const uses of ['playwright', 'playwright:browse']) {
+    assert.equal(validateCard([item({ uses, plugin: 'playwright', marketplace: 'claude-plugins-official' })], c)[0]!.trust, 'known-marketplace', uses);
+  }
+  assert.throws(() => validateCard([item({ uses: 'other:lint', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: fetchOf(), review: reviewOf() })),
+    refused('other:lint does not belong to lint-pack'));
+  assert.equal(validateCard([item({ uses: 'lint-pack', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: fetchOf(), review: reviewOf() }))[0]!.trust, 'reviewed');
+});
+
+test('a reviewed marketplace may not reuse a registered marketplace name', () => {
+  const fetch = fetchOf({ marketplace: { name: 'official', plugins: ['lint-pack'] } });
+  assert.throws(() => validateCard([item({ uses: 'lint-pack:lint', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch, review: reviewOf() })),
+    refused('official is already a registered marketplace; the install would not use the reviewed repository'));
+  // Registered without any readable plugin still counts.
+  assert.throws(() => validateCard([item({ uses: 'lint-pack:lint', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: fetchOf(), review: reviewOf(), registered: ['official', 'acme'] })),
+    refused('acme is already a registered marketplace; the install would not use the reviewed repository'));
 });
 
 test('each branch keeps only the source fields it verified', () => {

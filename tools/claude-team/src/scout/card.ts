@@ -1,4 +1,5 @@
 import { isSafeRepo, marketplaceInstall, SAFE_NAME, thirdPartyInstall } from '../hr/marketplaces.ts';
+import { pluginOf } from '../hr/offer.ts';
 import { BadRequest } from '../team/ticket-router.ts';
 import type { MarketplacePlugin, Persona, ScoutingSession, SkillEntry, SkillSuggestion, SourceFetch, SourceReview } from '../types.ts';
 
@@ -13,9 +14,17 @@ export interface CardContext {
   session: ScoutingSession;
   installed: SkillEntry[];
   catalog: MarketplacePlugin[];
+  /** Every marketplace name registered on this machine (`known_marketplaces.json` keys). */
+  registered: string[];
   skipped: string[];
   latestFetch: (repo: string) => SourceFetch | undefined;
   latestReview: (repo: string) => SourceReview | undefined;
+}
+
+/** `uses` is the plugin itself or one of its skills, `<plugin>:<skill>`. */
+function belongsTo(uses: string, plugin: string): boolean {
+  if (pluginOf(uses) !== plugin) return false;
+  return uses === plugin || SAFE_NAME.test(uses.slice(plugin.length + 1));
 }
 
 const line = (v: unknown, name: string): string => {
@@ -65,6 +74,7 @@ export function validateCard(input: unknown, ctx: CardContext): SkillSuggestion[
     if (opt.plugin !== undefined && opt.marketplace !== undefined) {
       const known = ctx.catalog.find((c) => c.name === opt.plugin && c.marketplace === opt.marketplace);
       if (known) {
+        if (!belongsTo(uses, opt.plugin)) throw new BadRequest(`${uses} does not belong to ${opt.plugin}`);
         return {
           ...base, plugin: opt.plugin, marketplace: opt.marketplace, trust: 'known-marketplace',
           install: known.installed ? null : marketplaceInstall(opt.plugin, opt.marketplace),
@@ -77,6 +87,10 @@ export function validateCard(input: unknown, ctx: CardContext): SkillSuggestion[
       if (fetched?.external?.includes(opt.plugin)) throw new BadRequest(`${opt.plugin} installs code from outside the reviewed repository`);
       const review = ctx.latestReview(opt.repo);
       if (fetched?.marketplace?.plugins.includes(opt.plugin) && review?.verdict === 'ok' && review.sha === fetched.sha && review.by === ctx.session.aie) {
+        if (!belongsTo(uses, opt.plugin)) throw new BadRequest(`${uses} does not belong to ${opt.plugin}`);
+        // `marketplace add` would keep the registered one, and the install would come from there.
+        const name = fetched.marketplace.name;
+        if (ctx.registered.includes(name)) throw new BadRequest(`${name} is already a registered marketplace; the install would not use the reviewed repository`);
         return {
           ...base, plugin: opt.plugin, repo: opt.repo, marketplace: fetched.marketplace.name, sha: fetched.sha, trust: 'reviewed',
           install: thirdPartyInstall(opt.repo, fetched.marketplace.name, opt.plugin),
