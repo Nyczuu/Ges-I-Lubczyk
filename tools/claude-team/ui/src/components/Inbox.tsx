@@ -14,8 +14,8 @@ interface Props {
   personas: PersonaView[];
   onDecide: (id: string, decision: Decision) => void;
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
-  onHire: (groupId: string, draftId: string) => void;
-  onDiscardOffer: (groupId: string) => void;
+  onHire: (groupId: string, draftId: string) => void | Promise<void>;
+  onDiscardOffer: (groupId: string) => void | Promise<void>;
   /** Opens the channel of HR's group, where its composer is. */
   onEditOffer: (g: OfferGroup) => void;
   onOpenQuestion: (q: Message) => void;
@@ -64,7 +64,7 @@ export function Inbox({ pending, approvals, offers, questions, tickets, personas
               {offers.map((g) => (
                 <li key={g.id}>
                   <div class="mono">{nameOf(g.by)} · {g.channel}</div>
-                  <OfferGroupCard group={g} onHire={onHire} onDiscard={onDiscardOffer} onEdit={() => onEditOffer(g)} />
+                  <OfferGroupCard group={g} loaded onHire={onHire} onDiscard={onDiscardOffer} onEdit={() => onEditOffer(g)} />
                 </li>
               ))}
             </ol>

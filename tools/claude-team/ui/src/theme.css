@@ -207,6 +207,7 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .offer .cand { padding: 8px 10px; background: var(--alt); border-radius: 8px; overflow-wrap: anywhere; }
 .offer .cand.hired { box-shadow: inset 0 0 0 2px var(--main); }
 .offer .cand ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.offer .cand .duties { white-space: pre-wrap; margin: 4px 0 0; }
 .offer .cand .pitch, .offer .cand .character { margin: 4px 0 0; }
 .offer .cand .skills li { margin-top: 4px; }
 .offer .cand .warn { color: var(--err); font-size: 12px; margin-top: 4px; }

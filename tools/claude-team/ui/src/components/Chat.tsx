@@ -24,6 +24,7 @@ interface Props {
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
   offers: Record<string, OfferGroup>;
+  loaded: boolean;
   /** Ids of the open questions to the developer. */
   openQuestions: ReadonlySet<string>;
   /** A message to scroll to once, e.g. a question opened from the inbox. */
@@ -31,8 +32,8 @@ interface Props {
   onDecide: (id: string, decision: Decision) => void;
   onSend: (text: string, replyTo?: string) => Promise<void>;
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
-  onHire: (groupId: string, draftId: string) => void;
-  onDiscardOffer: (groupId: string) => void;
+  onHire: (groupId: string, draftId: string) => void | Promise<void>;
+  onDiscardOffer: (groupId: string) => void | Promise<void>;
   onCap: (action: CapAction) => void;
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
@@ -60,6 +61,7 @@ interface ItemProps {
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
   offers: Record<string, OfferGroup>;
+  loaded: boolean;
   onDecide: Props['onDecide'];
   onDecideApproval: Props['onDecideApproval'];
   onHire: Props['onHire'];
@@ -68,7 +70,7 @@ interface ItemProps {
   onOpenTicket: Props['onOpenTicket'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, onDecide, onDecideApproval, onHire, onDiscardOffer, onEdit, onOpenTicket }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onEdit, onOpenTicket }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -90,7 +92,7 @@ function Item({ m, personas, tickets, agreements, approvals, offers, onDecide, o
       ) : m.kind === 'approval' ? (
         <ApprovalCard approval={m.approvalId ? approvals[m.approvalId] : undefined} fallbackText={m.text} onDecide={onDecideApproval} />
       ) : m.kind === 'offer' ? (
-        <OfferGroupCard group={m.offerGroup ? offers[m.offerGroup] : undefined} onHire={onHire} onDiscard={onDiscardOffer} onEdit={onEdit} />
+        <OfferGroupCard group={m.offerGroup ? offers[m.offerGroup] : undefined} loaded={loaded} onHire={onHire} onDiscard={onDiscardOffer} onEdit={onEdit} />
       ) : (
         <div class="body">{m.text}</div>
       )}
@@ -160,7 +162,7 @@ export function Chat(props: Props) {
               onOverlap={props.onOverlap}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
           ))}
         </ol>
         {shown.length === 0 && (

@@ -1,15 +1,18 @@
+import { useState } from 'preact/hooks';
 import type { Candidate, OfferGroup } from '../../../src/types.ts';
 
 interface Props {
   /** The group the message points at; undefined until the offers have loaded. */
   group: OfferGroup | undefined;
-  onHire: (groupId: string, draftId: string) => void;
-  onDiscard: (groupId: string) => void;
+  /** True once the first load finished: a group still missing then is decided and gone from the pending list. */
+  loaded: boolean;
+  onHire: (groupId: string, draftId: string) => void | Promise<void>;
+  onDiscard: (groupId: string) => void | Promise<void>;
   /** Focuses the composer of HR's channel, to reply with changes. */
   onEdit: () => void;
 }
 
-function Column({ c, group, hired, onHire }: { c: Candidate; group: OfferGroup; hired: boolean; onHire: Props['onHire'] }) {
+function Column({ c, group, hired, busy, onHire }: { c: Candidate; group: OfferGroup; hired: boolean; busy: boolean; onHire: () => void }) {
   const d = c.draft;
   const open = group.status === 'pending';
   return (
@@ -17,6 +20,7 @@ function Column({ c, group, hired, onHire }: { c: Candidate; group: OfferGroup; 
       <div class="rule"><b>{d.name}</b> <span class="mono">{d.role}</span></div>
       <p class="pitch">{c.pitch}</p>
       <p class="character">{d.character}</p>
+      <p class="duties"><span class="mono">duties</span> {d.duties}</p>
       <div class="mono">{d.model} · {d.effort}</div>
       <ul class="traits mono">
         {Object.entries(d.traits).map(([k, v]) => <li key={k}>{k}: {String(v)}</li>)}
@@ -33,7 +37,7 @@ function Column({ c, group, hired, onHire }: { c: Candidate; group: OfferGroup; 
       <div class="mono tools">{d.tools.join(', ')}</div>
       {c.warnings.map((w, i) => <div key={i} class="warn">{w}</div>)}
       {open && (
-        <div class="btns"><button type="button" class="b p" onClick={() => onHire(group.id, d.id)}>hire</button></div>
+        <div class="btns"><button type="button" class="b p" disabled={busy} onClick={onHire}>hire</button></div>
       )}
       {hired && <div class="mono outcome">hired</div>}
     </li>
@@ -41,21 +45,32 @@ function Column({ c, group, hired, onHire }: { c: Candidate; group: OfferGroup; 
 }
 
 /** HR's candidate group. Every value comes from a persona-written draft: rendered as text nodes only. */
-export function OfferGroupCard({ group, onHire, onDiscard, onEdit }: Props) {
-  if (!group) return <div class="card" aria-label="candidates"><div class="why">offer loading…</div></div>;
+export function OfferGroupCard({ group, loaded, onHire, onDiscard, onEdit }: Props) {
+  const [busy, setBusy] = useState(false);
+  if (!group) return <div class="card" aria-label="candidates"><div class="why">{loaded ? 'offer closed' : 'offer loading…'}</div></div>;
+  // One decision at a time per card: set before the call, cleared after.
+  const decide = async (call: () => void | Promise<void>): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await call();
+    } finally {
+      setBusy(false);
+    }
+  };
   const hired = group.candidates.find((c) => c.draft.id === group.hired);
   return (
     <div class="card offer" aria-label={group.status === 'pending' ? 'candidates waiting on you' : 'candidates'}>
       <div class="why">candidates for: {group.request}</div>
       <ul class="cands">
         {group.candidates.map((c) => (
-          <Column key={c.draft.id} c={c} group={group} hired={group.status === 'hired' && c.draft.id === group.hired} onHire={onHire} />
+          <Column key={c.draft.id} c={c} group={group} hired={group.status === 'hired' && c.draft.id === group.hired} busy={busy} onHire={() => void decide(() => onHire(group.id, c.draft.id))} />
         ))}
       </ul>
       {group.status === 'pending' ? (
         <div class="btns">
           <button type="button" class="b" onClick={onEdit}>edit</button>
-          <button type="button" class="b" onClick={() => onDiscard(group.id)}>discard</button>
+          <button type="button" class="b" disabled={busy} onClick={() => void decide(() => onDiscard(group.id))}>discard</button>
         </div>
       ) : (
         <div class="mono outcome">

@@ -268,6 +268,11 @@ test('offer events upsert and pending groups count in Needs you', () => {
   assert.deepEqual(pendingOffers(s).map((g) => g.id), ['o3']);
 });
 
+test('the loaded flag is set by the loaded action only', () => {
+  assert.equal(initialState().loaded, false);
+  assert.equal(loaded().loaded, true);
+});
+
 test('a decided group leaves Needs you', () => {
   let s = reduce(loaded(), { type: 'offer', group: offerGroup('o1') });
   s = reduce(s, { type: 'offer', group: { ...offerGroup('o1', 'hired'), hired: 'ada-2' } });

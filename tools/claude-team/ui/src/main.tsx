@@ -289,6 +289,7 @@ function App() {
           agreements={s.agreements}
           approvals={s.approvals}
           offers={s.offers}
+          loaded={s.loaded}
           openQuestions={openQuestions}
           focusId={focusId}
           onDecide={decide}

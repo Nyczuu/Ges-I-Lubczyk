@@ -28,6 +28,8 @@ export interface UiState {
   approvals: Record<string, Approval>;
   /** Every candidate group the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
   offers: Record<string, OfferGroup>;
+  /** True once the first `loaded` action has been applied, so a group missing from `offers` is known to be closed. */
+  loaded: boolean;
   unread: Record<string, boolean>;
   /** The channel on screen, or '' when no chat is on screen. */
   open: string;
@@ -53,7 +55,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -203,6 +205,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
         agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
         approvals: withPending(s.approvals, e.approvals ?? []),
         offers: withPendingOffers(s.offers, e.offers ?? []),
+        loaded: true,
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
       };
