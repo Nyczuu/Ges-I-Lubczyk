@@ -34,14 +34,14 @@ Calm.
 Works.
 `;
 
-test('loads all seven personas', () => {
+test('loads all nine personas', () => {
   const ps = loadPersonas('personas');
-  assert.deepEqual(ps.map((p) => p.id), ['ada', 'bartek', 'hania', 'kasia', 'ola', 'piotr', 'tomek']);
+  assert.deepEqual(ps.map((p) => p.id), ['ada', 'bartek', 'hania', 'kasia', 'marta', 'ola', 'piotr', 'rafal', 'tomek']);
   const bartek = ps.find((p) => p.id === 'bartek')!;
   assert.equal(bartek.traits.selfReview, 'full-reviewer');
   assert.ok(bartek.character.includes('Asks why'));
   const roles = Object.fromEntries(ps.map((p) => [p.id, p.role]));
-  assert.deepEqual(roles, { ada: 'Architect', bartek: 'Developer', hania: 'HR', kasia: 'QA', ola: 'PO', piotr: 'PM', tomek: 'TechLead' });
+  assert.deepEqual(roles, { ada: 'Architect', bartek: 'Developer', hania: 'HR', kasia: 'QA', marta: 'AI Engineer', ola: 'PO', piotr: 'PM', rafal: 'R&D', tomek: 'TechLead' });
 });
 
 test('handoff contracts end the duties of piotr, ola, tomek, bartek and kasia', () => {
@@ -98,4 +98,31 @@ test('a copied persona file with the same id is rejected, naming the file', () =
   writeFileSync(join(dir, 'a.md'), good.replace('id: x', 'id: a'));
   writeFileSync(join(dir, 'b.md'), good.replace('id: x', 'id: a'));
   assert.throws(() => loadPersonas(dir), /b\.md: invalid id: must equal the file name/);
+});
+
+test('WebSearch and WebFetch are for the R&D role only', () => {
+  const qa = good.replace('role: Dev', 'role: QA').replace('tools: [Read]', 'tools: [Read, WebSearch]');
+  assert.throws(() => parsePersona(qa, 'x.md'), /^Error: x\.md: invalid tools: WebSearch and WebFetch are for the R&D role only$/);
+  const pattern = good.replace('tools: [Read]', 'tools: [Read, "WebFetch(domain:github.com)"]');
+  assert.throws(() => parsePersona(pattern, 'x.md'), /invalid tools: WebSearch and WebFetch are for the R&D role only/);
+  const rnd = good.replace('role: Dev', 'role: R&D').replace('tools: [Read]', 'tools: [Read, WebSearch, WebFetch]');
+  assert.deepEqual(parsePersona(rnd, 'x.md').tools, ['Read', 'WebSearch', 'WebFetch']);
+});
+
+test('rafal and marta parse with the scouting setup', () => {
+  const ps = loadPersonas('personas');
+  const rafal = ps.find((p) => p.id === 'rafal')!;
+  assert.deepEqual([rafal.name, rafal.role, rafal.model, rafal.effort], ['Rafał', 'R&D', 'sonnet', 'medium']);
+  assert.deepEqual(rafal.tools, ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']);
+  assert.deepEqual(rafal.uses, ['.claude/skills', '.claude/agents', 'Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md']);
+  assert.deepEqual(rafal.traits, { plan: 'none', selfReview: 'none', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 20, maxActiveTickets: 3 });
+  assert.ok(rafal.duties.includes('Never installs anything'));
+  const marta = ps.find((p) => p.id === 'marta')!;
+  assert.deepEqual([marta.name, marta.role, marta.model, marta.effort], ['Marta', 'AI Engineer', 'opus', 'high']);
+  assert.deepEqual(marta.tools, ['Read', 'Grep', 'Glob', 'Skill']);
+  assert.deepEqual(marta.uses, ['CLAUDE.md', 'Docs/ai-harness/00-system-instructions.md', '.claude/skills', '.claude/agents', '.github/scripts/lint-ai-harness.py']);
+  assert.deepEqual(marta.traits, { plan: 'none', selfReview: 'checklist', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 3 });
+  assert.ok(marta.duties.includes('never runs'));
+  const hania = ps.find((p) => p.id === 'hania')!;
+  assert.ok(hania.duties.includes('You run skill scouting sessions: you ask R&D for candidates and the AI Engineer for checks, and post one suggestion card per persona.'));
 });

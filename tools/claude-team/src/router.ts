@@ -17,6 +17,7 @@ import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
+import { buildMarketplaceCatalog } from './hr/marketplaces.ts';
 import { parsePersona } from './personas.ts';
 import { personaEvent, repoRelative } from './personas-edit.ts';
 import type { ChangeLog } from './state/changes.ts';
@@ -288,7 +289,7 @@ export class Router {
       // Drafts another HR channel has on the table are taken too; this channel's pending group is about to be superseded.
       ...d.offers.pending().filter((g) => g.channel !== channel).flatMap((g) => g.candidates.map((c) => c.draft.id)),
     ];
-    return validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }) });
+    return validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }), marketplace: buildMarketplaceCatalog(d.pluginsDir) });
   }
 
   /**
@@ -494,7 +495,7 @@ export class Router {
     fs.mkdirSync(d.runDir, { recursive: true });
     const nameOf = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
     const digest = buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf);
-    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, digest, team: d.personas }));
+    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, digest, team: d.personas }));
 
     const author = (kind: Message['kind'], text: string, who = persona.id) =>
       this.post({ channel, author: who, kind, text });

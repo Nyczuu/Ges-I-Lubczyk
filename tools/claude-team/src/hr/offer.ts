@@ -2,8 +2,9 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { stringify } from 'yaml';
 import { validateToolRequest } from '../state/approvals.ts';
-import { ASKS_WHEN, EFFORTS, PLAN, SELF_REVIEW, TESTS } from '../personas.ts';
-import type { Candidate, Persona, PersonaDraft, SkillEntry } from '../types.ts';
+import { ASKS_WHEN, EFFORTS, isWebTool, PLAN, SELF_REVIEW, TESTS, WEB_TOOLS_MESSAGE, WEB_TOOLS_ROLE } from '../personas.ts';
+import type { Candidate, MarketplacePlugin, Persona, PersonaDraft, SkillEntry } from '../types.ts';
+import { marketplaceInstall } from './marketplaces.ts';
 
 const MODELS = ['haiku', 'sonnet', 'opus'];
 const ID = /^[a-z0-9-]{2,30}$/;
@@ -57,6 +58,10 @@ function validateDraft(raw: unknown, existingIds: string[], errors: string[]): v
   if (!list(raw.tools, 1, 30)) errors.push('tools must have 1-30 entries');
   else {
     for (const tool of raw.tools) {
+      if (typeof tool === 'string' && isWebTool(tool)) {
+        if (raw.role !== WEB_TOOLS_ROLE) errors.push(`tool ${tool}: ${WEB_TOOLS_MESSAGE}`);
+        continue;
+      }
       const why = validateToolRequest(tool, { hiring: true });
       if (why) errors.push(`tool ${String(tool)}: ${why}`);
     }
@@ -106,9 +111,25 @@ function resolveUse(u: string, catalog: SkillEntry[], repoRoot: string): string 
   return null;
 }
 
+/** The plugin a `uses` entry names: `<plugin>:<skill>` or a bare plugin name; null for paths and wildcards. */
+function pluginOf(u: string): string | null {
+  if (u.includes('/') || u.includes('*') || u.endsWith('.md')) return null;
+  const plugin = u.includes(':') ? u.slice(0, u.indexOf(':')) : u;
+  return plugin === '' ? null : plugin;
+}
+
+/** How a not-installed `uses` entry can be got: one install command, a note that the name is ambiguous, or nothing. */
+function installFor(u: string, market: MarketplacePlugin[]): { install: string } | { ambiguous: string[] } | null {
+  const plugin = pluginOf(u);
+  const entries = plugin === null ? [] : market.filter((m) => m.name === plugin);
+  if (entries.length === 0 || entries.some((m) => m.installed)) return null;
+  if (entries.length > 1) return { ambiguous: entries.map((m) => m.marketplace) };
+  return { install: marketplaceInstall(entries[0]!.name, entries[0]!.marketplace) };
+}
+
 export function validateCandidates(
   input: unknown,
-  ctx: { existingIds: string[]; repoRoot: string; catalog: SkillEntry[] },
+  ctx: { existingIds: string[]; repoRoot: string; catalog: SkillEntry[]; marketplace?: MarketplacePlugin[] },
 ): { ok: true; candidates: Candidate[] } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const items = isObj(input) && Array.isArray(input.candidates) ? input.candidates : null;
@@ -148,8 +169,16 @@ export function validateCandidates(
       const warnings: string[] = [];
       const skills = dr.uses.map((u) => {
         const source = resolveUse(u, ctx.catalog, ctx.repoRoot);
-        if (source === null) warnings.push(`uses "${u}" is not installed; install it or drop it`);
-        return { name: u, source, installed: source !== null };
+        if (source !== null) return { name: u, source, installed: true };
+        const how = installFor(u, ctx.marketplace ?? []);
+        if (how && 'install' in how) {
+          warnings.push(`uses "${u}" is not installed; the developer installs it with the command shown`);
+          return { name: u, source, installed: false, install: how.install };
+        }
+        warnings.push(how
+          ? `uses "${u}" is not installed; it exists in ${how.ambiguous.join(', ')}, so no install command is given`
+          : `uses "${u}" is not installed; install it or drop it`);
+        return { name: u, source, installed: false };
       });
       if (dr.duties.length > 800) warnings.push('duties are long; point at the harness instead of restating it');
       if (!dr.duties.includes('Handoff contract:')) warnings.push('duties have no handoff contract');

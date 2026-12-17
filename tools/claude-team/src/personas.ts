@@ -42,6 +42,14 @@ function section(body: string, heading: string): string | undefined {
   return text ? text : undefined;
 }
 
+/** `WebSearch` or `WebFetch`, bare or with a pattern. */
+export function isWebTool(tool: string): boolean {
+  return /^(WebSearch|WebFetch)(\(|$)/.test(tool);
+}
+
+export const WEB_TOOLS_ROLE = 'R&D';
+export const WEB_TOOLS_MESSAGE = 'WebSearch and WebFetch are for the R&D role only';
+
 export function parsePersona(text: string, file: string): Persona {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   if (!fm) fail(file, 'frontmatter', 'missing YAML frontmatter');
@@ -76,6 +84,10 @@ export function parsePersona(text: string, file: string): Persona {
   const character = section(body, 'Character') ?? fail(file, 'character', 'section is empty');
   const duties = section(body, 'Duties') ?? fail(file, 'duties', 'section is empty');
 
+  const role = str(file, 'role', data.role);
+  const tools = strList(file, 'tools', data.tools);
+  if (role !== WEB_TOOLS_ROLE && tools.some(isWebTool)) fail(file, 'tools', WEB_TOOLS_MESSAGE);
+
   const id = str(file, 'id', data.id);
   if (!/^[a-z0-9-]+$/.test(id)) fail(file, 'id', 'must match ^[a-z0-9-]+$');
   if (id !== file.replace(/\.md$/, '')) fail(file, 'id', `must equal the file name without .md (${file.replace(/\.md$/, '')})`);
@@ -83,10 +95,10 @@ export function parsePersona(text: string, file: string): Persona {
   return {
     id,
     name: str(file, 'name', data.name),
-    role: str(file, 'role', data.role),
+    role,
     model: str(file, 'model', data.model),
     effort: oneOf(file, 'effort', data.effort, EFFORTS),
-    tools: strList(file, 'tools', data.tools),
+    tools,
     uses: strList(file, 'uses', data.uses),
     traits,
     compactFocus: {

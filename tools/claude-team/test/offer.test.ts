@@ -174,3 +174,37 @@ test('rendered layout matches an existing persona', () => {
   assert.deepEqual(again, p);
   assert.ok(renderPersonaFile(d).startsWith('---\nid: kasia\nname: Kasia\nrole: QA\nmodel: sonnet\neffort: medium\ntools: [Read, Grep, Glob, Skill, "Bash(dotnet test:*)"'));
 });
+
+const market = [
+  { name: 'playwright', marketplace: 'mkt-a', description: 'd', installed: false },
+  { name: 'dual', marketplace: 'mkt-a', description: 'd', installed: false },
+  { name: 'dual', marketplace: 'mkt-b', description: 'd', installed: false },
+  { name: 'have', marketplace: 'mkt-a', description: 'd', installed: true },
+];
+
+test('a not-installed catalog plugin gets an install command', () => {
+  const d = draft({ uses: ['playwright:browse', 'playwright', 'dual', 'have', 'unknown-thing'] });
+  const r = validateCandidates({ candidates: [cand(d), two()[1]] }, { ...ctx, marketplace: market });
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const [a, b, c, e, f] = r.candidates[0]!.skills;
+  assert.deepEqual(a, { name: 'playwright:browse', source: null, installed: false, install: 'claude plugin install playwright@mkt-a' });
+  assert.equal(b!.install, 'claude plugin install playwright@mkt-a');
+  assert.equal(c!.install, undefined);
+  assert.equal(e!.install, undefined);
+  assert.deepEqual(f, { name: 'unknown-thing', source: null, installed: false });
+  assert.deepEqual(r.candidates[0]!.warnings, [
+    'uses "playwright:browse" is not installed; the developer installs it with the command shown',
+    'uses "playwright" is not installed; the developer installs it with the command shown',
+    'uses "dual" is not installed; it exists in mkt-a, mkt-b, so no install command is given',
+    'uses "have" is not installed; install it or drop it',
+    'uses "unknown-thing" is not installed; install it or drop it',
+  ]);
+});
+
+test('WebSearch and WebFetch in a draft are for the R&D role only', () => {
+  const e = errs({ candidates: [cand(draft({ tools: ['Read', 'WebSearch(x)'] })), two()[1]] });
+  assert.ok(e.includes('candidate 1 (qa-two): tool WebSearch(x): WebSearch and WebFetch are for the R&D role only'));
+  const rnd = [cand(draft({ role: 'R&D', tools: ['Read', 'WebSearch', 'WebFetch'] })), cand(draft({ id: 'rnd-two', name: 'Basia', role: 'R&D', uses: ['test-engineer'] }))];
+  assert.equal(validateCandidates({ candidates: rnd }, ctx).ok, true);
+});

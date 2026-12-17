@@ -105,7 +105,7 @@ export interface Candidate {
   draft: PersonaDraft;
   pitch: string;                    // one line: how this candidate differs from the others
   reasons: Record<string, string>;  // uses entry -> why this role needs it (one per uses entry)
-  skills: { name: string; source: string | null; installed: boolean }[];  // one per uses entry, filled by the backend from the catalog
+  skills: { name: string; source: string | null; installed: boolean; install?: string }[];  // one per uses entry, filled by the backend from the catalog
   warnings: string[];
 }
 export interface OfferGroup {
