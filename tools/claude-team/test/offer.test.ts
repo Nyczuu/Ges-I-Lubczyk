@@ -74,6 +74,22 @@ test('warns on long duties and a missing handoff contract', () => {
   assert.ok(r.candidates[0]!.warnings.includes('duties have no handoff contract'));
 });
 
+test('warns on unscoped Edit, Write and NotebookEdit unless the role is Developer', () => {
+  const tools = ['Read', 'Edit', 'Write', 'NotebookEdit', 'Edit(Docs/**)'];
+  const qa = validateCandidates({ candidates: [cand(draft({ tools })), two()[1]] }, ctx);
+  assert.equal(qa.ok, true);
+  if (!qa.ok) return;
+  for (const t of ['Edit', 'Write', 'NotebookEdit']) {
+    assert.ok(qa.candidates[0]!.warnings.includes(`${t} without a path pattern can change any file; scope it, e.g. Edit(Docs/**)`), t);
+  }
+  assert.equal(qa.candidates[0]!.warnings.filter((w) => w.includes('without a path pattern')).length, 3);
+  const devs = [cand(draft({ role: 'Developer', tools })), cand(draft({ id: 'qa-three', name: 'Basia', role: 'Developer', uses: ['test-engineer'] }))];
+  const dev = validateCandidates({ candidates: devs }, ctx);
+  assert.equal(dev.ok, true);
+  if (!dev.ok) return;
+  assert.ok(!dev.candidates[0]!.warnings.some((w) => w.includes('without a path pattern')));
+});
+
 test('group errors: taken id, duplicate id, duplicate name', () => {
   assert.ok(errs({ candidates: [cand(draft({ id: 'kasia' })), two()[1]] }).some((e) => e.startsWith('candidate 1 (kasia): ')));
   const dup = errs({ candidates: [cand(draft()), cand(draft({ uses: ['test-engineer'] }))] });

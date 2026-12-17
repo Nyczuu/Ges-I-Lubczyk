@@ -153,6 +153,11 @@ export function validateCandidates(
       });
       if (dr.duties.length > 800) warnings.push('duties are long; point at the harness instead of restating it');
       if (!dr.duties.includes('Handoff contract:')) warnings.push('duties have no handoff contract');
+      if (dr.role !== 'Developer') {
+        for (const t of ['Edit', 'Write', 'NotebookEdit']) {
+          if (dr.tools.includes(t)) warnings.push(`${t} without a path pattern can change any file; scope it, e.g. Edit(Docs/**)`);
+        }
+      }
       out.push({ draft: dr, pitch: c.pitch as string, reasons: { ...(c.reasons as Record<string, string>) }, skills, warnings });
     }
   });
