@@ -432,6 +432,9 @@ session**: a channel with HR, the persona and the developer, run by an HR skill 
 - **Feedback** on a persona goes through an HR feedback session in SBI form, ending in one change card.
 - **Autonomy after Gate C:** draft PR without asking; out-of-allowlist tool calls are asked of the
   developer; a draft per-ticket turn cap now, optimisation owned by the AI Engineer persona.
+- **Hiring offers candidates** (2026-12-17). One request to HR produces 2–3 candidates for the role. They
+  differ in their skill set and traits, and each skill carries the reason the role needs it. HR researches the
+  installed skills (repo and plugins) before offering. The developer hires one, and the rest are declined.
 - **PO spec intake is capped at two rounds** (found in the 2a smoke: the PO kept asking the developer
   and never handed off). After two rounds the PO hands off a Draft with the gaps in `open`. Before
   asking, the PO looks for a precedent (earlier specs, the knowledge base, the closest case in code),
@@ -446,3 +449,13 @@ UI framework and styling; wire format between backend and UI; exact on-disk layo
 
 Changes to the observer plugin or the `ai-harness` repo; moving the module to `ai-harness`; multi-user;
 desktop packaging; memory compaction.
+
+**Later, to consider (raised by the developer on 2026-12-17):** a standalone app holding several
+**projects**, each with its own memory, where one project may span **several repositories**. That would
+need:
+- a project registry;
+- per-project state (agreements, channels, tickets);
+- a ticket model where one ticket can touch more than one repo (a worktree and a draft PR per repo);
+- persona `uses` resolved per repo, because each repo has its own harness.
+
+Personas themselves (character, traits) can stay global.
