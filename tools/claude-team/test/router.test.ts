@@ -10,6 +10,7 @@ import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
 import { FeedbackStore } from '../src/state/feedback.ts';
+import { ChangeLog } from '../src/state/changes.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
@@ -36,6 +37,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const tickets = new TicketStore(p.ticketsFile);
   const offers = new OfferStore(p.offersFile);
   const feedback = new FeedbackStore(p.feedbackFile);
+  const changes = new ChangeLog(p.memoryDir);
   const events: TeamEvent[] = [];
   const calls: RunOptions[] = [];
   const run = async (o: RunOptions): Promise<RunResult> => {
@@ -53,14 +55,14 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     knownKeys: () => [],
   };
   const router = new Router({
-    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
+    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, approvals, tickets, offers, feedback, events, calls, p, root, git };
+  return { router, log, sessions, agreements, approvals, tickets, offers, feedback, changes, events, calls, p, root, git };
 }
 
 test('queues turns per channel', async () => {
@@ -253,7 +255,7 @@ test('notes survive a router restart', async () => {
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
-    offers: first.offers, feedback: first.feedback, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
+    offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -275,7 +277,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
-    tickets: first.tickets, offers: first.offers, feedback: first.feedback, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    tickets: first.tickets, offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
@@ -1629,7 +1631,7 @@ test('hiring one candidate declines the rest and the hire can be messaged', asyn
   assert.deepEqual([s.offers.get(g.id)!.status, s.offers.get(g.id)!.hired], ['hired', 'qa-two']);
   const ev = s.events.filter((e) => e.type === 'persona');
   assert.equal(ev.length, 1);
-  const view = (ev[0] as unknown as { persona: Record<string, unknown> }).persona;
+  const view = (ev[0] as unknown as { persona: unknown }).persona as Record<string, unknown>;
   assert.equal(view.channel, 'dm-qa-two');
   assert.equal('file' in view, false);
   assert.equal(s.events.filter((e) => e.type === 'offer').at(-1) && (s.events.filter((e) => e.type === 'offer').at(-1) as { group: { status: string } }).group.status, 'hired');
@@ -1961,4 +1963,126 @@ test('the session stops at 16 turns', async () => {
   assert.equal(s.feedback.get(session.id)!.status, 'closed');
   assert.equal(s.log.list(session.id).filter((m) => m.text === 'Feedback session closed: turn limit reached.').length, 1);
   assert.equal(s.log.list(session.id).find((m) => m.text === 'Feedback session closed: turn limit reached.')!.kind, 'system');
+});
+
+// ---- applying or dropping the change card (slice 4b) ----
+
+/** A feedback session about Bartek whose persona files are temp copies, so applying never touches the real ones. */
+function appliedSetup() {
+  const s = setup(() => ({}));
+  const dir = path.join(s.root, 'personas');
+  const real = fileURLToPath(new URL('../personas', import.meta.url));
+  for (const f of fs.readdirSync(real)) fs.copyFileSync(path.join(real, f), path.join(dir, f));
+  (s.router as unknown as { deps: { personas: typeof personas } }).deps.personas = loadPersonas(dir);
+  const session = s.router.startFeedback('bartek', 'He skipped the review.');
+  const bartek = () => (s.router as unknown as { deps: { personas: typeof personas } }).deps.personas.find((p) => p.id === 'bartek')!;
+  const file = path.join(dir, 'bartek.md');
+  const propose = (body: Record<string, unknown>) => {
+    const r = s.router.proposeChange('hania', session.id, { situation: 'FB ticket', behaviour: 'skipped the review', impact: 'QA lost a day', ...body });
+    assert.ok(r.ok, r.ok ? '' : r.error);
+    return r.ok ? r.proposal : (undefined as never);
+  };
+  return { ...s, session, bartek, file, propose };
+}
+
+test('apply writes knobs, sections and an accepted agreement, credited to the session', () => {
+  const s = appliedSetup();
+  const proposal = s.propose({
+    edit: { traits: { asksWhen: 'blocked' } }, duties: 'Review your own diff before every handoff.',
+    agreement: { rule: 'Run the build before a handoff', why: 'a broken build reached QA' },
+  });
+  s.events.length = 0;
+  const done = s.router.applyProposal(proposal.id);
+  assert.equal(done.status, 'applied');
+  assert.equal(s.feedback.get('fb-001')!.status, 'applied');
+
+  const text = fs.readFileSync(s.file, 'utf8');
+  assert.match(text, /asksWhen: blocked/);
+  assert.match(text, /## Duties\s+Review your own diff before every handoff\./);
+  assert.equal(s.bartek().traits.asksWhen, 'blocked');
+
+  const log = s.changes.list('bartek');
+  assert.deepEqual(log.map((c) => [c.field, c.from, c.to, c.by]).sort(), [
+    ['duties', s.changes.list('bartek').find((c) => c.field === 'duties')!.from, 'Review your own diff before every handoff.', 'feedback FB-001'],
+    ['traits.asksWhen', 'any-ambiguity', 'blocked', 'feedback FB-001'],
+  ]);
+
+  const [agreement] = s.agreements.accepted('bartek');
+  assert.deepEqual([agreement!.rule, agreement!.why, agreement!.withWhom, agreement!.channel], ['Run the build before a handoff', 'a broken build reached QA', 'you', 'fb-001']);
+  assert.deepEqual(s.events.map((e) => e.type).filter((t) => t !== 'message'), ['persona', 'agreement', 'feedback']);
+  const view = (s.events.find((e) => e.type === 'persona') as unknown as { persona: Record<string, unknown> }).persona;
+  assert.deepEqual([view.id, view.channel, 'file' in view, (view.traits as { asksWhen: string }).asksWhen], ['bartek', 'dm-bartek', false, 'blocked']);
+  const fb = s.events.findLast((e) => e.type === 'feedback') as { session: { status: string }; proposal?: { status: string } };
+  assert.deepEqual([fb.session.status, fb.proposal?.status], ['applied', 'applied']);
+  const last = s.log.list('fb-001').at(-1)!;
+  assert.deepEqual([last.author, last.kind, last.text], ['system', 'status', 'Applied: traits.asksWhen, duties, agreement. personas/bartek.md changed; commit it.']);
+});
+
+test('apply uses the current persona values', async () => {
+  const s = appliedSetup();
+  const proposal = s.propose({ edit: { traits: { asksWhen: 'blocked', tests: 'gates' } } });
+  // A profile edit after the card makes one knob a no-op.
+  const { applyPersonaEdit } = await import('../src/personas-edit.ts');
+  applyPersonaEdit(s.file, s.bartek(), { traits: { asksWhen: 'blocked' } }, 'you');
+  s.router.applyProposal(proposal.id);
+  assert.deepEqual(s.changes.list('bartek').map((c) => [c.field, c.from, c.to, c.by]), [['traits.tests', 'edge-cases', 'gates', 'feedback FB-001']]);
+  assert.equal(s.log.list('fb-001').at(-1)!.text, 'Applied: traits.tests. personas/bartek.md changed; commit it.');
+});
+
+test('apply with nothing left to change still closes the card', async () => {
+  const s = appliedSetup();
+  const proposal = s.propose({ edit: { traits: { asksWhen: 'blocked' } } });
+  const { applyPersonaEdit } = await import('../src/personas-edit.ts');
+  applyPersonaEdit(s.file, s.bartek(), { traits: { asksWhen: 'blocked' } }, 'you');
+  s.events.length = 0;
+  s.router.applyProposal(proposal.id);
+  assert.equal(s.feedback.getProposal(proposal.id)!.status, 'applied');
+  assert.equal(s.log.list('fb-001').at(-1)!.text, 'Applied: nothing changed (the persona already matches).');
+  assert.equal(s.events.some((e) => e.type === 'persona'), false);
+});
+
+test('drop closes the session without changes', () => {
+  const s = appliedSetup();
+  const before = fs.readFileSync(s.file, 'utf8');
+  const proposal = s.propose({ edit: { traits: { asksWhen: 'blocked' } }, agreement: { rule: 'Run the build first', why: 'QA lost a day' } });
+  s.events.length = 0;
+  assert.equal(s.router.dropProposal(proposal.id).status, 'dropped');
+  assert.equal(s.feedback.get('fb-001')!.status, 'dropped');
+  assert.equal(fs.readFileSync(s.file, 'utf8'), before);
+  assert.deepEqual(s.changes.list('bartek'), []);
+  assert.deepEqual(s.agreements.pending(), []);
+  assert.deepEqual(s.agreements.accepted('bartek'), []);
+  const last = s.log.list('fb-001').at(-1)!;
+  assert.deepEqual([last.author, last.kind, last.text], ['system', 'status', 'Change proposal dropped.']);
+  const fb = s.events.findLast((e) => e.type === 'feedback') as { session: { status: string }; proposal?: { status: string } };
+  assert.deepEqual([fb.session.status, fb.proposal?.status], ['dropped', 'dropped']);
+  assert.throws(() => s.router.dropProposal(proposal.id), Conflict);
+  assert.throws(() => s.router.applyProposal(proposal.id), Conflict);
+});
+
+test('a superseded proposal cannot be applied', () => {
+  const s = appliedSetup();
+  const first = s.propose({ edit: { traits: { asksWhen: 'blocked' } } });
+  const second = s.propose({ edit: { traits: { tests: 'gates' } } });
+  assert.throws(() => s.router.applyProposal(first.id), Conflict);
+  assert.throws(() => s.router.dropProposal(first.id), Conflict);
+  assert.throws(() => s.router.applyProposal('nope'), (e) => e instanceof Error && e.name === 'NotFound');
+  assert.equal(s.bartek().traits.asksWhen, 'any-ambiguity');
+  s.router.applyProposal(second.id);
+  assert.throws(() => s.router.applyProposal(second.id), Conflict);
+});
+
+test('a failing step stops the apply, names the step and leaves the card pending', async () => {
+  const s = appliedSetup();
+  const proposal = s.propose({ duties: 'New duties.', agreement: { rule: 'Run the build first', why: 'QA lost a day' } });
+  // Break the Duties heading so the sections step cannot find its place.
+  fs.writeFileSync(s.file, fs.readFileSync(s.file, 'utf8').replace('## Duties', '## Work'));
+  const { UnsupportedLayout } = await import('../src/personas-edit.ts');
+  assert.throws(() => s.router.applyProposal(proposal.id), (e) => e instanceof UnsupportedLayout && /^apply failed at sections: /.test(e.message));
+  assert.equal(s.feedback.getProposal(proposal.id)!.status, 'pending');
+  assert.equal(s.feedback.get('fb-001')!.status, 'proposed');
+  // Nothing after the failing step ran.
+  assert.deepEqual(s.changes.list('bartek'), []);
+  assert.deepEqual(s.agreements.accepted('bartek'), []);
+  assert.equal(s.log.list('fb-001').some((m) => m.text.startsWith('Applied')), false);
 });

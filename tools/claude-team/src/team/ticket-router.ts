@@ -2,7 +2,7 @@ import { GitError } from '../git/ticket-git.ts';
 import { NotFound } from '../state/agreements.ts';
 import { inImplementation, isActive, nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
-import type { Message, Persona, Ticket } from '../types.ts';
+import type { Agreement, Message, Persona, Ticket } from '../types.ts';
 import { deliverTeamMessage, openQuestionFor } from './delivery.ts';
 import { splitMention } from './mention.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
@@ -41,6 +41,7 @@ export interface DeskHost {
   deps: RouterDeps;
   post(m: Omit<Message, 'id' | 'at'>): Message;
   enqueue(persona: Persona, channel: string, input: string): void;
+  noteAgreement(a: Agreement): void;
 }
 
 export type DeclareFilesResult =

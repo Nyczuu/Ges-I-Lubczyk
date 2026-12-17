@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { ASKS_WHEN, EFFORTS, parsePersona, PLAN, SELF_REVIEW, TESTS } from './personas.ts';
 import type { Change, Persona, PersonaEdit, Traits } from './types.ts';
 
@@ -186,4 +187,10 @@ export function applyPersonaSections(file: string, p: Persona, s: { character?: 
   p.character = parsed.character;
   p.duties = parsed.duties;
   return out;
+}
+
+/** `full` relative to the repo root with forward slashes when it is inside it, else the absolute path. */
+export function repoRelative(repoRoot: string, full: string): string {
+  const rel = path.relative(repoRoot, full);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : full;
 }

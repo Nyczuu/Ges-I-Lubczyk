@@ -286,7 +286,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
-    offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
+    offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -943,5 +943,57 @@ test('internal feedback routes: messages, proposals, close, reads and questions'
     assert.equal((await close('hania', 'again')).status, 403);
     assert.equal((await read('hania', 'dm-kasia')).status, 403);
     assert.equal((await t.call('POST', '/api/channels/fb-002/messages', { text: 'late' })).status, 409);
+  } finally { await t.close(); }
+});
+
+test('proposal API applies, drops, 404s and 409s', async () => {
+  const t = await setupTeam();
+  try {
+    // The router writes to temp copies of the persona files, never the real ones.
+    const dir = path.join(t.root, 'personas');
+    for (const f of fs.readdirSync(PERSONAS_DIR)) fs.copyFileSync(path.join(PERSONAS_DIR, f), path.join(dir, f));
+    (t.router as unknown as { deps: { personas: Persona[] } }).deps.personas = loadPersonas(dir);
+    const card = async (body: Record<string, unknown>) => {
+      const r = await t.call('POST', '/internal/proposals', { persona: 'hania', channel: 'fb-001', proposal: { situation: 's', behaviour: 'b', impact: 'i', ...body } });
+      assert.equal(r.status, 201);
+      return ((await r.json()) as { proposal: { id: string } }).proposal.id;
+    };
+    const act = (id: string, body: unknown) => t.call('POST', `/api/feedback/proposals/${id}`, body);
+    assert.equal((await t.call('POST', '/api/feedback', { persona: 'bartek', text: 'He skipped the review.' })).status, 201);
+
+    const first = await card({ edit: { traits: { asksWhen: 'blocked' } } });
+    assert.equal((await act(first, { action: 'nope' })).status, 400);
+    assert.equal((await act(first, {})).status, 400);
+    assert.equal((await act('not-an-id', { action: 'apply' })).status, 404);
+    const applied = await act(first, { action: 'apply' });
+    assert.equal(applied.status, 200);
+    assert.equal(((await applied.json()) as { status: string }).status, 'applied');
+    assert.match(fs.readFileSync(path.join(dir, 'bartek.md'), 'utf8'), /asksWhen: blocked/);
+    assert.equal((await act(first, { action: 'apply' })).status, 409);
+    assert.equal((await act(first, { action: 'drop' })).status, 409);
+
+    // A session that already ended cannot start another card from the old one; open a new one for the drop.
+    const sessions = await (await t.call('GET', '/api/feedback')).json() as { id: string; status: string }[];
+    assert.equal(sessions[0]!.status, 'applied');
+    assert.equal((await t.call('POST', '/api/feedback', { persona: 'bartek', text: 'Again.' })).status, 201);
+    const proposalOnSecond = await (await t.call('POST', '/internal/proposals', {
+      persona: 'hania', channel: 'fb-002', proposal: { situation: 's', behaviour: 'b', impact: 'i', edit: { traits: { tests: 'gates' } } },
+    })).json() as { proposal: { id: string } };
+    const dropped = await act(proposalOnSecond.proposal.id, { action: 'drop' });
+    assert.equal(dropped.status, 200);
+    assert.equal(((await dropped.json()) as { status: string }).status, 'dropped');
+    assert.match(fs.readFileSync(path.join(dir, 'bartek.md'), 'utf8'), /tests: edge-cases/);
+
+    // A layout the editor cannot handle is a 422 and the card stays pending.
+    assert.equal((await t.call('POST', '/api/feedback', { persona: 'kasia', text: 'Late.' })).status, 201);
+    const third = await (await t.call('POST', '/internal/proposals', {
+      persona: 'hania', channel: 'fb-003', proposal: { situation: 's', behaviour: 'b', impact: 'i', duties: 'New duties.' },
+    })).json() as { proposal: { id: string } };
+    fs.writeFileSync(path.join(dir, 'kasia.md'), fs.readFileSync(path.join(dir, 'kasia.md'), 'utf8').replace('## Duties', '## Work'));
+    const broken = await act(third.proposal.id, { action: 'apply' });
+    assert.equal(broken.status, 422);
+    assert.match(((await broken.json()) as { error: string }).error, /^apply failed at sections: /);
+    const list = await (await t.call('GET', '/api/feedback')).json() as { id: string; status: string }[];
+    assert.equal(list.find((s) => s.id === 'fb-003')!.status, 'proposed');
   } finally { await t.close(); }
 });

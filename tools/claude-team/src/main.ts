@@ -111,8 +111,9 @@ const git = createTicketGit({
 // Filled in once the real port is known (port 0 is allowed).
 let api = '';
 
+const changes = new ChangeLog(paths.memoryDir);
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,
@@ -134,7 +135,7 @@ const router = new Router({
 });
 
 const runs = new RunStore(values['runs-dir'] ? path.resolve(values['runs-dir']) : path.join(os.homedir(), '.northmill-harness', 'runs'));
-const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, changes: new ChangeLog(paths.memoryDir), personasDir, uiDir, emitter });
+const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, changes, personasDir, uiDir, emitter });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);

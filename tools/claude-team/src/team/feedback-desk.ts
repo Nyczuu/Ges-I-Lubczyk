@@ -1,7 +1,9 @@
-import { NotFound } from '../state/agreements.ts';
+import path from 'node:path';
+import { AlreadyDecided, NotFound } from '../state/agreements.ts';
+import { applyPersonaEdit, applyPersonaSections, repoRelative, UnsupportedLayout } from '../personas-edit.ts';
 import { validateProposal } from '../feedback/proposal.ts';
 import type { RouterDeps } from '../router.ts';
-import type { ChangeProposal, FeedbackSession, Message, Persona, Ticket } from '../types.ts';
+import type { Change, ChangeProposal, FeedbackSession, Message, Persona, Ticket } from '../types.ts';
 import { splitMention } from './mention.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
 import { deliverTeamMessage, openQuestionFor } from './delivery.ts';
@@ -161,6 +163,94 @@ export class FeedbackDesk {
     this.emit(closed);
     this.host.post({ channel, author: 'system', kind: 'status', text: `No change: ${reason.trim()}` });
     return { ok: true, session: closed };
+  }
+
+  /** The pending card and its still-proposed session, or `NotFound` / `Conflict`. */
+  private pending(id: string): { proposal: ChangeProposal; session: FeedbackSession } {
+    const proposal = this.d.feedback.getProposal(id);
+    if (!proposal) throw new NotFound(id);
+    const session = this.existing(proposal.session);
+    if (proposal.status !== 'pending' || session.status !== 'proposed') throw new Conflict(`the change proposal is already ${proposal.status}`);
+    return { proposal, session };
+  }
+
+  private decide(id: string, status: 'applied' | 'dropped'): ChangeProposal {
+    try {
+      return this.d.feedback.decideProposal(id, status);
+    } catch (e) {
+      if (e instanceof AlreadyDecided) throw new Conflict('the change proposal is already decided');
+      throw e;
+    }
+  }
+
+  /**
+   * Writes the pending card to the subject's file: knobs, then Character/Duties text, then the agreement. A step
+   * that throws stops the rest, leaves the card pending and names itself in the message; what earlier steps wrote
+   * stays written (and logged). A value that already matches is a no-op, so a retry is safe.
+   */
+  apply(id: string): ChangeProposal {
+    const { proposal, session } = this.pending(id);
+    const d = this.d;
+    const persona = this.persona(session.persona);
+    if (!persona) throw new Error(`unknown persona: ${session.persona}`);
+    const by = `feedback ${session.key}`;
+    const file = path.join(d.personasDir, persona.file);
+    const step = <T>(name: string, run: () => T): T => {
+      try {
+        return run();
+      } catch (e) {
+        const message = `apply failed at ${name}: ${e instanceof Error ? e.message : String(e)}`;
+        throw e instanceof UnsupportedLayout ? new UnsupportedLayout(message) : new Error(message);
+      }
+    };
+
+    const changes: Change[] = [];
+    const written = (c: Change[]): void => {
+      // Logged as soon as the file holds them, so the log never misses a step that ran before a later one failed.
+      if (c.length > 0) d.changes.append(c);
+      changes.push(...c);
+    };
+    if (proposal.edit) written(step('edit', () => applyPersonaEdit(file, persona, proposal.edit!, by)));
+    if (proposal.character !== undefined || proposal.duties !== undefined) {
+      written(step('sections', () => applyPersonaSections(file, persona, {
+        ...(proposal.character !== undefined ? { character: proposal.character } : {}),
+        ...(proposal.duties !== undefined ? { duties: proposal.duties } : {}),
+      }, by)));
+    }
+    const agreement = proposal.agreement
+      ? step('agreement', () => {
+        const a = d.agreements.propose({ persona: persona.id, rule: proposal.agreement!.rule, why: proposal.agreement!.why, withWhom: 'you', channel: session.id });
+        return d.agreements.decide(a.id, 'accepted');
+      })
+      : undefined;
+
+    const decided = this.decide(id, 'applied');
+    if (changes.length > 0) {
+      const { file: _file, ...rest } = persona;
+      d.emit({ type: 'persona', persona: { ...rest, channel: `dm-${persona.id}` } as unknown as Persona });
+    }
+    if (agreement) {
+      d.emit({ type: 'agreement', agreement });
+      this.host.noteAgreement(agreement);
+    }
+    this.emit(this.existing(session.id), decided);
+    const fields = [...changes.map((c) => c.field), ...(agreement ? ['agreement'] : [])];
+    this.host.post({
+      channel: session.id, author: 'system', kind: 'status',
+      text: fields.length === 0
+        ? 'Applied: nothing changed (the persona already matches).'
+        : `Applied: ${fields.join(', ')}. ${repoRelative(d.repoRoot, file)} changed; commit it.`,
+    });
+    return decided;
+  }
+
+  /** The developer drops the pending card: no file is touched and the session ends. */
+  drop(id: string): ChangeProposal {
+    const { session } = this.pending(id);
+    const decided = this.decide(id, 'dropped');
+    this.emit(this.existing(session.id), decided);
+    this.host.post({ channel: session.id, author: 'system', kind: 'status', text: 'Change proposal dropped.' });
+    return decided;
   }
 
   private ownLive(author: string, channel: string): FeedbackSession | undefined {

@@ -15,10 +15,12 @@ import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
 import { parsePersona } from './personas.ts';
+import { repoRelative } from './personas-edit.ts';
+import type { ChangeLog } from './state/changes.ts';
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
 import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
-import type { Agreement, Approval, FeedbackSession, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
 
@@ -31,6 +33,8 @@ export interface RouterDeps {
   tickets: TicketStore;
   offers: OfferStore;
   feedback: FeedbackStore;
+  /** Per-persona change log, the same instance the profile edit route appends to. */
+  changes: ChangeLog;
   /** Where installed plugins live (`~/.claude/plugins`); read for the skill catalog. */
   pluginsDir: string;
   /** Folder of the persona files; a hire writes `<personasDir>/<id>.md` there. */
@@ -70,6 +74,7 @@ export class Router {
       deps,
       post: (m: Omit<Message, 'id' | 'at'>) => this.post(m),
       enqueue: (persona: Persona, channel: string, input: string) => this.enqueue(persona, channel, input),
+      noteAgreement: (a: Agreement) => this.noteAgreement(a),
     };
     this.desk = new TicketDesk(host);
     this.feedbackDesk = new FeedbackDesk(host);
@@ -115,6 +120,16 @@ export class Router {
   /** HR's propose_change, from `/internal/proposals`. */
   proposeChange(persona: string, channel: string, input: unknown): ProposeResult {
     return this.feedbackDesk.propose(persona, channel, input);
+  }
+
+  /** Applies the pending change card to the persona file; throws `NotFound`, `Conflict` (not pending) or a step-named error. */
+  applyProposal(id: string): ChangeProposal {
+    return this.feedbackDesk.apply(id);
+  }
+
+  /** Drops the pending change card; the session ends without a change. */
+  dropProposal(id: string): ChangeProposal {
+    return this.feedbackDesk.drop(id);
   }
 
   /** HR's close_feedback, from `/internal/feedback-close`. */
@@ -200,8 +215,7 @@ export class Router {
 
     const file = `${draftId}.md`;
     const full = path.join(d.personasDir, file);
-    const rel = path.relative(d.repoRoot, full);
-    const shown = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : full;
+    const shown = repoRelative(d.repoRoot, full);
     // Decided before the file exists, so a second hire of the same group cannot race this one.
     const decided = d.offers.decide(groupId, 'hired', draftId);
     let persona: Persona;

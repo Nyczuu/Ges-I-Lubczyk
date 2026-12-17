@@ -363,6 +363,16 @@ export function createServer(deps: ServerDeps): http.Server {
       }
       return send(res, 201, deps.router.startFeedback(b.persona, b.text));
     }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'feedback' && seg[2] === 'proposals') {
+      const action = object(await readBody(req)).action;
+      if (action !== 'apply' && action !== 'drop') throw new HttpError(400, 'action must be apply or drop');
+      try {
+        return send(res, 200, action === 'apply' ? deps.router.applyProposal(seg[3]!) : deps.router.dropProposal(seg[3]!));
+      } catch (e) {
+        if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'runs') {
       const key = url.searchParams.get('ticket') ?? '';
       if (!TICKET_KEY.test(key)) throw new HttpError(400, 'ticket must be a ticket key such as GIL-12');
