@@ -1,8 +1,8 @@
 # claude-team
 
 A local web messenger for chatting with Claude personas: PM Piotr, PO Ola, TechLead Tomek, Architect Ada, Bartek
-(developer) and Kasia (QA). Each persona is a headless `claude -p` run with its own system prompt, tools and memory.
-You chat 1:1 in direct channels, and the personas work together in ticket channels. Design:
+(developer), Kasia (QA) and Hania (HR, who hires new personas). Each persona is a headless `claude -p` run with its
+own system prompt, tools and memory. You chat 1:1 in direct channels, and the personas work together in ticket channels. Design:
 [`Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md`](../../Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md).
 
 ## Prerequisites
@@ -141,6 +141,36 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   the backend never commits it. Every edit is also logged to `<state>/memory/<persona>/changes.json`, shown as the
   profile's change log.
 
+## Hiring through HR (slice 4a)
+
+- **Ask Hania.** In `dm-hania`, describe the role you need in a line (for example `We need an AI Engineer: tunes the
+  team's prompts, turn caps and compaction.`). Hania (HR, sonnet, read-only plus `Skill`) asks only what she cannot
+  infer, researches with `list_skills`, and posts **one card of 2-3 candidates** for that role with `make_candidates`.
+  The candidates share the role and differ in their skill set (no two may have the same `uses`) and in their traits.
+- **What a candidate shows.** Name, role, a one-line pitch (what sets it apart), character, duties, model and effort,
+  traits, tools, and every `uses` entry with its reason and where it resolves (`repo`, `plugin:<key>`, or
+  `not installed`), plus any warnings.
+- **Hire, edit, discard.** `hire` on one candidate hires it and declines the others. `edit` means replying to Hania
+  in `dm-hania`; she posts a revised card, and the old one becomes `superseded`. `discard` closes the card. API:
+  `GET /api/offers?status=pending`, `POST /api/offers/<id> {"action":"hire","candidate":"<draft id>"}` or
+  `{"action":"discard"}`.
+- **Skill catalog.** `uses` may name this repo's skills and agents (`.claude/skills/*/SKILL.md`, `.claude/agents/*.md`),
+  any repo path, and the skills and agents of every plugin installed in `--plugins-dir` (default `~/.claude/plugins`;
+  read-only, newest install per plugin in `installed_plugins.json`), named `<plugin>:<skill>` as Claude Code invokes
+  them. The catalog is reread on every call, so a plugin you install shows up without a restart. Installing plugins is
+  yours; the team never installs.
+- **Errors vs. warnings.** A group that breaks a rule (field limits, trait values outside the knobs listed under
+  [Profile editing](#board-run-details-and-profile-editing-slice-3), a `uses` entry with no reason, duplicate ids, names
+  or skill sets, mixed roles, an id already taken, a forbidden tool) is refused and Hania has to fix it. Warnings do
+  not block a hire: a `uses` entry that is not installed, duties over 800 characters, duties without a
+  `Handoff contract:` line. **Hiring tool allowlist:** the [tool approval](#gate-worktree-and-draft-pr-slice-2b) rules
+  plus `Skill`, `Agent` and `TodoWrite`; never `git push`, `gh` or network tools.
+- **The file.** A hire writes `<personas-dir>/<id>.md` (never overwriting an existing file), adds the persona live
+  with its `dm-<id>` channel, and posts which candidates were not hired. Nothing is written for the others. The backend
+  does not commit: **commit the new persona file** to keep it.
+- **Clone.** Ask Hania to clone a persona: the candidates keep its role and duties and get a different name and
+  different traits.
+
 ## Limits
 
 - Direct channels (`dm-<persona>`) keep working as in slice 1: edits by Bartek land in the **current working tree** of
@@ -186,8 +216,8 @@ compact_focus:
 `Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
 subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
-and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer) are added
-by role.
+and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills` and
+`make_candidates` for HR) are added by role. Hania can also write this file for you; see Hiring through HR.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.
 
