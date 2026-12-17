@@ -196,7 +196,7 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
                 <label class="k" for="pf-scout">what is {persona.name} missing?</label>
                 <textarea
                   id="pf-scout" rows={3} maxLength={1000} value={scoutText} placeholder="the gap: what they cannot do well today"
-                  onInput={(e) => setScoutText(e.currentTarget.value)}
+                  onInput={(e) => { setScoutText(e.currentTarget.value); setScoutError(''); }}
                 />
                 <label class="chk">
                   <input type="checkbox" checked={scoutSkipped} onChange={(e) => setScoutSkipped(e.currentTarget.checked)} />

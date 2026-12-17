@@ -58,28 +58,28 @@ export function InstallCommand({ command }: { command: string }) {
   );
 }
 
-function Row({ item, busy, onDecide }: { item: SkillSuggestion; busy: boolean; onDecide: (action: ItemAction) => void }) {
+function Row({ item, live, busy, onDecide }: { item: SkillSuggestion; live: boolean; busy: boolean; onDecide: (action: ItemAction) => void }) {
   const source = sourceOf(item);
   return (
     <li class="item" aria-label={`suggestion ${item.uses}`}>
-      <div class="rule"><b>{item.uses}</b> <span class={`badge ${item.trust}`}>{TRUST[item.trust]}</span></div>
+      <div class="rule"><b>{item.uses}</b> <span class={`badge ${item.trust}`}>{TRUST[item.trust] ?? item.trust}</span></div>
       {source && <div class="mono">{source}</div>}
       {item.trust === 'reviewed' && (
         <div class="warn">
-          reviewed at {sha7(item.sha)}; the install takes the repository's current default branch, check it still matches
+          {item.sha ? `reviewed at ${sha7(item.sha)}` : 'reviewed'}; the install takes the repository's current default branch, check it still matches
         </div>
       )}
       <Line label="adds" value={item.adds} />
       <Line label="why" value={item.why} />
       <Line label="overlap" value={item.overlap} />
       {item.install !== null && <InstallCommand command={item.install} />}
-      {item.status === 'pending' ? (
+      {item.status === 'pending' && live ? (
         <div class="btns">
           <button type="button" class="b p" disabled={busy} onClick={() => onDecide('add')}><Icon name="check" />add</button>
           <button type="button" class="b" disabled={busy} onClick={() => onDecide('skip')}><Icon name="x" />skip</button>
         </div>
       ) : (
-        <div class="mono outcome">{item.status}</div>
+        <div class="mono outcome">{item.status === 'pending' ? 'superseded' : item.status}</div>
       )}
     </li>
   );
@@ -91,11 +91,12 @@ export function SuggestionCard({ card, loaded, subject, outcome, source, onDecid
   if (!card) {
     return (
       <div class="card" aria-label="skill suggestions">
-        {outcome ? <div class="mono outcome">{outcome}</div> : <div class="why">{loaded ? 'suggestions closed' : 'suggestions loading…'}</div>}
+        {outcome ? <div class="mono outcome">{outcome}</div> : <div class="why">{loaded ? 'decided' : 'suggestions loading…'}</div>}
       </div>
     );
   }
-  const open = card.items.some((i) => i.status === 'pending');
+  const live = card.status === 'pending';
+  const open = live && card.items.some((i) => i.status === 'pending');
   // One decision at a time per card: set before the call, cleared after.
   const decide = async (itemId: string, action: ItemAction): Promise<void> => {
     if (busy) return;
@@ -111,7 +112,7 @@ export function SuggestionCard({ card, loaded, subject, outcome, source, onDecid
       {source && <div class="mono">{source}</div>}
       <div class="why">skills for {subject}</div>
       <ul class="items">
-        {card.items.map((i) => <Row key={i.id} item={i} busy={busy} onDecide={(action) => void decide(i.id, action)} />)}
+        {card.items.map((i) => <Row key={i.id} item={i} live={live} busy={busy} onDecide={(action) => void decide(i.id, action)} />)}
       </ul>
       {card.status === 'superseded' && <div class="mono outcome">superseded</div>}
     </div>

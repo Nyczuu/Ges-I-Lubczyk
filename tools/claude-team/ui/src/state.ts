@@ -248,10 +248,10 @@ export function proposalOutcome(s: Pick<UiState, 'feedback'>, session: string): 
 /** True while some item of the card still waits on the developer. */
 const hasPendingItem = (c: SuggestionCard): boolean => c.items.some((i) => i.status === 'pending');
 
-/** Suggestion cards still waiting on the developer, oldest first. A card whose session is known to be closed no longer waits. */
+/** Suggestion cards still waiting on the developer, oldest first. A superseded card, or one whose session is known to be closed, no longer waits. */
 export function pendingCards(s: Pick<UiState, 'cards' | 'scouting'>): SuggestionCard[] {
   return Object.values(s.cards)
-    .filter((c) => hasPendingItem(c) && s.scouting[c.session]?.status !== 'closed')
+    .filter((c) => c.status === 'pending' && hasPendingItem(c) && s.scouting[c.session]?.status !== 'closed')
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 

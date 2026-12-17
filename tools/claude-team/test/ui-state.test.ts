@@ -567,6 +567,13 @@ test('a card of a closed session does not count, and a reload drops a pending ca
   assert.deepEqual(pendingCards(s).map((c) => c.id), ['c3']);
 });
 
+test('a superseded card leaves Needs you even with pending items', () => {
+  let s = reduce(loaded(), { type: 'scouting', session: scSession(1, 'proposed'), card: scCard('c1', 'sc-001') });
+  assert.deepEqual(pendingCards(s).map((c) => c.id), ['c1']);
+  s = reduce(s, { type: 'scouting', session: scSession(1, 'proposed'), card: { ...scCard('c1', 'sc-001'), status: 'superseded' } });
+  assert.deepEqual(pendingCards(s), []);
+});
+
 test('scouting channels appear newest first', () => {
   let s = reduce(loaded(), { type: 'scouting', session: scSession(1) });
   s = reduce(s, { type: 'scouting', session: scSession(3) });
