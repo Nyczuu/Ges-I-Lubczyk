@@ -332,6 +332,33 @@ export function createServer(deps: ServerDeps): http.Server {
         }
         return send(res, 404, { error: 'not found' });
       }
+      if (method === 'POST' && seg.length === 3 && seg[1] === 'aie') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const channel = typeof b.channel === 'string' ? b.channel : '';
+        const r = deps.router;
+        // Each tool checks the caller's role and channel itself; the MCP offer list is not a permission.
+        switch (seg[2]) {
+          case 'stats': {
+            const x = r.aieStats(persona.id, channel);
+            return x.ok ? send(res, 200, { stats: x.stats, settings: x.settings, personas: x.personas }) : send(res, x.status, { error: x.error });
+          }
+          case 'agreements': {
+            const x = r.aieAgreements(persona.id, channel, b.subject);
+            return x.ok ? send(res, 200, { agreements: x.agreements }) : send(res, x.status, { error: x.error });
+          }
+          case 'memory': {
+            const x = r.proposeMemory(persona.id, channel, b.card);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'tuning': {
+            const x = r.proposeTuning(persona.id, channel, b.card);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+        }
+        return send(res, 404, { error: 'not found' });
+      }
       if (method === 'GET' && seg.length === 2 && seg[1] === 'skills') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
         if (!persona) throw new HttpError(400, 'unknown persona');
@@ -467,6 +494,30 @@ export function createServer(deps: ServerDeps): http.Server {
         if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
         throw e;
       }
+    }
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'aie' && seg[2] === 'cards') {
+      // No status: every card, decided and superseded ones included, so a reload can still show them.
+      const status = url.searchParams.get('status');
+      if (status === null) return send(res, 200, deps.router.aieCards());
+      if (status !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.router.pendingAieCards());
+    }
+    if (method === 'POST' && seg.length === 6 && seg[1] === 'aie' && seg[2] === 'cards' && seg[4] === 'items') {
+      const action = object(await readBody(req)).action;
+      if (action !== 'apply' && action !== 'skip') throw new HttpError(400, 'action must be apply or skip');
+      try {
+        return send(res, 200, deps.router.decideAieItem(seg[3]!, seg[5]!, action));
+      } catch (e) {
+        if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'knowledge-files') return send(res, 200, deps.router.knowledgeFiles());
+    if (method === 'POST' && seg.length === 6 && seg[1] === 'personas' && seg[3] === 'agreements' && seg[5] === 'promote') {
+      if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });
+      const file = object(await readBody(req)).file;
+      if (typeof file !== 'string' || file === '') throw new HttpError(400, 'file must be a knowledge-base file path');
+      return send(res, 200, deps.router.promoteAgreement(seg[4]!, seg[2]!, file));
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'runs') {
       const key = url.searchParams.get('ticket') ?? '';

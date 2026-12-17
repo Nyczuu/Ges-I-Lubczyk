@@ -5,6 +5,7 @@ import type { runTurn } from './claude/runner.ts';
 import { buildSystemPrompt, compactInstruction } from './prompt.ts';
 import type { TicketGit } from './git/ticket-git.ts';
 import { NotFound, type AgreementStore } from './state/agreements.ts';
+import type { AieCardStore } from './state/aie-cards.ts';
 import type { ApprovalStore } from './state/approvals.ts';
 import type { ChannelLog } from './state/channels.ts';
 import type { FeedbackStore } from './state/feedback.ts';
@@ -23,6 +24,7 @@ import { buildMarketplaceCatalog } from './hr/marketplaces.ts';
 import { isWebTool, parsePersona } from './personas.ts';
 import { personaEvent, repoRelative } from './personas-edit.ts';
 import type { ChangeLog } from './state/changes.ts';
+import { AieDesk, type AieAgreementsResult, type AieCardResult, type AieStatsResult, type PromoteResult } from './team/aie-desk.ts';
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
 import {
@@ -31,7 +33,7 @@ import {
 } from './team/scouting-desk.ts';
 import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type {
-  Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
+  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
 } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -68,6 +70,8 @@ export interface RouterDeps {
   settings: SettingsStore;
   /** Per-persona counters the AI Engineer reads. */
   stats: StatsStore;
+  /** The AI Engineer's memory-cleanup and tuning cards. */
+  aieCards: AieCardStore;
   runDir: string;
   notesFile: string;
   repoRoot: string;
@@ -91,6 +95,7 @@ export class Router {
   private desk: TicketDesk;
   private feedbackDesk: FeedbackDesk;
   private scoutingDesk: ScoutingDesk;
+  private aieDesk: AieDesk;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
@@ -104,6 +109,7 @@ export class Router {
     this.desk = new TicketDesk(host);
     this.feedbackDesk = new FeedbackDesk(host);
     this.scoutingDesk = new ScoutingDesk(host);
+    this.aieDesk = new AieDesk(host);
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
@@ -247,6 +253,51 @@ export class Router {
   /** The AI Engineer's record_review. */
   recordReview(persona: string, channel: string, input: unknown): ReviewResult {
     return this.scoutingDesk.recordReview(persona, channel, input);
+  }
+
+  /** The AI Engineer's read_stats. */
+  aieStats(persona: string, channel: string): AieStatsResult {
+    return this.aieDesk.readStats(persona, channel);
+  }
+
+  /** The AI Engineer's list_agreements. */
+  aieAgreements(persona: string, channel: string, subject: unknown): AieAgreementsResult {
+    return this.aieDesk.listAgreements(persona, channel, subject);
+  }
+
+  /** The AI Engineer's propose_memory. */
+  proposeMemory(persona: string, channel: string, input: unknown): AieCardResult {
+    return this.aieDesk.proposeMemory(persona, channel, input);
+  }
+
+  /** The AI Engineer's propose_tuning. */
+  proposeTuning(persona: string, channel: string, input: unknown): AieCardResult {
+    return this.aieDesk.proposeTuning(persona, channel, input);
+  }
+
+  /** Every AI Engineer card, decided and superseded ones included. */
+  aieCards(): AieCard[] {
+    return this.aieDesk.cards();
+  }
+
+  /** AI Engineer cards waiting on the developer. */
+  pendingAieCards(): AieCard[] {
+    return this.aieDesk.pendingCards();
+  }
+
+  /** The developer applies or skips one AI Engineer item; throws `NotFound`, `Conflict`, `BadRequest` or `UnsupportedLayout`. */
+  decideAieItem(cardId: string, itemId: string, action: 'apply' | 'skip'): AieCard {
+    return this.aieDesk.decideItem(cardId, itemId, action);
+  }
+
+  /** The profile's promote of one accepted agreement; throws `NotFound`, `Conflict` or `BadRequest`. */
+  promoteAgreement(agreementId: string, persona: string, file: string): PromoteResult {
+    return this.aieDesk.promoteOne(agreementId, persona, file);
+  }
+
+  /** The knowledge-base files a rule may be promoted into. */
+  knowledgeFiles(): string[] {
+    return this.aieDesk.knowledgeFiles();
   }
 
   /** PM only; throws `Forbidden` otherwise. */

@@ -427,4 +427,68 @@ if (offered('record_review')) server.registerTool(
   },
 );
 
+// ---- memory and tuning: AI Engineer ----
+
+if (offered('read_stats')) server.registerTool(
+  'read_stats',
+  {
+    description: 'Read the team stats (per persona: turns, turns per ticket, questions to the developer per ticket, compactions, questions re-asked after a compaction, cap stops), the team settings, and each persona\'s current turnsPerTask, maxActiveTickets and compactFocus. Returns JSON.',
+    inputSchema: {},
+  },
+  async () => {
+    const r = await callBackend('/internal/aie/stats', { method: 'POST', body: { persona, channel } });
+    if (!r.ok) return r.result;
+    return text(JSON.stringify({ settings: r.json?.settings, stats: r.json?.stats, personas: r.json?.personas }));
+  },
+);
+
+if (offered('list_agreements')) server.registerTool(
+  'list_agreements',
+  {
+    description: 'List one persona\'s accepted agreements with their ids, one per line, for a memory card.',
+    inputSchema: { persona: short.describe('The persona id.') },
+  },
+  async ({ persona: subject }) => {
+    const r = await callBackend('/internal/aie/agreements', { method: 'POST', body: { persona, channel, subject } });
+    if (!r.ok) return r.result;
+    const list = Array.isArray(r.json?.agreements) ? r.json.agreements : [];
+    const lines = list.map((a: any) => `${a.id}: ${String(a.rule)} (because ${String(a.why)})`);
+    return text(lines.length > 0 ? lines.join('\n') : 'No accepted agreements.');
+  },
+);
+
+// Permissive on purpose: the backend validates each item and its error text is what the AI Engineer needs to fix the card.
+if (offered('propose_memory')) server.registerTool(
+  'propose_memory',
+  {
+    description: 'Post one memory card for one persona: merge 2-5 accepted agreements into one, retire one, or promote one into a Docs/knowledge-base file. The developer applies or skips each item. A new card for the same persona replaces the previous one.',
+    inputSchema: {
+      persona: short.describe('The persona id whose agreements the card changes.'),
+      evidence: z.string().describe('What you saw that calls for the card (1-600 characters).'),
+      items: z.array(z.object({}).passthrough()).describe('1-10 items: { action: "merge", agreements: [2-5 ids], rule, why }, { action: "retire", agreement, why } or { action: "promote", agreement, file, why }. rule and why are single lines of at most 300 characters; file is a Docs/knowledge-base/NN-name.md path. An agreement appears in one item only.'),
+    },
+  },
+  async ({ persona: target, evidence, items }) => {
+    const r = await callBackend('/internal/aie/memory', { method: 'POST', body: { persona, channel, card: { persona: target, evidence, items } } });
+    if (!r.ok) return r.result;
+    return text(`Posted ${r.json?.card?.key}; the developer applies or skips each item.`);
+  },
+);
+
+if (offered('propose_tuning')) server.registerTool(
+  'propose_tuning',
+  {
+    description: 'Post one tuning card: each item sets one value and cites the stat behind it. A new tuning card replaces the previous one.',
+    inputSchema: {
+      evidence: z.string().describe('What you saw that calls for the card (1-600 characters).'),
+      items: z.array(z.object({}).passthrough()).describe('1-8 items: { target: "team", key: compactAt (0.5-0.9) | ticketTurnCap (10-500) | sweepHours (0-168), value, why } or { target: "persona", persona, key: turnsPerTask (1-500) | maxActiveTickets (1-20) | compactFocus ({ keep, drop }, each 1-10 single-line entries of at most 120 characters), value, why }. why is a single line of at most 300 characters and must contain the number it cites. One item per value; never the current value.'),
+    },
+  },
+  async ({ evidence, items }) => {
+    const r = await callBackend('/internal/aie/tuning', { method: 'POST', body: { persona, channel, card: { evidence, items } } });
+    if (!r.ok) return r.result;
+    return text(`Posted ${r.json?.card?.key}; the developer applies or skips each item.`);
+  },
+);
+
 await server.connect(new StdioServerTransport());

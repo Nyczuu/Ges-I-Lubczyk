@@ -255,3 +255,15 @@ test('scouting tools by role', () => {
   }
   assert.equal(new Set(aie).size, aie.length);
 });
+
+test('memory and tuning tools go to the AI Engineer only, by exact role', () => {
+  const t = (tool: string) => `mcp__team__${tool}`;
+  const AIE = ['read_stats', 'list_agreements', 'propose_memory', 'propose_tuning'];
+  const aie = teamTools({ ...persona, role: 'AI Engineer' });
+  // Marta keeps her scouting tools alongside the new ones.
+  for (const tool of [...AIE, 'fetch_source', 'record_review', 'list_skills']) assert.ok(aie.includes(t(tool)), tool);
+  assert.equal(new Set(aie).size, aie.length);
+  for (const role of ['HR', 'R&D', 'PM', 'Developer', 'QA', 'AI engineer', 'AI Engineer Lead']) {
+    for (const tool of AIE) assert.ok(!teamTools({ ...persona, role }).includes(t(tool)), `${role} ${tool}`);
+  }
+});

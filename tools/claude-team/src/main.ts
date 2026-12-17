@@ -14,6 +14,7 @@ import { mcpConfigFor } from './mcp/config.ts';
 import { loadPersonas } from './personas.ts';
 import { Router } from './router.ts';
 import { AgreementStore } from './state/agreements.ts';
+import { AieCardStore } from './state/aie-cards.ts';
 import { ApprovalStore } from './state/approvals.ts';
 import { FeedbackStore } from './state/feedback.ts';
 import { OfferStore } from './state/offers.ts';
@@ -144,8 +145,9 @@ const changes = new ChangeLog(paths.memoryDir);
 // The flags are the defaults; a value the AI Engineer's tuning card applied overrides them, live.
 const settings = new SettingsStore(path.join(stateRoot, 'settings.json'), { compactAt, ticketTurnCap, sweepHours });
 const stats = new StatsStore(path.join(stateRoot, 'stats.json'));
+const aieCards = new AieCardStore(path.join(stateRoot, 'aie-cards.json'));
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

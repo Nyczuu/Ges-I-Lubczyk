@@ -73,9 +73,9 @@ test('config points at server with env', () => {
 });
 
 const ALL_TOOLS = [
-  'close_feedback', 'close_scouting', 'declare_files', 'fetch_source', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr', 'open_ticket',
-  'post_message', 'propose_agreement', 'propose_change', 'propose_skills', 'read_channel', 'record_review', 'request_approval',
-  'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
+  'close_feedback', 'close_scouting', 'declare_files', 'fetch_source', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
+  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_stats',
+  'record_review', 'request_approval', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
 ];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
@@ -507,4 +507,43 @@ test('fetch_source and the GitHub searches outlast the default backend timeout',
       assert.notEqual(r.isError, true, name);
     }, undefined, { path: 'p', sha: 's', marketplace: null, risky: [], hits: [], repos: [] }, slow);
   }
+});
+
+test('AI Engineer memory and tuning tools call the backend', async () => {
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'read_stats', arguments: {} });
+    assert.notEqual(r.isError, true);
+    assert.equal(seen.url, '/internal/aie/stats');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek' });
+    assert.deepEqual(JSON.parse(r.content[0].text), { settings: { compactAt: 0.7 }, stats: [], personas: [] });
+  }, undefined, { settings: { compactAt: 0.7 }, stats: [], personas: [] });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'list_agreements', arguments: { persona: 'kasia' } });
+    assert.equal(r.content[0].text, 'a1: Rule A (because why A)\na2: Rule B (because why B)');
+    assert.equal(seen.url, '/internal/aie/agreements');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', subject: 'kasia' });
+  }, undefined, { agreements: [{ id: 'a1', rule: 'Rule A', why: 'why A' }, { id: 'a2', rule: 'Rule B', why: 'why B' }] });
+  await withServer(200, async (client) => {
+    const r: any = await client.callTool({ name: 'list_agreements', arguments: { persona: 'kasia' } });
+    assert.equal(r.content[0].text, 'No accepted agreements.');
+  }, undefined, { agreements: [] });
+  const items = [{ action: 'retire', agreement: 'a1', why: 'stale' }];
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_memory', arguments: { persona: 'kasia', evidence: 'two rules overlap', items } });
+    assert.equal(r.content[0].text, 'Posted MC-001; the developer applies or skips each item.');
+    assert.equal(seen.url, '/internal/aie/memory');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', card: { persona: 'kasia', evidence: 'two rules overlap', items } });
+  }, undefined, { card: { key: 'MC-001' } });
+  const tuning = [{ target: 'team', key: 'compactAt', value: 0.6, why: '4 re-asks' }];
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_tuning', arguments: { evidence: 're-asks', items: tuning } });
+    assert.equal(r.content[0].text, 'Posted TC-001; the developer applies or skips each item.');
+    assert.equal(seen.url, '/internal/aie/tuning');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', card: { evidence: 're-asks', items: tuning } });
+  }, undefined, { card: { key: 'TC-001' } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'propose_tuning', arguments: { evidence: 're-asks', items: tuning } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'cite the stat behind compactAt');
+  }, undefined, { error: 'cite the stat behind compactAt' });
 });

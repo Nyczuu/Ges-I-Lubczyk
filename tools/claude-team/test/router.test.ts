@@ -18,6 +18,7 @@ import { ScoutingStore } from '../src/state/scouting.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
+import { AieCardStore } from '../src/state/aie-cards.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
 import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { renderForInput } from '../src/team/messages.ts';
@@ -42,6 +43,7 @@ const scoutingDeps = (root: string) => ({
 const teamDeps = (root: string, o: { compactAt?: number; turnCap?: number } = {}) => ({
   settings: new SettingsStore(path.join(root, 'settings.json'), { compactAt: o.compactAt ?? 0.7, ticketTurnCap: o.turnCap ?? 60, sweepHours: 0 }),
   stats: new StatsStore(path.join(root, 'stats.json')),
+  aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
 });
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
@@ -79,7 +81,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const stats = opts.stats ?? ownStats;
   const router = new Router({
     personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
-    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats,
+    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats, aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,

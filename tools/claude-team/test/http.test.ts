@@ -24,6 +24,7 @@ import { ScoutingStore } from '../src/state/scouting.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
+import { AieCardStore } from '../src/state/aie-cards.ts';
 import { ScoutError } from '../src/scout/run.ts';
 import { RunStore } from '../src/state/runs.ts';
 import type { Change, Message, Persona } from '../src/types.ts';
@@ -313,7 +314,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
     offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
-    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats,
+    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats, aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async () => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
@@ -1227,5 +1228,108 @@ test('a persona re-asking after a compaction shows up in the stats route', async
     const one = (await (await t.call('GET', '/api/personas/ola/stats')).json()) as { reasked: number; asks: Record<string, number> };
     assert.equal(one.reasked, 1);
     assert.deepEqual(one.asks, { [ticket.key]: 2 });
+  } finally { await t.close(); }
+});
+
+// ---- AI Engineer cards (slice 5) ----
+
+test('AI Engineer routes: internal tools, the card list, item decisions, knowledge files and the profile promote', async () => {
+  const t = await setupTeam();
+  try {
+    const KB = 'Docs/knowledge-base/01-testing.md';
+    fs.mkdirSync(path.join(t.root, 'Docs', 'knowledge-base'), { recursive: true });
+    fs.writeFileSync(path.join(t.root, KB), '# Testing\n');
+    const accept = async (rule: string) => {
+      const r = await t.call('POST', '/internal/agreements', { persona: 'bartek', channel: 'dm-bartek', rule, why: 'w' });
+      const { id } = (await r.json()) as { id: string };
+      assert.equal((await t.call('POST', `/api/agreements/${id}`, { decision: 'accepted' })).status, 200);
+      return id;
+    };
+    const [a, b] = [await accept('Rule A'), await accept('Rule B')];
+    const aie = (op: string, persona: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/aie/${op}`, { persona, channel: `dm-${persona}`, ...body });
+
+    // Role and channel are checked by every tool.
+    for (const op of ['stats', 'agreements', 'memory', 'tuning']) assert.equal((await aie(op, 'bartek', { subject: 'bartek' })).status, 403, op);
+    assert.equal((await t.call('POST', '/internal/aie/stats', { persona: 'marta', channel: 'dm-bartek' })).status, 403);
+    assert.equal((await t.call('POST', '/internal/aie/nope', { persona: 'marta', channel: 'dm-marta' })).status, 404);
+    assert.equal((await t.call('POST', '/internal/aie/stats', { persona: 'nobody', channel: 'dm-nobody' })).status, 400);
+
+    const stats = (await (await aie('stats', 'marta')).json()) as { settings: { ticketTurnCap: number }; stats: unknown[]; personas: { id: string }[] };
+    assert.equal(stats.settings.ticketTurnCap, 60);
+    assert.ok(Array.isArray(stats.stats));
+    assert.ok(stats.personas.some((p) => p.id === 'bartek'));
+    const listed = (await (await aie('agreements', 'marta', { subject: 'bartek' })).json()) as { agreements: { id: string }[] };
+    assert.deepEqual(listed.agreements.map((x) => x.id), [a, b]);
+
+    const bad = await aie('memory', 'marta', { card: { persona: 'bartek', evidence: 'x', items: [{ action: 'retire', agreement: 'nope', why: 'w' }] } });
+    assert.equal(bad.status, 400);
+    assert.equal(((await bad.json()) as { error: string }).error, 'agreement nope is not an accepted agreement of Bartek');
+    const mem = await aie('memory', 'marta', { card: { persona: 'bartek', evidence: 'stale', items: [{ action: 'retire', agreement: a, why: 'stale' }] } });
+    assert.equal(mem.status, 201);
+    const memory = ((await mem.json()) as { card: { id: string; key: string } }).card;
+    const tun = await aie('tuning', 'marta', { card: { evidence: 'caps', items: [{ target: 'team', key: 'ticketTurnCap', value: 90, why: '4 cap stops' }] } });
+    assert.equal(tun.status, 201);
+    const tuning = ((await tun.json()) as { card: { id: string } }).card;
+
+    const list = async (q = '') => {
+      const r = await t.call('GET', `/api/aie/cards${q}`);
+      return { status: r.status, ids: r.status === 200 ? ((await r.json()) as { id: string }[]).map((c) => c.id) : [] };
+    };
+    assert.deepEqual(await list(), { status: 200, ids: [memory.id, tuning.id] });
+    assert.deepEqual(await list('?status=pending'), { status: 200, ids: [memory.id, tuning.id] });
+    assert.equal((await list('?status=all')).status, 400);
+
+    const act = (cardId: string, itemId: string, body: unknown) => t.call('POST', `/api/aie/cards/${cardId}/items/${itemId}`, body);
+    assert.equal((await act(memory.id, 'i1', { action: 'nope' })).status, 400);
+    assert.equal((await act(memory.id, 'i9', { action: 'apply' })).status, 404);
+    assert.equal((await act('not-a-card', 'i1', { action: 'apply' })).status, 404);
+    const applied = await act(memory.id, 'i1', { action: 'apply' });
+    assert.equal(applied.status, 200);
+    assert.equal(((await applied.json()) as { items: { status: string }[] }).items[0]!.status, 'applied');
+    assert.equal((await act(memory.id, 'i1', { action: 'apply' })).status, 200);
+    assert.equal((await act(memory.id, 'i1', { action: 'skip' })).status, 409);
+    assert.equal((await act(tuning.id, 'i1', { action: 'apply' })).status, 200);
+    assert.equal(((await (await t.call('GET', '/api/settings')).json()) as { ticketTurnCap: number }).ticketTurnCap, 90);
+    assert.deepEqual(await list('?status=pending'), { status: 200, ids: [] });
+    assert.deepEqual(await list(), { status: 200, ids: [memory.id, tuning.id] });
+
+    // An agreement retired between propose and apply: 409, the item stays pending.
+    const c = await accept('Rule C');
+    const stale = ((await (await aie('memory', 'marta', { card: { persona: 'bartek', evidence: 'x', items: [{ action: 'retire', agreement: c, why: 'w' }] } })).json()) as { card: { id: string } }).card;
+    const promoted = await t.call('POST', `/api/personas/bartek/agreements/${c}/promote`, { file: KB });
+    assert.equal(promoted.status, 200);
+    assert.deepEqual(((await promoted.json()) as { agreement: { status: string }; file: string }).agreement.status, 'promoted');
+    assert.match(fs.readFileSync(path.join(t.root, KB), 'utf8'), /## Team rules\n\n- Rule C \(because w; promoted from Bartek's agreement, /);
+    const conflict = await act(stale.id, 'i1', { action: 'apply' });
+    assert.equal(conflict.status, 409);
+    assert.equal(((await conflict.json()) as { error: string }).error, `agreement ${c} changed; ask for a new card`);
+    assert.deepEqual(await list('?status=pending'), { status: 200, ids: [stale.id] });
+
+    // The profile promote: unknown persona 404, a missing or foreign file 400, twice 409.
+    assert.equal((await t.call('POST', `/api/personas/nobody/agreements/${b}/promote`, { file: KB })).status, 404);
+    assert.equal((await t.call('POST', `/api/personas/bartek/agreements/${b}/promote`, {})).status, 400);
+    assert.equal((await t.call('POST', `/api/personas/bartek/agreements/${b}/promote`, { file: '../x.md' })).status, 400);
+    assert.equal((await t.call('POST', `/api/personas/bartek/agreements/${c}/promote`, { file: KB })).status, 409);
+
+    assert.deepEqual(await (await t.call('GET', '/api/knowledge-files')).json(), [KB]);
+    const changes = (await (await t.call('GET', '/api/personas/bartek/changes')).json()) as Change[];
+    assert.deepEqual(changes.map((x) => [x.to, x.by]), [[`promoted to ${KB}`, 'you'], ['retired', memory.key]]);
+  } finally { await t.close(); }
+});
+
+test('an AI Engineer tuning item on an unsupported persona file layout is 422 and stays pending', async () => {
+  const t = await setupTeam();
+  try {
+    // The router's persona folder is a temp dir; the file is a flow-style copy, never the real one.
+    const file = path.join(t.root, 'personas', 'kasia.md');
+    fs.writeFileSync(file, fs.readFileSync(path.join(PERSONAS_DIR, 'kasia.md'), 'utf8').replace(/compact_focus:\r?\n(?:[ \t]+.*\r?\n)+/, 'compact_focus: { keep: [a], drop: [b] }\n'));
+    const r = await t.call('POST', '/internal/aie/tuning', {
+      persona: 'marta', channel: 'dm-marta',
+      card: { evidence: 'x', items: [{ target: 'persona', persona: 'kasia', key: 'compactFocus', value: { keep: ['x'], drop: ['y'] }, why: '2 re-asks' }] },
+    });
+    assert.equal(r.status, 201);
+    const card = ((await r.json()) as { card: { id: string } }).card;
+    assert.equal((await t.call('POST', `/api/aie/cards/${card.id}/items/i1`, { action: 'apply' })).status, 422);
+    assert.deepEqual(((await (await t.call('GET', '/api/aie/cards?status=pending')).json()) as { id: string }[]).map((c) => c.id), [card.id]);
   } finally { await t.close(); }
 });
