@@ -44,7 +44,7 @@ function section(body: string, heading: string): string | undefined {
 
 /** `WebSearch` or `WebFetch`, bare or with a pattern. */
 export function isWebTool(tool: string): boolean {
-  return /^(WebSearch|WebFetch)(\(|$)/.test(tool);
+  return /^\s*(websearch|webfetch)\s*(\(|$)/i.test(tool);
 }
 
 export const WEB_TOOLS_ROLE = 'R&D';

@@ -2194,7 +2194,7 @@ test('a scouting channel turn carries the scouting protocol, not the ticket prot
   const session = s.router.startScouting({ personas: ['bartek'], request: 'Bartek cannot profile .NET.', origin: 'developer' });
   await s.router.idle();
   const prompt = promptOf(s.calls[0]!);
-  assert.ok(prompt.includes(`## Skill scouting\nYou are running skill scouting ${session.key} for Bartek: Bartek cannot profile .NET.. Ask Rafał (R&D)`));
+  assert.ok(prompt.includes(`## Skill scouting\nYou are running skill scouting ${session.key} for Bartek: Bartek cannot profile .NET. Ask Rafał (R&D)`));
   assert.ok(!prompt.includes('## Ticket protocol'));
   assert.ok(prompt.includes(`Members of ${session.key}: hania, rafal, marta`));
 });

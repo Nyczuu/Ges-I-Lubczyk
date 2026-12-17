@@ -124,5 +124,12 @@ test('rafal and marta parse with the scouting setup', () => {
   assert.deepEqual(marta.traits, { plan: 'none', selfReview: 'checklist', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 3 });
   assert.ok(marta.duties.includes('never runs'));
   const hania = ps.find((p) => p.id === 'hania')!;
-  assert.ok(hania.duties.includes('You run skill scouting sessions: you ask R&D for candidates and the AI Engineer for checks, and post one suggestion card per persona.'));
+  assert.ok(hania.duties.includes('Hania runs skill scouting sessions: she asks R&D for candidates and the AI Engineer for checks, and posts one suggestion card per persona.'));
+});
+
+test('whitespace and case variants of the web tools are refused outside R&D', () => {
+  for (const tool of [' WebFetch', 'WebFetch (domain:x)', 'webSEARCH', '"  WebSearch  "']) {
+    const qa = good.replace('role: Dev', 'role: QA').replace('tools: [Read]', `tools: [Read, ${JSON.stringify(tool.replace(/^"|"$/g, ''))}]`);
+    assert.throws(() => parsePersona(qa, 'x.md'), /invalid tools: WebSearch and WebFetch are for the R&D role only/, tool);
+  }
 });

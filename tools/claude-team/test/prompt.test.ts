@@ -221,7 +221,7 @@ const NO_TOOLS = ' Here, do not call propose_agreement, request_approval or note
 
 test('HR gets the scouting protocol in a session', () => {
   const prompt = buildSystemPrompt(persona('hania'), [], scCtx);
-  const text = 'You are running skill scouting SC-001 for Bartek, Kasia: They miss edge cases.. Ask Rafał (R&D) for candidates for each persona\'s role and gap. Ask Marta (AI Engineer) to check each candidate: overlap with installed skills and agents (the duplication rule), fit with this repo\'s stack and rules, token cost, and, for anything outside the known marketplaces, a review of its source. Then call propose_skills once per persona with the candidates Marta cleared, each with what it adds, why the role needs it and the overlap result. Never suggest a candidate that was not cleared. When nothing fits, call close_scouting and say why.' + NO_TOOLS;
+  const text = 'You are running skill scouting SC-001 for Bartek, Kasia: They miss edge cases. Ask Rafał (R&D) for candidates for each persona\'s role and gap. Ask Marta (AI Engineer) to check each candidate: overlap with installed skills and agents (the duplication rule), fit with this repo\'s stack and rules, token cost, and, for anything outside the known marketplaces, a review of its source. Then call propose_skills once per persona with the candidates Marta cleared, each with what it adds, why the role needs it and the overlap result. Never suggest a candidate that was not cleared. When nothing fits, call close_scouting and say why.' + NO_TOOLS;
   assert.ok(prompt.endsWith(`## Skill scouting\n${text}`));
   assert.ok(prompt.includes('Members of SC-001: hania, rafal, marta'));
 });

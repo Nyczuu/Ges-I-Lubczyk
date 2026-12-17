@@ -59,8 +59,12 @@ function validateDraft(raw: unknown, existingIds: string[], errors: string[]): v
   else {
     for (const tool of raw.tools) {
       if (typeof tool === 'string' && isWebTool(tool)) {
-        if (raw.role !== WEB_TOOLS_ROLE) errors.push(`tool ${tool}: ${WEB_TOOLS_MESSAGE}`);
-        continue;
+        if (raw.role !== WEB_TOOLS_ROLE) {
+          errors.push(`tool ${tool}: ${WEB_TOOLS_MESSAGE}`);
+          continue;
+        }
+        // R&D gets the two bare names only; a pattern or a spelling variant goes through the normal check and is refused.
+        if (tool === 'WebSearch' || tool === 'WebFetch') continue;
       }
       const why = validateToolRequest(tool, { hiring: true });
       if (why) errors.push(`tool ${String(tool)}: ${why}`);

@@ -208,3 +208,11 @@ test('WebSearch and WebFetch in a draft are for the R&D role only', () => {
   const rnd = [cand(draft({ role: 'R&D', tools: ['Read', 'WebSearch', 'WebFetch'] })), cand(draft({ id: 'rnd-two', name: 'Basia', role: 'R&D', uses: ['test-engineer'] }))];
   assert.equal(validateCandidates({ candidates: rnd }, ctx).ok, true);
 });
+
+test('an R&D draft gets only the bare web tools; every other tool is still validated', () => {
+  const mk = (tools: string[]) => [cand(draft({ role: 'R&D', tools })), cand(draft({ id: 'rnd-two', name: 'Basia', role: 'R&D', uses: ['test-engineer'] }))];
+  for (const tool of ['WebFetch(domain:x)', ' WebSearch', 'Bash', 'Bash(git push:*)']) {
+    const e = errs({ candidates: mk(['Read', tool]) });
+    assert.ok(e.some((x) => x.startsWith(`candidate 1 (qa-two): tool ${tool}: `)), tool);
+  }
+});

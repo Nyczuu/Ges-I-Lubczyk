@@ -82,7 +82,7 @@ const SCOUTING_NO_TOOLS = ' Here, do not call propose_agreement, request_approva
 function scoutingProtocol(p: Persona, s: ScoutingSession, roster: Persona[]): string | undefined {
   const nameOf = (id: string) => roster.find((x) => x.id === id)?.name ?? id;
   if (p.id === s.hr) {
-    return `You are running skill scouting ${s.key} for ${s.personas.map(nameOf).join(', ')}: ${s.request}. `
+    return `You are running skill scouting ${s.key} for ${s.personas.map(nameOf).join(', ')}: ${s.request.replace(/[.!?]$/, '')}. `
       + `Ask ${nameOf(s.rnd)} (R&D) for candidates for each persona's role and gap. `
       + `Ask ${nameOf(s.aie)} (AI Engineer) to check each candidate: overlap with installed skills and agents (the duplication rule), `
       + "fit with this repo's stack and rules, token cost, and, for anything outside the known marketplaces, a review of its source. "
