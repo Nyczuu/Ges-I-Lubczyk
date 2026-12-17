@@ -1,0 +1,198 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { realRunner, ScoutError, type Runner } from '../src/scout/run.ts';
+import { fetchSource } from '../src/scout/source.ts';
+import { BadRequest } from '../src/team/ticket-router.ts';
+
+const SHA = '0123456789abcdef0123456789abcdef01234567';
+const tmpDir = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const tmpLeft = (dir: string) => fs.readdirSync(dir).filter((n) => n.startsWith('tmp-'));
+
+function write(root: string, rel: string, content: string) {
+  const f = path.join(root, rel);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, content);
+}
+
+function fixtureTree(target: string) {
+  write(target, '.claude-plugin/marketplace.json', JSON.stringify({
+    name: 'good-market', plugins: [{ name: 'alpha' }, { name: '../evil' }, { name: 'beta.v2' }, { nope: 1 }],
+  }));
+  write(target, 'hooks/hooks.json', '{}');
+  write(target, 'plugins/alpha/hooks/run.cmd', 'echo');
+  write(target, '.mcp.json', '{}');
+  write(target, 'package.json', JSON.stringify({ name: 'x', scripts: { postinstall: 'x' } }));
+  write(target, 'sub/package.json', JSON.stringify({ name: 'y' }));
+  write(target, 'scripts/setup.sh', '#!/bin/sh');
+  write(target, 'tools/a.py', '');
+  write(target, 'README.md', '# hi');
+  write(target, 'skills/x/SKILL.md', '---');
+  write(target, '.git/hooks/post-checkout', 'should not be listed');
+}
+
+/** gh api -> size; git clone -> fixture tree in the target; git rev-parse -> SHA. */
+function fakeRunner(o: { sizeKb?: number; clone?: (target: string) => void } = {}): { run: Runner; calls: { bin: string; args: string[] }[] } {
+  const calls: { bin: string; args: string[] }[] = [];
+  const run: Runner = async (bin, args) => {
+    calls.push({ bin, args });
+    if (bin === 'gh') return `${o.sizeKb ?? 100}\n`;
+    if (args.includes('clone')) {
+      const target = args.at(-1)!;
+      (o.clone ?? fixtureTree)(target);
+      return '';
+    }
+    if (args[0] === 'rev-parse') return `${SHA}\n`;
+    throw new Error(`unexpected ${bin} ${args.join(' ')}`);
+  };
+  return { run, calls };
+}
+
+test('fetchSource refuses an unsafe repo without running anything', async () => {
+  const { run, calls } = fakeRunner();
+  for (const repo of ['a', 'a/b/c', '-x/y', 'a/..', 'a/b c']) {
+    await assert.rejects(fetchSource({ run, cacheDir: tmpDir('src-'), repo, by: 'aie' }), BadRequest, repo);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('fetchSource refuses a repository over maxKb before cloning', async () => {
+  const { run, calls } = fakeRunner({ sizeKb: 30_000 });
+  await assert.rejects(fetchSource({ run, cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie' }),
+    (e: unknown) => e instanceof ScoutError && e.message === 'repository is 30000 KB, over the 20000 KB limit');
+  assert.deepEqual(calls, [{ bin: 'gh', args: ['api', 'repos/a/b', '--jq', '.size'] }]);
+});
+
+test('fetchSource clones with the hardened args, caches by sha, and scans the tree', async () => {
+  const cacheDir = tmpDir('src-');
+  const { run, calls } = fakeRunner();
+  const r = await fetchSource({ run, cacheDir, repo: 'own/name', by: 'aie' });
+  const dest = path.join(cacheDir, 'own__name@0123456');
+  assert.equal(r.path, dest);
+  assert.equal(r.sha, SHA);
+  assert.equal(r.repo, 'own/name');
+  assert.equal(r.by, 'aie');
+  assert.ok(!Number.isNaN(Date.parse(r.at)));
+  assert.deepEqual(r.marketplace, { name: 'good-market', plugins: ['alpha', 'beta.v2'] });
+  assert.deepEqual([...r.risky].sort(), [
+    '.mcp.json', 'hooks/hooks.json', 'package.json', 'plugins/alpha/hooks/run.cmd', 'scripts/setup.sh', 'tools/a.py',
+  ]);
+  assert.ok(fs.existsSync(path.join(dest, 'README.md')));
+  assert.deepEqual(tmpLeft(cacheDir), []);
+
+  const clone = calls.find((c) => c.args.includes('clone'))!;
+  const tmp = clone.args.at(-1)!;
+  assert.equal(path.dirname(tmp), cacheDir);
+  assert.match(path.basename(tmp), /^tmp-[0-9a-f-]{36}$/);
+  assert.deepEqual(clone.args, [
+    '-c', `core.hooksPath=${path.join(cacheDir, 'no-hooks')}`, '-c', 'core.symlinks=false', '-c', 'protocol.ext.allow=never',
+    'clone', '--depth', '1', '--no-tags', '--single-branch', 'https://github.com/own/name.git', tmp,
+  ]);
+  const rev = calls.find((c) => c.args[0] === 'rev-parse')!;
+  assert.deepEqual(rev.args, ['rev-parse', 'HEAD']);
+});
+
+test('fetchSource with no marketplace.json or an unsafe marketplace name has no marketplace', async () => {
+  const none = await fetchSource({ run: fakeRunner({ clone: (t) => write(t, 'README.md', '') }).run, cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie' });
+  assert.equal(none.marketplace, undefined);
+  assert.deepEqual(none.risky, []);
+  const bad = await fetchSource({
+    run: fakeRunner({ clone: (t) => write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: '../x', plugins: [{ name: 'a' }] })) }).run,
+    cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
+  });
+  assert.equal(bad.marketplace, undefined);
+});
+
+test('fetchSource caps risky at 200 entries', async () => {
+  const r = await fetchSource({
+    run: fakeRunner({ clone: (t) => { for (let i = 0; i < 250; i++) write(t, `s/f${i}.sh`, ''); } }).run,
+    cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
+  });
+  assert.equal(r.risky.length, 200);
+});
+
+test('a clone that rejects leaves no tmp dir and rethrows', async () => {
+  const cacheDir = tmpDir('src-');
+  const run: Runner = async (bin, args) => {
+    if (bin === 'gh') return '10';
+    if (args.includes('clone')) {
+      fixtureTree(args.at(-1)!); // partial clone on disk
+      throw new ScoutError('timed out after 120s');
+    }
+    return SHA;
+  };
+  await assert.rejects(fetchSource({ run, cacheDir, repo: 'a/b', by: 'aie' }), /timed out after 120s/);
+  assert.deepEqual(tmpLeft(cacheDir), []);
+});
+
+test('a bad rev-parse output fails and leaves no tmp dir', async () => {
+  const cacheDir = tmpDir('src-');
+  const run: Runner = async (bin, args) => {
+    if (bin === 'gh') return '10';
+    if (args.includes('clone')) { fixtureTree(args.at(-1)!); return ''; }
+    return 'not-a-sha';
+  };
+  await assert.rejects(fetchSource({ run, cacheDir, repo: 'a/b', by: 'aie' }), ScoutError);
+  assert.deepEqual(tmpLeft(cacheDir), []);
+});
+
+test('an existing cache dir is reused and the fresh clone discarded', async () => {
+  const cacheDir = tmpDir('src-');
+  const dest = path.join(cacheDir, 'a__b@0123456');
+  write(dest, 'hooks/old.json', 'kept');
+  const r = await fetchSource({ run: fakeRunner().run, cacheDir, repo: 'a/b', by: 'aie' });
+  assert.equal(r.path, dest);
+  assert.equal(fs.readFileSync(path.join(dest, 'hooks/old.json'), 'utf8'), 'kept');
+  assert.ok(!fs.existsSync(path.join(dest, '.mcp.json')));
+  assert.deepEqual(r.risky, ['hooks/old.json']);
+  assert.deepEqual(tmpLeft(cacheDir), []);
+});
+
+test('fetchSource with a timeout passes it to the clone', async () => {
+  const seen: (number | undefined)[] = [];
+  const base = fakeRunner().run;
+  const run: Runner = (bin, args, o) => { if (args.includes('clone')) seen.push(o?.timeoutMs); return base(bin, args, o); };
+  await fetchSource({ run, cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie', timeoutMs: 5000 });
+  assert.deepEqual(seen, [5000]);
+});
+
+// R-P5: a real git clone of a local fixture repo that holds a symlink.
+test('real git: a symlink in the source is checked out as a plain file, hooksPath is set, the scan runs', async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const src = tmpDir('src-repo-');
+  git(src, 'init', '-q');
+  git(src, 'config', 'user.email', 't@example.com');
+  git(src, 'config', 'user.name', 't');
+  git(src, 'config', 'commit.gpgsign', 'false');
+  write(src, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'local-market', plugins: [{ name: 'p1' }] }));
+  write(src, 'hooks/hooks.json', '{}');
+  git(src, 'add', '.');
+  // A symlink entry (mode 120000) added through the index, so no OS symlink privilege is needed.
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: src, input: '../../etc/passwd', encoding: 'utf8', windowsHide: true }).trim();
+  git(src, 'update-index', '--add', '--cacheinfo', `120000,${blob},evil-link`);
+  git(src, 'commit', '-q', '-m', 'fixture');
+  const head = git(src, 'rev-parse', 'HEAD');
+
+  const cacheDir = tmpDir('src-cache-');
+  const calls: { bin: string; args: string[] }[] = [];
+  const run: Runner = (bin, args, o) => {
+    calls.push({ bin, args });
+    return bin === 'gh' ? Promise.resolve('1') : realRunner(bin, args, o);
+  };
+  const r = await fetchSource({ run, cacheDir, repo: 'local/fixture', by: 'aie', url: () => src });
+
+  assert.equal(r.sha, head);
+  const link = path.join(r.path, 'evil-link');
+  assert.ok(!fs.lstatSync(link).isSymbolicLink(), 'the symlink must be a plain file');
+  assert.equal(fs.readFileSync(link, 'utf8'), '../../etc/passwd');
+  assert.deepEqual(r.marketplace, { name: 'local-market', plugins: ['p1'] });
+  assert.deepEqual(r.risky, ['hooks/hooks.json']);
+  const clone = calls.find((c) => c.args.includes('clone'))!;
+  assert.ok(clone.args.includes(`core.hooksPath=${path.join(cacheDir, 'no-hooks')}`));
+  assert.ok(clone.args.includes('core.symlinks=false'));
+  assert.deepEqual(tmpLeft(cacheDir), []);
+});
