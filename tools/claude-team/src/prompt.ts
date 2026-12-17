@@ -49,7 +49,9 @@ function ticketProtocol(t: Ticket): string {
     + 'Address personas by id. To reply to a question, post an answer with replyTo set to the question\'s id; '
     + 'to follow up, post a question with replyTo. '
     + 'Point at files instead of summarising them. Keep each message under 150 words. '
-    + 'Never acknowledge or thank; there is no message type for that.'
+    + 'Never acknowledge or thank; there is no message type for that. '
+    + 'Run commands from your working directory with relative paths, one command per Bash call, without cd, &&, ; or |; '
+    + 'anything not matching your allowed patterns is denied without asking.'
     + (t.worktree ? ' Your working directory is this ticket\'s own git worktree and branch; commit there, never push.' : '');
 }
 

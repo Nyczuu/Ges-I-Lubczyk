@@ -1,11 +1,28 @@
+/** A tool call the permission rules refused: the tool name and its command (Bash) or JSON input. */
+export interface Denial { tool: string; input: string }
+
 export type RunEvent =
   | { kind: 'init' }
   | { kind: 'activity'; text: string }
   | { kind: 'assistant-turn'; id?: string }
   | { kind: 'usage'; contextTokens: number }
-  | { kind: 'result'; ok: boolean; text: string; costUsd?: number };
+  | { kind: 'result'; ok: boolean; text: string; costUsd?: number; denials?: Denial[] };
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function parseDenials(list: unknown): Denial[] {
+  if (!Array.isArray(list)) return [];
+  const out: Denial[] = [];
+  for (const d of list) {
+    if (typeof d?.tool_name !== 'string') continue;
+    const input = d.tool_input;
+    out.push({
+      tool: d.tool_name,
+      input: typeof input?.command === 'string' ? input.command : JSON.stringify(input ?? {}),
+    });
+  }
+  return out;
+}
 
 /**
  * Translate one stream-json line from `claude -p` into zero or more run events. */
@@ -46,6 +63,8 @@ export function parseLine(line: string): RunEvent[] {
         text,
       };
       if (typeof obj.total_cost_usd === 'number') ev.costUsd = obj.total_cost_usd;
+      const denials = parseDenials(obj.permission_denials);
+      if (denials.length > 0) ev.denials = denials;
       return [ev];
     }
     default:

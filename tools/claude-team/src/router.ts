@@ -259,6 +259,12 @@ export class Router {
 
     try {
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
+      // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.
+      for (const den of r.denials ?? []) {
+        const line = `${persona.name} was denied ${den.tool}: ${den.input.slice(0, 120)}`;
+        if (ticket) author('activity', line);
+        else author('system', line, 'system');
+      }
       if (!r.ok && !r.sessionCreated) requeue();
       if (ticket && !r.ok && r.text.startsWith(PER_TURN_LIMIT) && !auto && !this.autoQueued.has(key)) {
         // One automatic continuation, counted against the ticket cap like any turn; a second limit hit in a row stops here.

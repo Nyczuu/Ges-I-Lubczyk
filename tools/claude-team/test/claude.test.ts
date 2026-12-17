@@ -91,6 +91,30 @@ test('runner returns result text', async () => {
   assert.deepEqual(JSON.parse(readFileSync(argvOut, 'utf8')), []);
 });
 
+test('parseLine reads permission denials from the result', () => {
+  const line = JSON.stringify({
+    type: 'result', subtype: 'success', is_error: false, result: 'x',
+    permission_denials: [
+      { tool_name: 'Bash', tool_use_id: 't1', tool_input: { command: 'cd src && npm test', description: 'd' } },
+      { tool_name: 'Write', tool_use_id: 't2', tool_input: { file_path: 'a.ts', content: 'y' } },
+      { tool_use_id: 'bad' },
+    ],
+  });
+  assert.deepEqual(parseLine(line), [{
+    kind: 'result', ok: true, text: 'x',
+    denials: [
+      { tool: 'Bash', input: 'cd src && npm test' },
+      { tool: 'Write', input: '{"file_path":"a.ts","content":"y"}' },
+    ],
+  }]);
+});
+
+test('runner returns permission denials', async () => {
+  const { r } = await run('stream-denied.jsonl');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.denials, [{ tool: 'Bash', input: 'cd src && npm test' }]);
+});
+
 test('runner reports error result', async () => {
   const { r } = await run('stream-error.jsonl');
   assert.equal(r.ok, false);

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { parseLine } from './stream.ts';
-import type { RunEvent } from './stream.ts';
+import type { Denial, RunEvent } from './stream.ts';
 
 export interface RunOptions {
   bin: string;
@@ -14,7 +14,11 @@ export interface RunOptions {
   timeoutMs?: number;
   onEvent: (e: RunEvent) => void;
 }
-export interface RunResult { ok: boolean; text: string; sessionCreated: boolean; contextTokens: number }
+export interface RunResult {
+  ok: boolean; text: string; sessionCreated: boolean; contextTokens: number;
+  /** Tool calls refused by the permission rules (from the result event). */
+  denials?: Denial[];
+}
 
 /** Kill the child and everything it spawned (claude starts tool subprocesses). */
 function killTree(child: ChildProcess): void {
@@ -42,7 +46,7 @@ export function runTurn(o: RunOptions): Promise<RunResult> {
       if (done) return;
       done = true;
       if (timer) clearTimeout(timer);
-      resolve({ ...r, sessionCreated, contextTokens });
+      resolve({ ...r, sessionCreated, contextTokens, ...(result?.denials ? { denials: result.denials } : {}) });
     };
 
     const child = spawn(o.bin, o.args, { cwd: o.cwd, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });

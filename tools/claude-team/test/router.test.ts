@@ -424,6 +424,24 @@ test('invalid team message is rejected 400 and stores nothing', async () => {
   assert.equal(calls.length, 0);
 });
 
+test('denied tool calls are posted: activity in a ticket, system line in a DM', async () => {
+  const long = `npm test ${'x'.repeat(200)}`;
+  const { router, log } = setup(() => ({
+    denials: [{ tool: 'Bash', input: 'cd src && npm test' }, { tool: 'Bash', input: long }],
+  }));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send(CH, 'go');
+  router.send('dm-bartek', 'hi');
+  await router.idle();
+  const denied = log.list(CH).filter((m) => m.text.includes('was denied'));
+  assert.deepEqual(denied.map((m) => [m.author, m.kind]), [['piotr', 'activity'], ['piotr', 'activity']]);
+  assert.equal(denied[0].text, 'Piotr was denied Bash: cd src && npm test');
+  assert.equal(denied[1].text, `Piotr was denied Bash: ${long.slice(0, 120)}`);
+  const dm = log.list('dm-bartek').filter((m) => m.text.includes('was denied'));
+  assert.deepEqual(dm.map((m) => [m.author, m.kind]), [['system', 'system'], ['system', 'system']]);
+  assert.equal(dm[0].text, 'Bartek was denied Bash: cd src && npm test');
+});
+
 test('non-member post is rejected 403 and stores nothing', async () => {
   const { router, log, calls } = setup(() => ({}));
   router.openTicket('piotr', 'Gift wrapping');
