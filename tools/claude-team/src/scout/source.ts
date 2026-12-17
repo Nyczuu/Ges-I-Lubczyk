@@ -51,13 +51,27 @@ function readJsonObject(file: string): Record<string, unknown> | null {
   }
 }
 
-function readMarketplace(root: string): SourceFetch['marketplace'] {
+/** A plugin `source` that stays inside the clone: `./...`, no `..` segment, no backslash. */
+const insideClone = (source: unknown): boolean =>
+  typeof source === 'string' && source.startsWith('./') && !source.includes('\\') && !source.split('/').includes('..');
+
+/**
+ * The marketplace the clone carries. `plugins` lists only plugins whose code is in the clone, so a review of the
+ * clone covers them; `external` lists those whose `source` points anywhere else (a github, url or git-subdir
+ * object, or any other string). A plugin without a source is in neither list.
+ */
+function readMarketplace(root: string): Pick<SourceFetch, 'marketplace' | 'external'> {
   const m = readJsonObject(path.join(root, '.claude-plugin', 'marketplace.json'));
-  if (!m || typeof m.name !== 'string' || !SAFE_NAME.test(m.name)) return undefined;
-  const plugins = (Array.isArray(m.plugins) ? m.plugins : [])
-    .map((p) => (p as { name?: unknown } | null)?.name)
-    .filter((n): n is string => typeof n === 'string' && SAFE_NAME.test(n));
-  return { name: m.name, plugins };
+  if (!m || typeof m.name !== 'string' || !SAFE_NAME.test(m.name)) return {};
+  const plugins: string[] = [];
+  const external: string[] = [];
+  for (const raw of Array.isArray(m.plugins) ? m.plugins : []) {
+    const p = raw as { name?: unknown; source?: unknown } | null;
+    if (typeof p?.name !== 'string' || !SAFE_NAME.test(p.name)) continue;
+    if (insideClone(p.source)) plugins.push(p.name);
+    else if (p.source !== undefined && p.source !== null) external.push(p.name);
+  }
+  return { marketplace: { name: m.name, plugins }, ...(external.length > 0 ? { external } : {}) };
 }
 
 /** Repo-relative (forward-slash) paths a reviewer must look at: hooks, MCP config, npm scripts, scripts. Capped. */
@@ -141,9 +155,8 @@ export async function fetchSource(o: {
     throw e;
   }
 
-  const marketplace = readMarketplace(dest);
   return {
-    repo: o.repo, sha, path: dest, ...(marketplace ? { marketplace } : {}),
+    repo: o.repo, sha, path: dest, ...readMarketplace(dest),
     risky: scanRisky(dest), by: o.by, at: new Date().toISOString(),
   };
 }

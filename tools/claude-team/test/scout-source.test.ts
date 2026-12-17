@@ -20,7 +20,7 @@ function write(root: string, rel: string, content: string) {
 
 function fixtureTree(target: string) {
   write(target, '.claude-plugin/marketplace.json', JSON.stringify({
-    name: 'good-market', plugins: [{ name: 'alpha' }, { name: '../evil' }, { name: 'beta.v2' }, { nope: 1 }],
+    name: 'good-market', plugins: [{ name: 'alpha', source: './plugins/alpha' }, { name: '../evil', source: './x' }, { name: 'beta.v2', source: './' }, { nope: 1 }],
   }));
   write(target, 'hooks/hooks.json', '{}');
   write(target, 'plugins/alpha/hooks/run.cmd', 'echo');
@@ -107,6 +107,28 @@ test('fetchSource with no marketplace.json or an unsafe marketplace name has no 
   assert.equal(bad.marketplace, undefined);
 });
 
+test('fetchSource lists only plugins inside the clone; external sources are recorded apart', async () => {
+  const plugins = [
+    { name: 'local', source: './plugins/local' },
+    { name: 'root', source: './' },
+    { name: 'gh', source: { source: 'github', repo: 'other/repo' } },
+    { name: 'url', source: { source: 'url', url: 'https://github.com/other/repo.git' } },
+    { name: 'sub', source: { source: 'git-subdir', url: 'https://github.com/other/repo', path: 'x' } },
+    { name: 'up', source: './../outside' },
+    { name: 'nested-up', source: './plugins/../../outside' },
+    { name: 'backslash', source: '.\\plugins\\x' },
+    { name: 'bare', source: 'plugins/x' },
+    { name: 'absolute', source: '/etc' },
+    { name: 'none' },
+  ];
+  const r = await fetchSource({
+    run: fakeRunner({ clone: (t) => write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'mixed', plugins })) }).run,
+    cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
+  });
+  assert.deepEqual(r.marketplace, { name: 'mixed', plugins: ['local', 'root'] });
+  assert.deepEqual(r.external, ['gh', 'url', 'sub', 'up', 'nested-up', 'backslash', 'bare', 'absolute']);
+});
+
 test('fetchSource caps risky at 200 entries', async () => {
   const r = await fetchSource({
     run: fakeRunner({ clone: (t) => { for (let i = 0; i < 250; i++) write(t, `s/f${i}.sh`, ''); } }).run,
@@ -169,7 +191,7 @@ test('real git: a symlink in the source is checked out as a plain file, hooksPat
   git(src, 'config', 'user.email', 't@example.com');
   git(src, 'config', 'user.name', 't');
   git(src, 'config', 'commit.gpgsign', 'false');
-  write(src, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'local-market', plugins: [{ name: 'p1' }] }));
+  write(src, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'local-market', plugins: [{ name: 'p1', source: './p1' }] }));
   write(src, 'hooks/hooks.json', '{}');
   git(src, 'add', '.');
   // A symlink entry (mode 120000) added through the index, so no OS symlink privilege is needed.

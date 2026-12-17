@@ -120,10 +120,10 @@ test('developer messages go to HR, to an @member, or to the asker', async () => 
   const a = s.router.send('sc-001', 'Also look at review skills.');
   const b = s.router.send('sc-001', '@rafal check the official marketplace first');
   assert.deepEqual([a.to, b.to, b.text], ['hania', 'rafal', 'check the official marketplace first']);
-  const ask = s.router.postTeam('marta', 'sc-001', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
+  const ask = s.router.postTeam('hania', 'sc-001', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
   assert.ok(ask.ok);
   if (!ask.ok) return;
-  assert.equal(s.router.send('sc-001', 'Yes', ask.message.id).to, 'marta');
+  assert.equal(s.router.send('sc-001', 'Yes', ask.message.id).to, 'hania');
   // A mention of someone outside the session goes to HR as plain text.
   assert.equal(s.router.send('sc-001', '@bartek hi').to, 'hania');
   await s.router.idle();
@@ -205,7 +205,7 @@ test('fetch_source clones through the runner, notes the fetch and is the AI Engi
     if (args.includes('clone')) {
       const dest = args.at(-1)!;
       fs.mkdirSync(path.join(dest, '.claude-plugin'), { recursive: true });
-      fs.writeFileSync(path.join(dest, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'acme', plugins: [{ name: 'lint-pack' }] }));
+      fs.writeFileSync(path.join(dest, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'acme', plugins: [{ name: 'lint-pack', source: './lint-pack' }] }));
       fs.writeFileSync(path.join(dest, 'install.sh'), 'echo hi');
       return '';
     }
@@ -362,4 +362,110 @@ test('start_scouting: from HR\'s own channel, or from a feedback session for its
   assert.equal(empty.ok ? null : empty.status, 400);
   await s.router.idle();
   assert.ok(s.calls.some((c) => c.input === '[SC-002 · scouting] Skills for Bartek: Bartek does not know how to profile .NET code.'));
+});
+
+test('only HR talks to the developer; R&D and the AI Engineer go through HR', () => {
+  const s = setup();
+  start(s);
+  for (const who of ['rafal', 'marta']) {
+    for (const message of [
+      { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true },
+      { type: 'proposal', to: 'you', text: 'Take alpha.', why: 'fits' },
+    ]) {
+      const r = s.router.postTeam(who, 'sc-001', message);
+      assert.deepEqual(r.ok ? null : [r.status, r.error], [403, 'ask Hania; HR talks to the developer'], `${who} ${message.type}`);
+    }
+    assert.ok(s.router.postTeam(who, 'sc-001', { type: 'status', text: 'Looking.' }).ok, who);
+    assert.ok(s.router.postTeam(who, 'sc-001', { type: 'handoff', to: 'hania', text: 'Candidates.', ref: 'none' }).ok, who);
+  }
+  assert.equal(s.log.list('sc-001').filter((m) => m.to === 'you' && m.author !== 'you').length, 0);
+  assert.ok(s.router.postTeam('hania', 'sc-001', { type: 'question', to: 'you', text: 'Which persona first?', blocking: true }).ok);
+});
+
+test('a repeated decision returns the card unchanged, even once it is superseded', () => {
+  const s = setup();
+  installSkill(s.root);
+  const beta = path.join(s.root, '.claude', 'skills', 'beta-check', 'SKILL.md');
+  fs.mkdirSync(path.dirname(beta), { recursive: true });
+  fs.writeFileSync(beta, '---\nname: beta-check\ndescription: x\n---\nbody\n');
+  start(s);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem, { ...installedItem, uses: 'beta-check' }] });
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  if (!r.ok) return;
+  s.router.decideItem(r.card.id, 'i1', 'skip');
+  // A newer card for the same persona supersedes this one while i2 is still pending.
+  assert.ok(s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [{ ...installedItem, uses: 'beta-check' }] }).ok);
+  const superseded = s.scouting.card(r.card.id)!;
+  assert.equal(superseded.status, 'superseded');
+  assert.deepEqual(s.router.decideItem(r.card.id, 'i1', 'skip'), superseded);
+  assert.throws(() => s.router.decideItem(r.card.id, 'i2', 'add'), Conflict);
+  assert.throws(() => s.router.decideItem(r.card.id, 'i1', 'add'), Conflict);
+});
+
+test('add of an entry already in the file refreshes the persona without writing', () => {
+  const s = setup();
+  installSkill(s.root);
+  start(s);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const file = path.join(s.personasDir, 'bartek.md');
+  // Added by hand after the card was posted.
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('  - unit-implementer', '  - unit-implementer\n  - "superpowers:test-driven-development"'));
+  const before = fs.readFileSync(file, 'utf8');
+  const events = s.events.length;
+  const card = s.router.decideItem(r.card.id, 'i1', 'add');
+  assert.equal(card.items[0]!.status, 'added');
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.equal(s.changes.list('bartek').length, 0);
+  assert.ok(s.personas.find((x) => x.id === 'bartek')!.uses.includes('superpowers:test-driven-development'));
+  assert.ok(s.events.slice(events).some((e) => e.type === 'persona' && e.persona.id === 'bartek'));
+  assert.ok(s.log.list('sc-001').some((m) => m.text === "superpowers:test-driven-development is already in Bartek's uses."));
+});
+
+test('tools refuse the wrong role and a second persona with the same role', async () => {
+  const s = setup();
+  const hania = s.personas.find((x) => x.id === 'hania')!;
+  s.personas.push(
+    { ...hania, id: 'rafal2', name: 'Rafał Two', role: 'R&D', file: 'rafal2.md' },
+    { ...hania, id: 'marta2', name: 'Marta Two', role: 'AI Engineer', file: 'marta2.md' },
+    { ...hania, id: 'hela', name: 'Hela', role: 'HR', file: 'hela.md' },
+  );
+  start(s);
+  const review = { repo: 'acme/skills', sha: SHA, verdict: 'ok', notes: 'clean' };
+  s.scouting.noteFetch({ repo: 'acme/skills', sha: SHA, path: 'x', marketplace: { name: 'acme', plugins: ['p'] }, risky: [], by: 'marta', at: new Date().toISOString() });
+  const status = (r: { ok: boolean; status?: number }) => (r.ok ? 200 : r.status);
+  assert.equal(status(s.router.recordReview('rafal', 'sc-001', review)), 403);
+  assert.equal(status(await s.router.fetchSource('hania', 'sc-001', 'acme/skills')), 403);
+  assert.equal(status(s.router.recordReview('marta2', 'sc-001', review)), 403);
+  assert.equal(status(await s.router.fetchSource('marta2', 'sc-001', 'acme/skills')), 403);
+  assert.equal(status(await s.router.searchGithub('rafal2', 'sc-001', { topic: 'x' })), 403);
+  assert.equal(status(s.router.searchMarketplaces('rafal2', 'sc-001', 'x')), 403);
+  assert.equal(status(s.router.proposeSkills('hela', 'sc-001', { persona: 'bartek', items: [installedItem] })), 403);
+  assert.equal(status(s.router.closeScouting('hela', 'sc-001', 'x')), 403);
+  assert.equal(status(s.router.postTeam('rafal2', 'sc-001', { type: 'status', text: 'hi' })), 403);
+  assert.equal(s.router.canRead('marta2', 'sc-001'), false);
+  assert.equal(s.scouting.latestReview('acme/skills'), undefined);
+});
+
+test('a turn queued before closeSession is dropped', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const s = setup();
+  start(s);
+  await s.router.idle();
+  // Hold the HR chain on a slow turn, queue one for R&D behind a slow one too, then close.
+  const runs = s.calls.length;
+  const deps = (s.router as unknown as { deps: { run: (o: RunOptions) => Promise<RunResult> } }).deps;
+  const real = deps.run;
+  deps.run = async (o) => { await gate; return real(o); };
+  s.router.send('sc-001', '@rafal look at the official marketplace');
+  s.router.send('sc-001', '@rafal and the community ones');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(s.router.closeScouting('hania', 'sc-001', 'the developer changed their mind').ok);
+  release();
+  await s.router.idle();
+  // The first turn had already started before the close; the queued one never runs.
+  assert.equal(s.calls.length, runs + 1);
+  assert.ok(s.log.list('sc-001').some((m) => m.kind === 'system' && m.text === 'Dropped a turn for Rafał: SC-001 is closed.'));
 });

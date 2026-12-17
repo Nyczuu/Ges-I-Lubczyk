@@ -1061,7 +1061,11 @@ test('internal scouting routes check the caller and map tool errors', async () =
     const read = (persona: string, channel: string) => t.call('GET', `/internal/channels/${channel}?persona=${persona}`);
     assert.equal((await read('marta', 'sc-001')).status, 200);
     assert.equal((await read('bartek', 'sc-001')).status, 403);
-    const ask = await msg('marta', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
+    // HR talks to the developer; the AI Engineer goes through HR.
+    const refused = await msg('marta', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
+    assert.equal(refused.status, 403);
+    assert.equal(((await refused.json()) as { error: string }).error, 'ask Hania; HR talks to the developer');
+    const ask = await msg('hania', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
     assert.equal(ask.status, 201);
     const askId = ((await ask.json()) as { message: { id: string } }).message.id;
     assert.deepEqual(((await (await t.call('GET', '/api/questions?status=open')).json()) as { id: string }[]).map((m) => m.id), [askId]);

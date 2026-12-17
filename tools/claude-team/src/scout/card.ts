@@ -56,18 +56,29 @@ export function validateCard(input: unknown, ctx: CardContext): SkillSuggestion[
     if (seen.has(uses)) throw new BadRequest(`${uses} appears twice on the card`);
     seen.add(uses);
 
-    const base = { id: `i${i + 1}`, uses, ...opt, adds, why, overlap, status: 'pending' as const };
-    if (ctx.installed.some((e) => e.name === uses)) return { ...base, trust: 'installed', install: null };
+    // Each branch stores only the source fields it verified.
+    const base = { id: `i${i + 1}`, uses, adds, why, overlap, status: 'pending' as const };
+    if (ctx.installed.some((e) => e.name === uses)) {
+      if (opt.plugin !== undefined || opt.marketplace !== undefined || opt.repo !== undefined) throw new BadRequest(`${uses} is installed; give no source`);
+      return { ...base, trust: 'installed', install: null };
+    }
     if (opt.plugin !== undefined && opt.marketplace !== undefined) {
       const known = ctx.catalog.find((c) => c.name === opt.plugin && c.marketplace === opt.marketplace);
-      if (known) return { ...base, trust: 'known-marketplace', install: known.installed ? null : marketplaceInstall(opt.plugin, opt.marketplace) };
+      if (known) {
+        return {
+          ...base, plugin: opt.plugin, marketplace: opt.marketplace, trust: 'known-marketplace',
+          install: known.installed ? null : marketplaceInstall(opt.plugin, opt.marketplace),
+        };
+      }
     }
     if (opt.repo !== undefined && opt.plugin !== undefined) {
       const fetched = ctx.latestFetch(opt.repo);
+      // A reviewed clone vouches only for the code inside it, never for a plugin it installs from elsewhere.
+      if (fetched?.external?.includes(opt.plugin)) throw new BadRequest(`${opt.plugin} installs code from outside the reviewed repository`);
       const review = ctx.latestReview(opt.repo);
       if (fetched?.marketplace?.plugins.includes(opt.plugin) && review?.verdict === 'ok' && review.sha === fetched.sha && review.by === ctx.session.aie) {
         return {
-          ...base, marketplace: fetched.marketplace.name, sha: fetched.sha, trust: 'reviewed',
+          ...base, plugin: opt.plugin, repo: opt.repo, marketplace: fetched.marketplace.name, sha: fetched.sha, trust: 'reviewed',
           install: thirdPartyInstall(opt.repo, fetched.marketplace.name, opt.plugin),
         };
       }

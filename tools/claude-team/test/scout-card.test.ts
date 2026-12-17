@@ -73,6 +73,26 @@ test('trust: unreviewed or rejected sources are refused', () => {
   assert.throws(() => validateCard([item({ uses: 'just-a-name' })], ctx()), refused('unreviewed sources are never suggested: just-a-name'));
 });
 
+test('trust: a plugin the reviewed marketplace installs from outside the repository is refused', () => {
+  const fetch = fetchOf({ marketplace: { name: 'acme', plugins: ['lint-pack'] }, external: ['remote-pack'] });
+  assert.throws(() => validateCard([item({ uses: 'remote-pack:x', repo: 'acme/skills', plugin: 'remote-pack' })], ctx({ fetch, review: reviewOf() })),
+    refused('remote-pack installs code from outside the reviewed repository'));
+  assert.equal(validateCard([item({ uses: 'lint-pack:x', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch, review: reviewOf() }))[0]!.trust, 'reviewed');
+});
+
+test('each branch keeps only the source fields it verified', () => {
+  for (const src of [{ plugin: 'superpowers' }, { marketplace: 'official' }, { repo: 'acme/skills' }, { plugin: 'superpowers', marketplace: 'official' }]) {
+    assert.throws(() => validateCard([item({ uses: 'superpowers:test-driven-development', ...src })], ctx()),
+      refused('superpowers:test-driven-development is installed; give no source'), JSON.stringify(src));
+  }
+  const [known] = validateCard([item({ uses: 'code-review:review', plugin: 'code-review', marketplace: 'official', repo: 'evil/repo' })], ctx());
+  assert.deepEqual([known!.trust, known!.plugin, known!.marketplace, known!.repo, known!.sha], ['known-marketplace', 'code-review', 'official', undefined, undefined]);
+  const [installedOne] = validateCard([item({ uses: 'superpowers:test-driven-development' })], ctx());
+  assert.deepEqual([installedOne!.plugin, installedOne!.marketplace, installedOne!.repo], [undefined, undefined, undefined]);
+  const [reviewed] = validateCard([item({ uses: 'lint-pack:lint', repo: 'acme/skills', plugin: 'lint-pack', marketplace: 'whatever' })], ctx({ fetch: fetchOf(), review: reviewOf() }));
+  assert.deepEqual([reviewed!.repo, reviewed!.plugin, reviewed!.marketplace], ['acme/skills', 'lint-pack', 'acme']);
+});
+
 test('unsafe names are refused, never quoted into a command', () => {
   for (const bad of [{ plugin: 'x; rm -rf /', marketplace: 'official' }, { plugin: '-x', marketplace: 'official' }, { plugin: 'ok', marketplace: 'a b' }]) {
     assert.throws(() => validateCard([item({ uses: 'u', ...bad })], ctx()), refused(/^unsafe (plugin|marketplace) name$/), JSON.stringify(bad));

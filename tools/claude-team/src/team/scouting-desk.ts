@@ -1,8 +1,10 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { AlreadyDecided, NotFound } from '../state/agreements.ts';
 import { buildMarketplaceCatalog, isSafeRepo, searchMarketplaces } from '../hr/marketplaces.ts';
 import { buildSkillCatalog } from '../hr/skills.ts';
 import { appendPersonaUse, personaEvent, repoRelative } from '../personas-edit.ts';
+import { parsePersona } from '../personas.ts';
 import { validateCard } from '../scout/card.ts';
 import { scout, searchMarketplaceRepos } from '../scout/github.ts';
 import { ScoutError } from '../scout/run.ts';
@@ -180,6 +182,12 @@ export class ScoutingDesk {
     if (!persona || !this.inSession(session, author)) return { ok: false, status: 403, error: `not a member of ${session.key}` };
     if (!isLive(session)) return { ok: false, status: 403, error: `${session.key} is ${session.status}` };
 
+    // HR owns the conversation with the developer; R&D and the AI Engineer go through HR. An escalation after two
+    // rounds with HR is the validator's rewrite, not the author's choice, so only the `to` the author wrote is checked.
+    const rawTo = typeof input === 'object' && input !== null ? (input as { to?: unknown }).to : undefined;
+    if (rawTo === 'you' && author !== session.hr) {
+      return { ok: false, status: 403, error: `ask ${this.name(session.hr)}; HR talks to the developer` };
+    }
     const log = this.d.log.list(channel);
     const members = this.d.personas.filter((p) => this.inSession(session, p.id));
     const v = validateTeamMessage(input, { author: persona, ticket: this.asTicket(session), personas: members, channelLog: log });
@@ -322,7 +330,7 @@ export class ScoutingDesk {
     const session = this.existing(card.session);
     const status = action === 'add' ? 'added' : 'skipped';
     // A repeated click returns the card as it is, without writing again.
-    if (item.status === status && card.status !== 'superseded') return card;
+    if (item.status === status) return card;
     if (card.status !== 'pending' || item.status !== 'pending') throw new Conflict(`the suggestion is already ${card.status === 'superseded' ? 'superseded' : item.status}`);
     const persona = this.persona(card.persona);
     if (!persona) throw new Error(`unknown persona: ${card.persona}`);
@@ -332,7 +340,11 @@ export class ScoutingDesk {
       const { changed } = appendPersonaUse(file, item.uses);
       if (changed) {
         d.changes.append([{ persona: persona.id, field: 'uses', from: '', to: item.uses, by: `scouting ${session.key}`, at: new Date().toISOString() }]);
-        if (!persona.uses.includes(item.uses)) persona.uses.push(item.uses);
+      }
+      // The file is the truth: an entry already there (added by hand, say) still reaches the in-memory persona.
+      const uses = parsePersona(fs.readFileSync(file, 'utf8'), persona.file).uses;
+      if (uses.length !== persona.uses.length || uses.some((u, i) => u !== persona.uses[i])) {
+        persona.uses = uses;
         d.emit({ type: 'persona', persona: personaEvent(persona) });
       }
       this.host.post({
