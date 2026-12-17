@@ -120,12 +120,13 @@ export class Router {
     const request = [...d.log.list(channel)].reverse().find((m) => m.author === 'you')?.text.slice(0, 300) ?? '';
     const before = new Set(d.offers.pending().filter((g) => g.by === persona && g.channel === channel).map((g) => g.id));
     const group = d.offers.create({ by: persona, channel, request, candidates: v.candidates });
-    this.post({ channel, author: persona, kind: 'offer', text: `${v.candidates.length} candidates for ${v.candidates[0]!.draft.role}`, offerGroup: group.id });
+    // Groups first, so the card never arrives before the group it shows.
     d.emit({ type: 'offer', group });
     for (const id of before) {
       const old = d.offers.get(id);
       if (old) d.emit({ type: 'offer', group: old });
     }
+    this.post({ channel, author: persona, kind: 'offer', text: `${v.candidates.length} candidates for ${v.candidates[0]!.draft.role}`, offerGroup: group.id });
     return { ok: true, group };
   }
 
@@ -141,9 +142,10 @@ export class Router {
   }
 
   /**
-   * Hires one candidate of a pending group: writes `personas/<id>.md` (never overwriting), loads the persona into the
-   * live list, closes the group. The file is left uncommitted. Throws `Conflict` unless the group is pending, the
-   * candidate is in it, the group still validates and the file does not exist yet.
+   * Hires one candidate of a pending group: closes the group, writes `<personasDir>/<id>.md` (never overwriting) and
+   * loads the persona into the live list. If the write or parse fails the group is reopened, so nothing stays
+   * half-hired. The file is left uncommitted. Throws `Conflict` unless the group is pending, the candidate is in it,
+   * the group still validates and the file does not exist yet.
    */
   hireCandidate(groupId: string, draftId: string): Persona {
     const d = this.deps;
@@ -156,29 +158,37 @@ export class Router {
 
     const file = `${draftId}.md`;
     const full = path.join(d.personasDir, file);
-    fs.mkdirSync(d.personasDir, { recursive: true });
-    try {
-      fs.writeFileSync(full, renderPersonaFile(chosen.draft), { flag: 'wx' });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new Conflict(`personas/${file} already exists`);
-      throw e;
-    }
+    const rel = path.relative(d.repoRoot, full);
+    const shown = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : full;
+    // Decided before the file exists, so a second hire of the same group cannot race this one.
+    const decided = d.offers.decide(groupId, 'hired', draftId);
     let persona: Persona;
     try {
-      persona = parsePersona(fs.readFileSync(full, 'utf8'), file);
+      fs.mkdirSync(d.personasDir, { recursive: true });
+      try {
+        fs.writeFileSync(full, renderPersonaFile(chosen.draft), { flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new Conflict(`${shown} already exists`);
+        throw e;
+      }
+      try {
+        persona = parsePersona(fs.readFileSync(full, 'utf8'), file);
+      } catch (e) {
+        fs.rmSync(full, { force: true });
+        throw new Error(`the rendered persona file did not parse: ${errText(e)}`);
+      }
     } catch (e) {
-      fs.rmSync(full, { force: true });
-      throw new Error(`the rendered persona file did not parse: ${errText(e)}`);
+      d.offers.reopen(groupId);
+      throw e;
     }
     d.personas.push(persona);
-    const decided = d.offers.decide(groupId, 'hired', draftId);
     d.emit({ type: 'offer', group: decided });
     const { file: _file, ...rest } = persona;
     d.emit({ type: 'persona', persona: { ...rest, channel: `dm-${persona.id}` } as unknown as Persona });
     const others = group.candidates.filter((c) => c !== chosen).map((c) => c.draft.name).join(', ');
     this.post({
       channel: group.channel, author: 'system', kind: 'status',
-      text: `Hired ${persona.name} (${persona.role}). personas/${file} is written; commit it to keep ${persona.name}. Not hired: ${others}.`,
+      text: `Hired ${persona.name} (${persona.role}). ${shown} is written; commit it to keep ${persona.name}. Not hired: ${others}.`,
     });
     return persona;
   }

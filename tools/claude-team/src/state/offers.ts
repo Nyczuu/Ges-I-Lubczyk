@@ -41,4 +41,16 @@ export class OfferStore {
     writeJsonAtomic(this.file, all);
     return { ...found };
   }
+
+  /** Puts a hired group back to pending, for a hire that failed after the group was decided. */
+  reopen(id: string): OfferGroup {
+    const all = this.read();
+    const found = all.find((g) => g.id === id);
+    if (!found) throw new NotFound(id);
+    if (found.status !== 'hired') throw new AlreadyDecided(id);
+    found.status = 'pending';
+    delete found.hired;
+    writeJsonAtomic(this.file, all);
+    return { ...found };
+  }
 }

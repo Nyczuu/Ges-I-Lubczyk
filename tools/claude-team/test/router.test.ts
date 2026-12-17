@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1556,6 +1556,10 @@ test('only HR can make candidates, in its own channel', () => {
   const posted = log.list('dm-hania').at(-1)!;
   assert.deepEqual([posted.kind, posted.author, posted.text, posted.offerGroup], ['offer', 'hania', '2 candidates for QA', r.group.id]);
   assert.deepEqual(events.filter((e) => e.type === 'offer').map((e) => (e as { group: { id: string } }).group.id), [r.group.id]);
+  // The card's group is known to the UI before the card itself arrives.
+  const offerAt = events.findIndex((e) => e.type === 'offer');
+  const cardAt = events.findIndex((e) => e.type === 'message' && (e as { message: Message }).message.kind === 'offer');
+  assert.ok(offerAt >= 0 && cardAt > offerAt, `offer at ${offerAt}, card at ${cardAt}`);
 });
 
 test('the request is the newest developer message cut to 300 chars, empty when none', () => {
@@ -1582,6 +1586,10 @@ test('a new group supersedes the previous one', () => {
   assert.deepEqual(offerEvents.map((g) => [g.id, g.status]), [
     [a.group.id, 'pending'], [b.group.id, 'pending'], [a.group.id, 'superseded'],
   ]);
+  // Both of b's offer events (its own and a's superseded) come before b's card.
+  const bCard = events.findIndex((e) => e.type === 'message' && (e as { message: Message }).message.offerGroup === b.group.id);
+  const lastOffer = events.map((e) => e.type).lastIndexOf('offer');
+  assert.ok(lastOffer < bCard, `last offer at ${lastOffer}, card at ${bCard}`);
   // Another HR's pending draft ids are taken.
   const other = router.makeCandidates('hela', 'dm-hela', group());
   assert.equal(other.ok, false);
@@ -1662,6 +1670,52 @@ test('hire re-validates the whole group: a taken id is a conflict', () => {
   assert.throws(() => s.router.hireCandidate(g.id, 'qa-two'), (e) => e instanceof Conflict && /offer is no longer valid: /.test(e.message));
   assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
   assert.equal(s.offers.get(g.id)!.status, 'pending');
+});
+
+test('a failed write leaves the group pending, writes no file and announces nothing', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const g = pendingGroup(s);
+  const before = s.events.length;
+  let statusAtWrite = '';
+  const real = fs.writeFileSync;
+  const stub = mock.method(fs, 'writeFileSync', (file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (String(file).endsWith('qa-two.md')) {
+      statusAtWrite = s.offers.get(g.id)!.status;
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    }
+    return (real as (...a: unknown[]) => void)(file, ...rest);
+  });
+  try {
+    assert.throws(() => s.router.hireCandidate(g.id, 'qa-two'), /disk full/);
+  } finally {
+    stub.mock.restore();
+  }
+  assert.equal(statusAtWrite, 'hired');
+  assert.equal(s.offers.get(g.id)!.status, 'pending');
+  assert.equal(s.offers.get(g.id)!.hired, undefined);
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
+  assert.deepEqual(s.events.slice(before), []);
+  // The group can still be hired afterwards.
+  assert.equal(s.router.hireCandidate(g.id, 'qa-two').id, 'qa-two');
+});
+
+test('hire messages name the persona file relative to the repo, or absolute outside it', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const deps = (s.router as unknown as { deps: { personasDir: string } }).deps;
+  deps.personasDir = path.join(s.root, 'team', 'people');
+  s.router.hireCandidate(pendingGroup(s).id, 'qa-two');
+  assert.match(s.log.list('dm-hania').at(-1)!.text, /^Hired Zosia \(QA\)\. team\/people\/qa-two\.md is written;/);
+
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'personas-out-'));
+  deps.personasDir = outside;
+  const r = s.router.makeCandidates('hania', 'dm-hania', group('qa-four', 'qa-five'));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  fs.writeFileSync(path.join(outside, 'qa-four.md'), 'mine');
+  const abs = (id: string) => path.join(outside, `${id}.md`);
+  assert.throws(() => s.router.hireCandidate(r.group.id, 'qa-four'), (e) => e instanceof Conflict && e.message === `${abs('qa-four')} already exists`);
+  s.router.hireCandidate(r.group.id, 'qa-five');
+  assert.ok(s.log.list('dm-hania').at(-1)!.text.startsWith(`Hired Basia (QA). ${abs('qa-five')} is written;`));
 });
 
 test('discard closes the group', () => {

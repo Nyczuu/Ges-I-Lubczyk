@@ -33,3 +33,15 @@ test('offer store decides a pending group once', () => {
   assert.throws(() => s.decide('nope', 'discarded'), NotFound);
   assert.equal(s.get('nope'), undefined);
 });
+
+test('offer store reopens only a hired group', () => {
+  const s = store();
+  const a = s.create(group('hania', 'dm-hania'));
+  assert.throws(() => s.reopen(a.id), AlreadyDecided);
+  s.decide(a.id, 'hired', 'qa-two');
+  const back = s.reopen(a.id);
+  assert.equal(back.status, 'pending');
+  assert.equal(back.hired, undefined);
+  assert.equal(s.get(a.id)!.hired, undefined);
+  assert.throws(() => s.reopen('nope'), NotFound);
+});
