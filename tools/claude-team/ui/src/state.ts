@@ -1,7 +1,8 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Approval, Message, Persona, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Message, Persona, Stage, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
+import { STAGES, ticketStage } from '../../src/team/stage.ts';
 
 export { isCapCard, isQuestionToYou };
 
@@ -71,6 +72,46 @@ export function visibleMessages(list: Message[], mode: FeedMode): Message[] {
  */
 export function waitsOnYou(s: UiState, ticketId: string): boolean {
   return s.questions.some((q) => q.channel === ticketId);
+}
+
+export type BoardFilter = { kind: 'all' } | { kind: 'waits' } | { kind: 'person'; id: string };
+
+export interface BoardCard {
+  ticket: Ticket;
+  stage: Stage;
+  /** Members other than the PM; a persona working in this channel comes first. */
+  workers: string[];
+  /** Share of the stages reached, 1/6 for spec to 1 for draft pr. */
+  progress: number;
+  /** Open questions to you in this ticket, gate and overlap cards excluded (the cap card counts). */
+  asks: number;
+  /** A gate card is open. */
+  gate: boolean;
+  flags: string[];
+}
+
+/** The tickets as board cards, one column per stage, after the filter. Empty columns stay in the result. */
+export function boardCards(s: UiState, filter: BoardFilter): Record<Stage, BoardCard[]> {
+  const roleOf = (id: string): string | undefined => s.personas.find((p) => p.id === id)?.role;
+  const cols = Object.fromEntries(STAGES.map((st) => [st, [] as BoardCard[]])) as Record<Stage, BoardCard[]>;
+  const tickets = Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at));
+  for (const ticket of tickets) {
+    if (filter.kind === 'person' && !ticket.members.includes(filter.id)) continue;
+    const mine = s.questions.filter((q) => q.channel === ticket.id);
+    const asks = mine.filter((q) => q.card !== 'gate' && q.card !== 'overlap').length;
+    const gate = mine.some((q) => q.card === 'gate');
+    if (filter.kind === 'waits' && !(asks > 0 || gate || waitsOnYou(s, ticket.id))) continue;
+    const stage = ticketStage(ticket, s.messages[ticket.id] ?? [], roleOf);
+    const working = (id: string): boolean => s.status[id]?.status === 'working' && s.status[id]?.channel === ticket.id;
+    const others = ticket.members.filter((id) => roleOf(id) !== 'PM');
+    const flags = [...(ticket.status === 'stopped' ? ['stopped'] : []), ...(ticket.status === 'held' ? ['held'] : [])];
+    cols[stage].push({
+      ticket, stage, asks, gate, flags,
+      workers: [...others.filter(working), ...others.filter((id) => !working(id))],
+      progress: (STAGES.indexOf(stage) + 1) / STAGES.length,
+    });
+  }
+  return cols;
 }
 
 const MIRROR = / asks you in ([A-Za-z][A-Za-z0-9]*-\d{3,}): /;

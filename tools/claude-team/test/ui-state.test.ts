@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feedMode, initialState, isCapCard, mirrorTicket, pendingApprovals, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { boardCards, feedMode, initialState, isCapCard, mirrorTicket, pendingApprovals, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Agreement, Approval, Message, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -268,4 +268,58 @@ test('an approval message shows in the ticket timeline', () => {
   const a: Message = { ...msg('ap', 'gil-006', 'bartek'), kind: 'approval', approvalId: 'a1' };
   const list = [msg('t', 'gil-006'), a, { ...msg('x', 'gil-006'), kind: 'activity' as const }];
   assert.deepEqual(visibleMessages(list, 'timeline').map((m) => m.id), ['t', 'ap']);
+});
+
+function boardState(): UiState {
+  let s = loaded();
+  s = { ...s, personas: [{ ...persona('ola', 'Ola'), role: 'PM' }, ...s.personas] };
+  s = reduce(s, { type: 'ticket', ticket: ticket({ id: 'gil-001', key: 'GIL-001', members: ['ola', 'kasia'] }) });
+  s = reduce(s, { type: 'ticket', ticket: ticket({ id: 'gil-002', key: 'GIL-002', members: ['ola', 'bartek'], gate: 'approved', files: ['a.ts'] }) });
+  s = reduce(s, { type: 'ticket', ticket: ticket({ id: 'gil-003', key: 'GIL-003', members: ['ola', 'bartek'], status: 'stopped', pr: 'https://github.com/x/y/pull/1' }) });
+  return s;
+}
+
+const ids = (cards: { ticket: Ticket }[]): string[] => cards.map((c) => c.ticket.id);
+
+test('board puts tickets in their stage columns', () => {
+  const cols = boardCards(boardState(), { kind: 'all' });
+  assert.deepEqual(Object.keys(cols), ['spec', 'refine', 'plan', 'build', 'review', 'draft pr']);
+  assert.deepEqual(ids(cols.spec), ['gil-001']);
+  assert.deepEqual(ids(cols.build), ['gil-002']);
+  assert.deepEqual(ids(cols['draft pr']), ['gil-003']);
+  assert.deepEqual(cols.refine, []);
+  assert.deepEqual(cols['draft pr'][0]!.flags, ['stopped']);
+});
+
+test('waits filter keeps only tickets waiting on you', () => {
+  let s = boardState();
+  s = reduce(s, { type: 'message', message: question('q1', { channel: 'gil-002' }) });
+  s = reduce(s, { type: 'message', message: question('g1', { channel: 'gil-001', author: 'system', card: 'gate' }) });
+  const cols = boardCards(s, { kind: 'waits' });
+  assert.deepEqual(Object.values(cols).flat().map((c) => c.ticket.id).sort(), ['gil-001', 'gil-002']);
+});
+
+test('person filter keeps tickets with that member', () => {
+  const cols = boardCards(boardState(), { kind: 'person', id: 'kasia' });
+  assert.deepEqual(Object.values(cols).flat().map((c) => c.ticket.id), ['gil-001']);
+});
+
+test('card counts asks and marks an open gate', () => {
+  let s = boardState();
+  s = reduce(s, { type: 'message', message: question('q1', { channel: 'gil-001' }) });
+  s = reduce(s, { type: 'message', message: question('cap', { channel: 'gil-001', author: 'system' }) });
+  s = reduce(s, { type: 'message', message: question('g1', { channel: 'gil-001', author: 'system', card: 'gate' }) });
+  s = reduce(s, { type: 'status', persona: 'kasia', channel: 'gil-001', status: 'working' });
+  const card = boardCards(s, { kind: 'all' }).spec[0]!;
+  assert.equal(card.asks, 2);
+  assert.equal(card.gate, true);
+  assert.deepEqual(card.workers, ['kasia']);
+  assert.equal(boardCards(boardState(), { kind: 'all' }).spec[0]!.gate, false);
+});
+
+test('progress grows with the stage', () => {
+  const cols = boardCards(boardState(), { kind: 'all' });
+  assert.equal(cols.spec[0]!.progress, 1 / 6);
+  assert.equal(cols.build[0]!.progress, 4 / 6);
+  assert.equal(cols['draft pr'][0]!.progress, 1);
 });

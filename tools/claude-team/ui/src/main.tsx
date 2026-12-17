@@ -6,6 +6,7 @@ import { feedMode, initialState, pendingApprovals, reduce, waitsOnYou } from './
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
+import { Board } from './components/Board.tsx';
 import { Chat } from './components/Chat.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
@@ -24,6 +25,8 @@ function App() {
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
+  /** Time of the last `g` press, for the `g b` / `g i` sequences. */
+  const gAt = useRef(0);
 
   const load = useCallback(async () => {
     try {
@@ -86,6 +89,19 @@ function App() {
       }
       const t = e.target as HTMLElement | null;
       const typing = t !== null && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      const plain = !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const key = e.key.toLowerCase();
+      if (plain && key === 'g') {
+        gAt.current = Date.now();
+        return;
+      }
+      if (plain && (key === 'b' || key === 'i') && Date.now() - gAt.current <= 1000) {
+        gAt.current = 0;
+        e.preventDefault();
+        setView(key === 'b' ? 'board' : 'inbox');
+        return;
+      }
+      gAt.current = 0;
       if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 't' && view === 'chats' && ticket) {
         e.preventDefault();
         dispatch({ type: 'feed', channel: ticket.id });
@@ -170,7 +186,7 @@ function App() {
   return (
     <div class="app">
       <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || s.questions.length > 0} onView={setView} />
-      {view !== 'inbox' && (
+      {view !== 'inbox' && view !== 'board' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
           personas={s.personas}
@@ -196,6 +212,7 @@ function App() {
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
+      {view === 'board' && <Board state={s} onOpenTicket={(id) => openChat(id)} />}
       {view === 'chats' && (chat || ticket) && (
         <Chat
           key={channel}
