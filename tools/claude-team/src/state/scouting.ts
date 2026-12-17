@@ -68,7 +68,7 @@ export class ScoutingStore {
     if (s.status !== 'open' && s.status !== 'proposed') throw new AlreadyDecided(o.session);
     const cards = this.cards();
     for (const c of cards) if (c.session === o.session && c.persona === o.persona && c.status === 'pending') c.status = 'superseded';
-    const card: SuggestionCard = { ...o, items: o.items.map((i) => ({ ...i })), id: randomUUID(), status: 'pending', at: new Date().toISOString() };
+    const card: SuggestionCard = { ...o, items: o.items.map((i) => ({ ...i, status: 'pending' as const })), id: randomUUID(), status: 'pending', at: new Date().toISOString() };
     cards.push(card);
     s.status = 'proposed';
     writeJsonAtomic(this.f.cards, cards);
@@ -90,11 +90,11 @@ export class ScoutingStore {
     const cards = this.cards();
     const c = cards.find((x) => x.id === cardId);
     if (!c) throw new NotFound(cardId);
-    if (c.status !== 'pending') throw new AlreadyDecided(cardId);
     const item = c.items.find((i) => i.id === itemId);
     if (!item) throw new NotFound(itemId);
+    if (c.status === 'superseded') throw new AlreadyDecided(cardId);
     if (item.status === status) return structuredClone(c);
-    if (item.status !== 'pending') throw new AlreadyDecided(itemId);
+    if (c.status !== 'pending' || item.status !== 'pending') throw new AlreadyDecided(itemId);
     item.status = status;
     if (c.items.every((i) => i.status !== 'pending')) c.status = 'decided';
     writeJsonAtomic(this.f.cards, cards);

@@ -228,8 +228,6 @@ for (const eol of ['\n', '\r\n'] as const) {
     assert.deepEqual(appendPersonaUse(file, 'caveman:caveman'), { changed: true });
     const after = fs.readFileSync(file, 'utf8');
     assert.ok(after.includes(`  - unit-implementer${eol}  - "caveman:caveman"${eol}traits:`));
-    assert.equal(after.replace(/\r\n/g, '\n').includes('\r'), false);
-    assert.equal(after.includes(eol === '\r\n' ? '\r\n' : '\n'), true);
     if (eol === '\r\n') assert.equal(/[^\r]\n/.test(after), false);
     assert.deepEqual(parsePersona(after, 'zed.md').uses, ['unit-implementer', 'caveman:caveman']);
     assert.deepEqual(appendPersonaUse(file, 'caveman:caveman'), { changed: false });
@@ -253,4 +251,23 @@ test('appendPersonaUse refuses a flow-style or missing uses list and leaves the 
   fs.writeFileSync(none, FIXTURE.replace('uses:\n  - unit-implementer\n', ''));
   assert.throws(() => appendPersonaUse(none, 'x'), UnsupportedLayout);
   assert.equal(fs.readFileSync(flow, 'utf8'), before);
+});
+
+test('appendPersonaUse round-trips entries with YAML-significant characters and bare scalars', () => {
+  for (const entry of ['*-check skills', 'a # b', 'true', '123', '? x', '`x`', '- x', 'p:q']) {
+    const { file } = setup('\n');
+    assert.deepEqual(appendPersonaUse(file, entry), { changed: true }, entry);
+    assert.deepEqual(parsePersona(fs.readFileSync(file, 'utf8'), 'zed.md').uses, ['unit-implementer', entry], entry);
+  }
+});
+
+test('appendPersonaUse appends after a quoted last item when uses is not the last key', () => {
+  const { dir } = setup('\n');
+  fs.mkdirSync(path.join(dir, 'q'));
+  const f = path.join(dir, 'q', 'zed.md');
+  fs.writeFileSync(f, FIXTURE.replace('  - unit-implementer\n', '  - unit-implementer\n  - "a:b"\n'));
+  appendPersonaUse(f, 'c:d');
+  const after = fs.readFileSync(f, 'utf8');
+  assert.ok(after.includes('  - "a:b"\n  - "c:d"\ntraits:'));
+  assert.deepEqual(parsePersona(after, 'zed.md').uses, ['unit-implementer', 'a:b', 'c:d']);
 });

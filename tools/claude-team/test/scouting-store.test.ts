@@ -91,3 +91,17 @@ test('latestFetch and latestReview return the newest by at', () => {
   s.noteFetch({ ...f, sha: 'new', at: '2026-12-03T00:00:00Z' });
   assert.equal(s.latestFetch('a/b')?.sha, 'new');
 });
+
+test('repeating a decision on a single-item card is a no-op; a superseded card refuses', () => {
+  const s = store();
+  const a = open(s);
+  const c = s.propose({ session: a.id, persona: 'bartek', items: [{ ...item('i1'), status: 'added' }] });
+  assert.equal(s.card(c.id)?.items[0]!.status, 'pending');
+  const done = s.decideItem(c.id, 'i1', 'added');
+  assert.equal(done.status, 'decided');
+  assert.deepEqual(s.decideItem(c.id, 'i1', 'added'), done);
+  assert.throws(() => s.decideItem(c.id, 'i1', 'skipped'), AlreadyDecided);
+  const k = s.propose({ session: a.id, persona: 'kasia', items: [item('i1')] });
+  s.propose({ session: a.id, persona: 'kasia', items: [item('i1')] });
+  assert.throws(() => s.decideItem(k.id, 'i1', 'added'), AlreadyDecided);
+});

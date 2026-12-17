@@ -189,7 +189,10 @@ export function applyPersonaSections(file: string, p: Persona, s: { character?: 
   return out;
 }
 
-const NEEDS_QUOTES = /[*:#[\]{},&!|>'"%@]|^ | $/;
+/** Plain YAML scalars only; a bare word YAML reads as a boolean, null or number is quoted too. */
+const PLAIN_ENTRY = /^[A-Za-z0-9][\w./-]*$/;
+const NOT_A_STRING = /^(true|false|yes|no|on|off|null|y|n)$|^[-+]?[\d._]+([eE][-+]?\d+)?$|^0[xob]/i;
+const needsQuotes = (e: string) => !PLAIN_ENTRY.test(e) || NOT_A_STRING.test(e);
 
 /**
  * Appends `entry` to the block-style `uses:` list, after its last item; the file's line ending and every
@@ -214,7 +217,7 @@ export function appendPersonaUse(file: string, entry: string): { changed: boolea
   }
   if (current.uses.includes(entry)) return { changed: false };
 
-  lines.splice(last + 1, 0, `  - ${NEEDS_QUOTES.test(entry) ? JSON.stringify(entry) : entry}`);
+  lines.splice(last + 1, 0, `  - ${needsQuotes(entry) ? JSON.stringify(entry) : entry}`);
   const next = `---${eol}${lines.join(eol)}${m[3]}---${text.slice(m[0].length)}`;
   let parsed: Persona;
   try {
