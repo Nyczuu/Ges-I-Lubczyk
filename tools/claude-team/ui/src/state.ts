@@ -234,7 +234,7 @@ export function proposalRows(p: ChangeProposal, persona: PersonaView | undefined
 }
 
 /** The outcome of a session's change card when the card itself is not in state (decided before this page loaded). */
-export function proposalOutcome(s: UiState, session: string): string | undefined {
+export function proposalOutcome(s: Pick<UiState, 'feedback'>, session: string): string | undefined {
   const status = s.feedback[session]?.status;
   if (status === 'applied' || status === 'dropped') return status;
   return status === 'closed' ? 'closed (no change)' : undefined;

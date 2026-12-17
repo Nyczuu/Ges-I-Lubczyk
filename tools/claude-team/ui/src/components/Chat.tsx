@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../../../src/types.ts';
-import { mirrorTicket, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
+import { mirrorTicket, proposalOutcome, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
@@ -56,8 +56,7 @@ function FeedbackCard({ m, personas, proposals, feedback, loaded, onDecide, onEd
   const proposal = m.proposalId ? proposals[m.proposalId] : undefined;
   const sessionId = proposal?.session ?? m.channel;
   const subject = personas.find((p) => p.id === feedback[sessionId]?.persona);
-  const status = feedback[sessionId]?.status;
-  const outcome = status === 'applied' || status === 'dropped' ? status : status === 'closed' ? 'closed (no change)' : undefined;
+  const outcome = proposalOutcome({ feedback }, sessionId);
   return <ChangeCard proposal={proposal} loaded={loaded} subject={subject} outcome={outcome} onDecide={onDecide} onEdit={onEdit} />;
 }
 

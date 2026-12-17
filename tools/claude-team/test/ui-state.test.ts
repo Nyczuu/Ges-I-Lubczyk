@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { boardCards, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../src/types.ts';
 
@@ -516,4 +517,10 @@ test('a pending tool approval makes the card wait and flags it', () => {
   assert.equal(card.waits, true);
   assert.ok(card.flags.includes('approval'));
   assert.equal(card.asks, 0);
+});
+
+test('the session-status to outcome-label mapping lives only in state.ts', () => {
+  const chat = fs.readFileSync(new URL('../ui/src/components/Chat.tsx', import.meta.url), 'utf8');
+  assert.ok(!chat.includes('closed (no change)'));
+  assert.ok(chat.includes('proposalOutcome('));
 });
