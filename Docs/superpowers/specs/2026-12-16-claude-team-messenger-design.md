@@ -366,6 +366,27 @@ of the developer tracking that alone.
 - **Skipped suggestions.** They are remembered per persona, so they are not suggested again unless the
   developer asks.
 
+**How the network is reached (decided with the developer, 2026-12-17).** Personas still never run `gh`,
+`git` against remotes, or any shell with network access. Every call to GitHub is made by the backend,
+from a fixed command template, behind a team tool:
+
+- **R&D's tools.**
+  - A search of the local marketplace catalogs. These are the `marketplace.json` files of the
+    marketplaces the developer added, the organisation's catalog among them, and the search needs no network.
+  - A GitHub repository search. The backend runs `gh search repos` read-only with fixed arguments and
+    stores a star and last-push snapshot per repository.
+- **AI Engineer's tools.**
+  - A source fetch. The backend makes a shallow clone into a cache outside the repo, with hooks and
+    symlinks off and a size limit, and runs nothing from it. The AI Engineer reads the files there.
+  - A review record. It stores the AI Engineer's verdict per repository and commit. "Reviewed third
+    party" means such a record exists with verdict *ok*.
+- **The one exception to "no network tools".** R&D, and only R&D, also gets the built-in `WebSearch` and
+  `WebFetch`, because on the subscription there is no other way to search the web. R&D has no write or
+  shell tools. What it reads is untrusted, so it can only name candidates. Each one still goes through the
+  AI Engineer's review and the developer's card.
+- **The install command on a card is built by the backend from the candidate's source.** A persona never
+  writes it.
+
 ### Feedback session
 
 The developer writes feedback about a persona in the profile's feedback field; that opens a **feedback
