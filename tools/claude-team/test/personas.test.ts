@@ -44,7 +44,7 @@ test('loads all six personas', () => {
   assert.deepEqual(roles, { ada: 'Architect', bartek: 'Developer', kasia: 'QA', ola: 'PO', piotr: 'PM', tomek: 'TechLead' });
 });
 
-test('handoff contracts end the duties of piotr, ola and tomek', () => {
+test('handoff contracts end the duties of piotr, ola, tomek, bartek and kasia', () => {
   const ps = loadPersonas('personas');
   const duties = (id: string) => ps.find((p) => p.id === id)!.duties;
   assert.match(duties('piotr'), /Handoff contract: to PO, the goal in the developer's words and links to related tickets\.$/);
@@ -53,6 +53,12 @@ test('handoff contracts end the duties of piotr, ola and tomek', () => {
   assert.ok(duties('ola').includes('`Assumed (verify later): <decision>, following <source>`'));
   assert.match(duties('tomek'), /Handoff contract: to PM, the refined spec \(`ref`\) plus the decisions taken\.$/);
   assert.match(duties('ada'), /never edits files\.$/);
+  assert.match(duties('bartek'), /Handoff contract: to QA, the commits \(`ref` = the branch or commit range\) plus the tests run\.$/);
+  assert.match(duties('kasia'), /Handoff contract: to PM, what was checked and the verdict\.$/);
+  assert.ok(duties('piotr').includes('open_draft_pr'));
+  assert.ok(duties('piotr').includes('When the TechLead hands back a refined ticket, posts the status `Ready for the spec gate.` and stops.'));
+  assert.ok(duties('bartek').includes('declare_files'));
+  assert.ok(duties('bartek').includes('note_direct_task'));
   assert.ok(duties('piotr').includes('When handing off to the PO before any artefact exists, `ref` is the ticket channel id (for example `gil-006`).'));
 });
 

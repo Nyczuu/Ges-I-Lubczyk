@@ -147,6 +147,13 @@ test('ticket prompt has the protocol section', () => {
   assert.ok(prompt.includes('## My other work\n- GIL-007 Other (open): no messages yet\n'));
 });
 
+test('ticket protocol names the worktree only when there is one', () => {
+  const line = 'Your working directory is this ticket\'s own git worktree and branch; commit there, never push.';
+  assert.ok(!buildSystemPrompt(persona('ola'), [], ticketCtx).includes(line));
+  const withTree = buildSystemPrompt(persona('ola'), [], { ...ticketCtx, ticket: { ...ticketCtx.ticket, worktree: 'C:/w/gil-006' } });
+  assert.ok(withTree.endsWith(` ${line}`));
+});
+
 test('dm prompt has no ticket section', () => {
   const prompt = buildSystemPrompt(bartek, []);
   assert.ok(!prompt.includes('## Ticket protocol'));
