@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
+import { appendPersonaUse, applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
 import { parsePersona } from '../src/personas.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import type { Change } from '../src/types.ts';
@@ -221,3 +221,36 @@ for (const eol of ['\n', '\r\n'] as const) {
     assert.equal(after.endsWith(eol), true);
   });
 }
+
+for (const eol of ['\n', '\r\n'] as const) {
+  test(`appendPersonaUse adds a quoted last uses item and is idempotent (${eol === '\n' ? 'LF' : 'CRLF'})`, () => {
+    const { file } = setup(eol);
+    assert.deepEqual(appendPersonaUse(file, 'caveman:caveman'), { changed: true });
+    const after = fs.readFileSync(file, 'utf8');
+    assert.ok(after.includes(`  - unit-implementer${eol}  - "caveman:caveman"${eol}traits:`));
+    assert.equal(after.replace(/\r\n/g, '\n').includes('\r'), false);
+    assert.equal(after.includes(eol === '\r\n' ? '\r\n' : '\n'), true);
+    if (eol === '\r\n') assert.equal(/[^\r]\n/.test(after), false);
+    assert.deepEqual(parsePersona(after, 'zed.md').uses, ['unit-implementer', 'caveman:caveman']);
+    assert.deepEqual(appendPersonaUse(file, 'caveman:caveman'), { changed: false });
+    assert.equal(fs.readFileSync(file, 'utf8'), after);
+  });
+}
+
+test('appendPersonaUse leaves a plain name unquoted', () => {
+  const { file } = setup('\n');
+  appendPersonaUse(file, 'my-skill');
+  assert.ok(fs.readFileSync(file, 'utf8').includes('\n  - my-skill\n'));
+});
+
+test('appendPersonaUse refuses a flow-style or missing uses list and leaves the file alone', () => {
+  const { dir } = setup('\n');
+  const flow = path.join(dir, 'flow.md');
+  fs.writeFileSync(flow, FIXTURE.replace('uses:\n  - unit-implementer', 'uses: [a, b]'));
+  const before = fs.readFileSync(flow, 'utf8');
+  assert.throws(() => appendPersonaUse(flow, 'x'), UnsupportedLayout);
+  const none = path.join(dir, 'none.md');
+  fs.writeFileSync(none, FIXTURE.replace('uses:\n  - unit-implementer\n', ''));
+  assert.throws(() => appendPersonaUse(none, 'x'), UnsupportedLayout);
+  assert.equal(fs.readFileSync(flow, 'utf8'), before);
+});

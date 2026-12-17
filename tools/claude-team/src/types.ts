@@ -16,7 +16,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -33,6 +33,7 @@ export interface Message {
   approvalId?: string;         // kind 'approval'
   offerGroup?: string;         // kind 'offer': OfferGroup id
   proposalId?: string;         // kind 'feedback': ChangeProposal id
+  cardId?: string;             // kind 'scouting': SuggestionCard id
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -86,7 +87,8 @@ export type TeamEvent =
   | { type: 'approval'; approval: Approval }
   | { type: 'persona'; persona: Persona }
   | { type: 'offer'; group: OfferGroup }
-  | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal };
+  | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal }
+  | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard };
 export interface SkillEntry {
   name: string;            // what a persona puts in `uses`: '<skill>' for repo, '<plugin>:<skill>' for plugins
   kind: 'skill' | 'agent';
@@ -132,3 +134,33 @@ export interface ChangeProposal {
   status: 'pending' | 'applied' | 'dropped' | 'superseded';
   at: string;
 }
+
+/** How far a suggested skill's source can be trusted: already installed, from a known marketplace, or fetched and reviewed. */
+export type Trust = 'installed' | 'known-marketplace' | 'reviewed';
+export interface MarketplacePlugin { name: string; marketplace: string; description: string; category?: string; repo?: string; installed: boolean }
+export interface RepoSnapshot { repo: string; stars: number; pushedAt: string; at: string }
+export interface RepoHit {
+  repo: string; description: string; stars: number; pushedAt: string; url: string; archived: boolean;
+  growth?: { stars: number; days: number };
+}
+export interface SourceFetch {
+  repo: string; sha: string; path: string; marketplace?: { name: string; plugins: string[] };
+  risky: string[]; by: string; at: string;
+}
+export interface SourceReview { repo: string; sha: string; verdict: 'ok' | 'reject'; notes: string; by: string; at: string }
+export interface ScoutingSession {
+  id: string; key: string;          // 'sc-001' / 'SC-001'
+  personas: string[]; hr: string; rnd: string; aie: string;
+  request: string; origin: 'developer' | 'hr' | 'feedback'; includeSkipped: boolean;
+  status: 'open' | 'proposed' | 'closed'; turnsUsed: number; at: string;
+}
+export interface SkillSuggestion {
+  id: string; uses: string; plugin?: string; marketplace?: string; repo?: string; sha?: string;
+  adds: string; why: string; overlap: string; trust: Trust; install: string | null;
+  status: 'pending' | 'added' | 'skipped';
+}
+export interface SuggestionCard {
+  id: string; session: string; persona: string; items: SkillSuggestion[];
+  status: 'pending' | 'decided' | 'superseded'; at: string;
+}
+export interface SkipRecord { persona: string; uses: string; at: string }

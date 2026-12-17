@@ -312,6 +312,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         feedback: { ...s.feedback, [e.session.id]: e.session },
         proposals: e.proposal ? { ...s.proposals, [e.proposal.id]: e.proposal } : s.proposals,
       };
+    case 'scouting':
+      return s; // the scouting UI state lands with a later slice 4c task; the event is only typed here
     case 'persona': {
       // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;

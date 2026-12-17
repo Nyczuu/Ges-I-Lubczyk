@@ -189,6 +189,44 @@ export function applyPersonaSections(file: string, p: Persona, s: { character?: 
   return out;
 }
 
+const NEEDS_QUOTES = /[*:#[\]{},&!|>'"%@]|^ | $/;
+
+/**
+ * Appends `entry` to the block-style `uses:` list, after its last item; the file's line ending and every
+ * other line stay as they are. A flow-style or missing `uses` is an UnsupportedLayout. Idempotent.
+ */
+export function appendPersonaUse(file: string, entry: string): { changed: boolean } {
+  const text = fs.readFileSync(file, 'utf8');
+  const name = path.basename(file);
+  const m = /^---(\r?\n)([\s\S]*?)(\r?\n)---/.exec(text);
+  if (!m) throw new UnsupportedLayout(`${name}: missing YAML frontmatter`);
+  const eol = m[1]!;
+  const lines = m[2]!.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^uses:[ \t]*(#.*)?$/.test(l));
+  if (at < 0) throw new UnsupportedLayout('cannot edit uses: the persona file uses a layout this editor does not support');
+  let last = at;
+  for (let i = at + 1; i < lines.length && /^[ \t]+-([ \t]|$)/.test(lines[i]!); i++) last = i;
+  let current: Persona;
+  try {
+    current = parsePersona(text, name);
+  } catch {
+    throw new UnsupportedLayout('cannot edit uses: the persona file uses a layout this editor does not support');
+  }
+  if (current.uses.includes(entry)) return { changed: false };
+
+  lines.splice(last + 1, 0, `  - ${NEEDS_QUOTES.test(entry) ? JSON.stringify(entry) : entry}`);
+  const next = `---${eol}${lines.join(eol)}${m[3]}---${text.slice(m[0].length)}`;
+  let parsed: Persona;
+  try {
+    parsed = parsePersona(next, name);
+  } catch {
+    throw new UnsupportedLayout('cannot edit uses: the persona file uses a layout this editor does not support');
+  }
+  if (!parsed.uses.includes(entry)) throw new UnsupportedLayout('cannot edit uses: the persona file uses a layout this editor does not support');
+  writeFileAtomic(file, next);
+  return { changed: true };
+}
+
 /** A persona as the UI and events see it: no file name, plus its direct channel. */
 export const personaView = ({ file: _file, ...p }: Persona) => ({ ...p, channel: `dm-${p.id}` });
 /** `personaView` typed as the event payload the UI expects. */
