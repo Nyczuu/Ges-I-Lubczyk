@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeTextAtomic } from '../state/atomic.ts';
 import { BadRequest } from '../team/ticket-router.ts';
+import { promotedLine } from './promote-line.ts';
+
+export { promotedLine };
 
 const KB_DIR = 'Docs/knowledge-base';
 const TARGET = /^Docs\/knowledge-base\/[0-9]{2}-[a-z0-9-]+\.md$/;
@@ -80,9 +83,8 @@ export function promoteRule(o: { repoRoot: string; file: string; rule: string; w
   const rule = singleLine('rule', o.rule);
   const why = singleLine('why', o.why);
   const persona = singleLine('persona', o.persona);
-  const day = /^\d{4}-\d{2}-\d{2}/.exec(typeof o.at === 'string' ? o.at : '')?.[0];
-  if (!day) throw new BadRequest('at must start with a YYYY-MM-DD date');
-  const line = `- ${rule} (because ${why}; promoted from ${persona}'s agreement, ${day})`;
+  const line = promotedLine({ rule, why, persona, at: o.at });
+  if (!line) throw new BadRequest('at must start with a YYYY-MM-DD date');
 
   const text = fs.readFileSync(full, 'utf8');
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
@@ -101,6 +103,8 @@ export function promoteRule(o: { repoRoot: string; file: string; rule: string; w
       heading.push(false);
     }
   }
+  // An appended line would land inside the open block, so the file is refused rather than guessed at.
+  if (fence !== null) throw new BadRequest(`${o.file} has an unclosed code fence`);
   const at = lines.findIndex((l, i) => heading[i] && /^## Team rules[ \t]*$/.test(l));
   if (at < 0) {
     while (lines.length > 0 && lines[lines.length - 1]!.trim() === '') lines.pop();

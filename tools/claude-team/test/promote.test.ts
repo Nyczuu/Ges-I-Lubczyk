@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { listKnowledgeFiles, promoteRule } from '../src/kb/promote.ts';
+import { listKnowledgeFiles, promoteRule, promotedLine } from '../src/kb/promote.ts';
 import { BadRequest } from '../src/team/ticket-router.ts';
 
 function repo() {
@@ -117,4 +117,20 @@ test('listKnowledgeFiles lists only matching regular files, sorted', () => {
   fs.mkdirSync(path.join(kb, '04-dir.md'));
   assert.deepEqual(listKnowledgeFiles(root), ['Docs/knowledge-base/01-a.md', 'Docs/knowledge-base/02-b.md']);
   assert.deepEqual(listKnowledgeFiles(path.join(root, 'nope')), []);
+});
+
+test('promotedLine is the line promoteRule appends', () => {
+  assert.equal(promotedLine({ rule: 'Use X', why: 'Y fails', persona: 'Marta', at: '2026-12-17T10:00:00.000Z' }), LINE);
+  assert.equal(promotedLine({ rule: 'Use X', why: 'Y fails', persona: 'Marta', at: 'nope' }), undefined);
+});
+
+test('a file whose code fence never closes is refused and left unchanged', () => {
+  for (const f of ['```', '~~~~']) {
+    const { root, kb } = repo();
+    const body = `# A\n\n## Team rules\n\n${f}sh\ncode\n`;
+    fs.writeFileSync(path.join(kb, '01-a.md'), body);
+    assert.throws(() => promoteRule({ repoRoot: root, file: 'Docs/knowledge-base/01-a.md', ...base }),
+      (e: unknown) => e instanceof BadRequest && e.message === 'Docs/knowledge-base/01-a.md has an unclosed code fence');
+    assert.equal(fs.readFileSync(path.join(kb, '01-a.md'), 'utf8'), body);
+  }
 });
