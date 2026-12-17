@@ -11,6 +11,7 @@ import { Chat } from './components/Chat.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
 import { Rail, type View } from './components/Rail.tsx';
+import { RunDetails } from './components/RunDetails.tsx';
 import type { CapAction, OverlapAction } from './components/TeamMessage.tsx';
 import './theme.css';
 
@@ -22,6 +23,10 @@ function App() {
   /** A message to scroll to in `channel`, set when a question is opened from the inbox. */
   const [focusId, setFocusId] = useState('');
   const [profileId, setProfileId] = useState('');
+  /** Observer run count of the open ticket, loaded when it opens; a failed fetch leaves it at 0. */
+  const [runCount, setRunCount] = useState(0);
+  /** The ticket whose run details are on screen (view `runs`). */
+  const [runsTicket, setRunsTicket] = useState('');
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -62,11 +67,26 @@ function App() {
   const ticket = s.tickets[channel];
   const chat = ticket ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
+  const runsFor = s.tickets[runsTicket];
   const openChannel = view === 'chats' && (chat || ticket) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
+
+  const ticketKey = ticket?.key;
+  useEffect(() => {
+    setRunCount(0);
+    if (!ticketKey) return;
+    let live = true;
+    api.runs(ticketKey).then((list) => { if (live) setRunCount(list.length); }, () => {});
+    return () => { live = false; };
+  }, [ticketKey]);
+
+  const openRuns = useCallback((id: string) => {
+    setRunsTicket(id);
+    setView('runs');
+  }, []);
 
   useEffect(() => {
     if (openChannel !== s.open) dispatch({ type: 'open', channel: openChannel });
@@ -186,7 +206,7 @@ function App() {
   return (
     <div class="app">
       <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || s.questions.length > 0} onView={setView} />
-      {view !== 'inbox' && view !== 'board' && (
+      {view !== 'inbox' && view !== 'board' && view !== 'runs' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
           personas={s.personas}
@@ -212,7 +232,10 @@ function App() {
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
-      {view === 'board' && <Board state={s} onOpenTicket={(id) => openChat(id)} />}
+      {view === 'board' && <Board state={s} onOpenTicket={(id) => openChat(id)} onOpenRuns={openRuns} />}
+      {view === 'runs' && (runsFor
+        ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => openChat(runsFor.id)} />
+        : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}
       {view === 'chats' && (chat || ticket) && (
         <Chat
           key={channel}
@@ -236,6 +259,8 @@ function App() {
           onGate={gate}
           onOverlap={overlap}
           onOpenTicket={(id) => openChat(id)}
+          runs={runCount}
+          onRuns={() => ticket && openRuns(ticket.id)}
         />
       )}
       {view === 'team' && profile && (

@@ -1,6 +1,6 @@
 import { Icon, type IconName } from './icons.tsx';
 
-export type View = 'inbox' | 'chats' | 'board' | 'team';
+export type View = 'inbox' | 'chats' | 'board' | 'team' | 'runs';
 
 interface Props {
   view: View;

@@ -173,7 +173,17 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .bcol .h { color: var(--sub); font-size: 11px; font-weight: 400; letter-spacing: 0.04em; margin-bottom: 10px; }
 .bcol .stack { display: flex; flex-direction: column; gap: 8px; }
 .bc { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; background: var(--alt); overflow-wrap: anywhere; }
-.bc.waits { box-shadow: inset 2px 0 0 var(--main); }
+.bcw { display: flex; flex-direction: column; align-items: flex-start; border-radius: 8px; background: var(--alt); }
+.bcw.waits { box-shadow: inset 2px 0 0 var(--main); }
+.bcw .bc { background: none; box-shadow: none; }
+.bcw .runs { margin: 0 6px 6px; }
+.runs-view { flex: 1; min-width: 0; padding: 18px 26px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.runs-view table { border-collapse: collapse; font-size: 12px; }
+.runs-view th, .runs-view td { text-align: left; padding: 4px 12px 4px 0; }
+.runs-view th { color: var(--sub); font-weight: 400; }
+.runs-view .rl { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.runs-view .rl button { display: flex; gap: 12px; padding: 4px 8px; border-radius: 6px; background: var(--alt); color: var(--txt); font-size: 12px; }
+.runs-view .rl button.on { background: var(--main); color: var(--bg); }
 .bc .ttl { font-size: 13px; }
 .bc .who { font-size: 12px; }
 .bc .bar { display: block; width: 100%; height: 3px; border-radius: 2px; background: var(--bg); }

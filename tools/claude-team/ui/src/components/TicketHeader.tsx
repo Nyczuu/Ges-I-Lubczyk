@@ -11,6 +11,9 @@ interface Props {
   onToggle: () => void;
   /** Calls the cap API: `stop` on a running ticket, `continue` on a stopped one. */
   onCap: (action: CapAction) => void;
+  /** How many observer runs the ticket has; the `runs` button shows only when above zero. */
+  runs: number;
+  onRuns: () => void;
 }
 
 /** Stop needs a second click: the first turns the label into `stop ticket`; leaving the button disarms it. */
@@ -34,7 +37,7 @@ function PrLink({ url }: { url: string }) {
   return <a class="mono" href={url} rel="noreferrer" target="_blank">{url}</a>;
 }
 
-export function TicketHeader({ ticket, tickets, mode, onToggle, onCap }: Props) {
+export function TicketHeader({ ticket, tickets, mode, onToggle, onCap, runs, onRuns }: Props) {
   return (
     <header class="hd">
       <h1 class="mono key">{ticket.key.toLowerCase()}</h1>
@@ -44,6 +47,7 @@ export function TicketHeader({ ticket, tickets, mode, onToggle, onCap }: Props) 
       {ticket.heldBy && <span class="mono">held by {tickets[ticket.heldBy]?.key ?? ticket.heldBy}</span>}
       {ticket.pr && <PrLink url={ticket.pr} />}
       <span class="mono end">{ticket.status} · turns {ticket.turnsUsed}/{ticket.turnCap}</span>
+      {runs > 0 && <button type="button" class="b sm g" onClick={onRuns}>runs {runs}</button>}
       <div class="toggle" role="group" aria-label="ticket">
         {ticket.status === 'stopped'
           ? <button type="button" onClick={() => onCap('continue')}>continue</button>

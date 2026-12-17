@@ -1,15 +1,19 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { STAGES } from '../../../src/team/stage.ts';
+import { api } from '../api.ts';
 import { boardCards, type BoardCard, type BoardFilter, type UiState } from '../state.ts';
 
 interface Props {
   state: UiState;
   onOpenTicket: (id: string) => void;
+  /** Opens the run details of a ticket (by id). */
+  onOpenRuns: (id: string) => void;
 }
 
-function Card({ card, names, onOpen }: { card: BoardCard; names: Record<string, string>; onOpen: () => void }) {
+function Card({ card, names, runs, onOpen, onRuns }: { card: BoardCard; names: Record<string, string>; runs: number; onOpen: () => void; onRuns: () => void }) {
   const flags = [...(card.asks > 0 ? [`${card.asks} ask`] : []), ...(card.gate ? ['gate'] : []), ...card.flags];
   return (
+    <div class={`bcw${card.waits ? ' waits' : ''}`}>
     <button type="button" class={`bc${card.waits ? ' waits' : ''}`} onClick={onOpen}>
       <span class="mono">{card.ticket.key}</span>
       <span class="ttl">{card.ticket.title}</span>
@@ -28,11 +32,25 @@ function Card({ card, names, onOpen }: { card: BoardCard; names: Record<string, 
         <span class="flags">{flags.map((f) => <span key={f} class="flag">{f}</span>)}</span>
       )}
     </button>
+    {runs > 0 && <button type="button" class="b sm g runs" onClick={onRuns}>{runs} runs</button>}
+    </div>
   );
 }
 
-export function Board({ state, onOpenTicket }: Props) {
+export function Board({ state, onOpenTicket, onOpenRuns }: Props) {
   const [filter, setFilter] = useState<BoardFilter>({ kind: 'all' });
+  /** Run counts by ticket id, fetched once when the board opens; a failed fetch leaves the ticket out. */
+  const [runCounts, setRunCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    for (const t of Object.values(state.tickets)) {
+      api.runs(t.key).then(
+        (list) => { if (live) setRunCounts((c) => ({ ...c, [t.id]: list.length })); },
+        () => {},
+      );
+    }
+    return () => { live = false; };
+  }, []);
   const cols = boardCards(state, filter);
   const names = Object.fromEntries(state.personas.map((p) => [p.id, p.name]));
   const filters: { f: BoardFilter; label: string; key: string }[] = [
@@ -54,7 +72,7 @@ export function Board({ state, onOpenTicket }: Props) {
             <h2 class="h">{stage} <span class="mono">{cols[stage].length}</span></h2>
             <div class="stack">
               {cols[stage].map((c) => (
-                <Card key={c.ticket.id} card={c} names={names} onOpen={() => onOpenTicket(c.ticket.id)} />
+                <Card key={c.ticket.id} card={c} names={names} runs={runCounts[c.ticket.id] ?? 0} onOpen={() => onOpenTicket(c.ticket.id)} onRuns={() => onOpenRuns(c.ticket.id)} />
               ))}
             </div>
           </section>

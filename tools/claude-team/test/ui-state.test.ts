@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardCards, feedMode, initialState, isCapCard, mirrorTicket, pendingApprovals, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { boardCards, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Agreement, Approval, Message, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -333,4 +333,21 @@ test('an overlap-only ticket waits, passes the waits filter, and flags overlap',
   assert.equal(card.asks, 0);
   assert.deepEqual(card.flags, ['overlap']);
   assert.equal(boardCards(boardState(), { kind: 'all' }).build[0]!.waits, false);
+});
+
+test('formatCost and formatTokens', () => {
+  assert.equal(formatCost(0), '$0.00');
+  assert.equal(formatCost(0.004), '$0.00');
+  assert.equal(formatCost(0.005), '$0.01');
+  assert.equal(formatCost(1.234), '$1.23');
+  assert.equal(formatTokens(999), '999');
+  assert.equal(formatTokens(1234), '1.2k');
+  assert.equal(formatTokens(1234567), '1.2m');
+});
+
+test('formatDuration', () => {
+  assert.equal(formatDuration(5000), '5s');
+  assert.equal(formatDuration(184000), '3m 4s');
+  assert.equal(formatDuration(3720000), '1h 2m');
+  assert.equal(formatDuration(0), '0s');
 });

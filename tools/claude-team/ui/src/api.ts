@@ -1,4 +1,4 @@
-import type { Agreement, Approval, Message, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Message, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -49,6 +49,9 @@ export const api = {
   approvals: () => call<Approval[]>('GET', '/api/approvals?status=pending'),
   decideApproval: (id: string, decision: 'approved' | 'denied') =>
     call<Approval>('POST', `/api/approvals/${enc(id)}`, { decision }),
+  /** Observer runs recorded for a ticket key. */
+  runs: (key: string) => call<RunSummary[]>('GET', `/api/runs?ticket=${enc(key)}`),
+  run: (id: string) => call<RunDetail>('GET', `/api/runs/${enc(id)}`),
   pending: () => call<Agreement[]>('GET', '/api/agreements?status=pending'),
   accepted: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements`),
   decide: (id: string, decision: 'accepted' | 'rejected') => call<Agreement>('POST', `/api/agreements/${enc(id)}`, { decision }),

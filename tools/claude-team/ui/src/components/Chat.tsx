@@ -33,6 +33,9 @@ interface Props {
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
   onOpenTicket: (id: string) => void;
+  /** Observer runs of the open ticket, and how to open their details. */
+  runs: number;
+  onRuns: () => void;
 }
 
 function Author({ m, personas }: { m: Message; personas: PersonaView[] }) {
@@ -119,7 +122,7 @@ export function Chat(props: Props) {
   return (
     <main class="chat" aria-label={label}>
       {ticket ? (
-        <TicketHeader ticket={ticket} tickets={tickets} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} />
+        <TicketHeader ticket={ticket} tickets={tickets} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} runs={props.runs} onRuns={props.onRuns} />
       ) : (
         <header class="hd">
           <h1>{persona?.name}</h1>

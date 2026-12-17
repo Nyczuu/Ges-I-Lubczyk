@@ -226,3 +226,25 @@ export function time(at: string): string {
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
+
+/** Dollars with two decimals; anything under half a cent reads `$0.00`. */
+export function formatCost(usd: number): string {
+  return usd < 0.005 ? '$0.00' : `$${usd.toFixed(2)}`;
+}
+
+/** `1234` -> `1.2k`, `1234567` -> `1.2m`; below 1000 unchanged. */
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}m`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+/** `1h 2m`, `3m 4s` or `5s` for a duration in milliseconds. */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${total % 60}s`;
+  return `${total}s`;
+}
