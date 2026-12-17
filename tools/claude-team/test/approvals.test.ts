@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ApprovalStore, TOOL, validateToolRequest } from '../src/state/approvals.ts';
+import { ApprovalStore, validateToolRequest } from '../src/state/approvals.ts';
 import { AlreadyDecided, NotFound } from '../src/state/agreements.ts';
 
 const store = () => new ApprovalStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'appr-')), 'approvals.json'));
@@ -34,8 +34,15 @@ test('tool validation', () => {
   assert.equal(validateToolRequest('WebFetch'), 'network tools cannot be granted');
   assert.equal(validateToolRequest('WebSearch(x)'), 'network tools cannot be granted');
   assert.equal(validateToolRequest('Bash'), 'Bash needs a command pattern, e.g. Bash(npm test:*)');
-  for (const c of ['gh pr create:*', 'git push:*', ' GIT   Push origin', 'curl:*', 'wget x', 'gh:*']) {
-    assert.equal(validateToolRequest(`Bash(${c})`), 'this command cannot be granted', c);
+  for (const c of [
+    'git:*', '*', ':*', 'git -C x push:*', 'sh -c:*', 'bash -c:*', 'env:*', 'env gh pr create', 'GIT_DIR=. git push',
+    'git.exe push', '"git" push', '\\gh pr create', 'command gh x', '/usr/bin/git push', 'gh pr create:*', 'git push:*',
+    ' GIT   Push origin', 'curl:*', 'wget x', 'gh:*',
+  ]) {
+    assert.ok(validateToolRequest(`Bash(${c})`), c);
+  }
+  for (const ok of ['Bash(npm test:*)', 'Bash(git status:*)', 'Bash(git commit:*)', 'Bash(ghc --version)', 'Read', 'Bash(git log:*)']) {
+    assert.equal(validateToolRequest(ok), null, ok);
   }
   assert.equal(validateToolRequest('Bash(git log:*)'), null);
 });

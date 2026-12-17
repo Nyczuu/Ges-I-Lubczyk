@@ -4,10 +4,10 @@ import { readJson, writeJsonAtomic } from './atomic.ts';
 import { AlreadyDecided, NotFound } from './agreements.ts';
 
 /** A built-in tool pattern such as `Read` or `Bash(npm test:*)`. An `mcp__` name never matches. */
-export const TOOL = /^[A-Z][A-Za-z]*(\([^\r\n()]{1,200}\))?$/;
+const TOOL = /^[A-Z][A-Za-z]*(\([^\r\n()]{1,200}\))?$/;
 const MAX_TOOL = 220;
 const PRINTABLE_ASCII = /^[\x20-\x7E]*$/;
-const REFUSED_COMMANDS = ['gh', 'git push', 'curl', 'wget'];
+const REFUSED_COMMANDS = new Set(['gh', 'curl', 'wget', 'sh', 'bash', 'zsh', 'env', 'command', 'exec', 'xargs', 'nohup', 'pwsh', 'powershell', 'cmd']);
 
 /** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
 export function validateToolRequest(tool: unknown): string | null {
@@ -18,8 +18,17 @@ export function validateToolRequest(tool: unknown): string | null {
   if (name === 'WebFetch' || name === 'WebSearch') return 'network tools cannot be granted';
   if (name === 'Bash') {
     if (!tool.includes('(')) return 'Bash needs a command pattern, e.g. Bash(npm test:*)';
-    const command = tool.slice(tool.indexOf('(') + 1, -1).trim().toLowerCase().replace(/\s+/g, ' ');
-    if (REFUSED_COMMANDS.some((c) => command.startsWith(c))) return 'this command cannot be granted';
+    const inner = tool.slice(tool.indexOf('(') + 1, -1).trim();
+    const command = (inner.endsWith(':*') ? inner.slice(0, -2) : inner).trim();
+    if (command === '' || command.includes('*')) return 'wildcards are only allowed as a trailing :*';
+    if (/["'\\]/.test(command)) return 'this command cannot be granted';
+    const tokens = command.split(/\s+/);
+    while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0]!)) tokens.shift();
+    const first = (tokens[0] ?? '').split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
+    if (first === '' || REFUSED_COMMANDS.has(first)) return 'this command cannot be granted';
+    if (first === 'git' && (tokens[1] === undefined || tokens[1].startsWith('-') || tokens.some((t) => t.toLowerCase() === 'push'))) {
+      return 'this git command cannot be granted';
+    }
   }
   return null;
 }
