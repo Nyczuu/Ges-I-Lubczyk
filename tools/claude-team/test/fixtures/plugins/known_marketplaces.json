@@ -1,0 +1,6 @@
+{
+  "alpha": { "source": { "source": "github", "repo": "acme/alpha" }, "installLocation": "market-a" },
+  "beta": { "source": { "source": "url", "url": "https://example.com/beta.git" }, "installLocation": "market-b" },
+  "ghost": { "source": { "source": "github", "repo": "acme/ghost" }, "installLocation": "does-not-exist" },
+  "bad name; rm": { "source": { "source": "github", "repo": "acme/bad" }, "installLocation": "market-a" }
+}

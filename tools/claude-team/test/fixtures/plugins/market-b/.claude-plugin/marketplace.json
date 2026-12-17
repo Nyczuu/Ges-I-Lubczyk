@@ -1,0 +1,7 @@
+{
+  "name": "beta",
+  "plugins": [
+    { "name": "api-security", "description": "Security checks for your API.", "source": { "source": "git-subdir", "url": "https://github.com/acme/plugins.git", "path": "api-security" } },
+    { "name": "elsewhere", "description": "Hosted elsewhere.", "source": { "source": "url", "url": "https://gitlab.com/acme/elsewhere.git" } }
+  ]
+}
