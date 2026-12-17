@@ -287,9 +287,9 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   `Review <name>'s agreements.` or for a tuning pass, for example `Tune the compaction threshold from the stats.` The
   `review memory with <AI Engineer>` button on a persona's profile sends the first message and opens her channel. She
   reads with `list_agreements` (one persona's accepted agreements, with ids) and `read_stats` (every stats record, the
-  team settings and each persona's tunable values), then posts one card with `propose_memory` or `propose_tuning`. A card
-  carries `evidence` (1-600 characters, the numbers she used). A new card supersedes the pending card of the same kind
-  for the same persona (memory) or the team (tuning).
+  team settings and each persona's tunable values), then posts one card with `propose_memory` or `propose_tuning`. A
+  card carries `evidence` (1-600 characters, the numbers she used). A new card supersedes the pending card of the same
+  kind for the same persona (memory) or the team (tuning).
 - **Memory card** (`MC-<NNN>`, one persona, 1-10 items). Each item names only that persona's accepted agreements, and
   each agreement appears in one item at most. Rule and why are single lines of up to 300 characters.
   - `merge` 2-5 agreements into one rule: apply adds one new accepted agreement (with `you`, in her channel) and retires
@@ -309,7 +309,7 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   | team | `sweepHours` | integer 0-168 (0 is off; a change restarts the sweep) | `settings.json` |
   | persona | `turnsPerTask` | integer 1-500 | `personas/<id>.md` |
   | persona | `maxActiveTickets` | integer 1-20 | `personas/<id>.md` |
-  | persona | `compactFocus` | `keep` and `drop`, 1-10 single-line entries of up to 120 characters each | `personas/<id>.md` |
+  | persona | `compactFocus` | `keep`, `drop`: 1-10 single lines, 120 characters each | `personas/<id>.md` |
 
   A persona item rewrites the persona file and posts `<file> changed; commit it.`; **commit the changed persona file**.
 - **Apply, skip.** Decide each item on the card, or `POST /api/aie/cards/<card>/items/<item>
@@ -319,17 +319,20 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   (`GET /api/settings/changes`), credited to the card key.
 - **Settings and the flags.** `--compact-at`, `--ticket-turn-cap` and `--sweep-hours` are the defaults. An applied team
   item writes only its own key to `<state>/settings.json`, which overrides the flag live, without a restart; every
-  other key keeps following its flag. Invalid or out-of-range values in the file are ignored. `GET /api/settings`
-  returns the current values plus `defaults`; the settings view (rail button, or `g s`) shows both and the team
-  change log. A `--compact-at` outside 0.5-0.9 still starts, with a warning.
+  other key keeps following its flag. Invalid or out-of-range values in the file are ignored. At startup the backend
+  logs one line per persisted value that differs from its flag: `settings.json overrides --<flag> (<file value>
+  instead of <flag value>)`. A `settings.json` it cannot read is never overwritten (the apply fails and the item stays
+  pending); one that does not parse is moved aside to `settings.json.corrupt-<ms>` before the next write.
+  `GET /api/settings` returns the current values plus `defaults`; the settings view (rail button, or `g s`) shows both
+  and the team change log. A `--compact-at` outside 0.5-0.9 still starts, with a warning.
 - **Stats** (`<state>/stats.json`; `GET /api/stats`, `GET /api/personas/<id>/stats`, and on the profile): per persona,
   turns (per ticket too), questions to you per ticket, compactions, re-asked questions, ticket-cap stops and
-  `turnsPerTask` stops. **Re-ask rule:** a question a persona posts in a ticket, feedback or scouting channel is
-  re-asked when it is near-identical (Jaccard similarity of 0.6 or more over the words of 3+ letters, both having at
-  least 3 such words) to a question the same persona asked in the same channel before any earlier compaction there.
-  Questions before the first compaction never count; direct-channel questions are not tracked. The store keeps the last
-  50 question texts per persona and channel. A `stats.json` that does not parse is moved aside to
-  `stats.json.corrupt-<ms>` and stats start empty; stats failures never stop a turn.
+  `turnsPerTask` stops. **Re-ask rule:** a re-ask is a question a persona posts in a ticket, feedback or scouting
+  channel that matches one it asked in an earlier compaction window of the same channel (near-identical: Jaccard
+  similarity of 0.6 or more over the words of 3+ letters, both having at least 3 such words). Questions before the
+  first compaction never count; direct-channel questions are not tracked. Per persona and channel the history keeps up
+  to 50 question texts from before the last compaction and 50 since it. A `stats.json` that does not parse is moved
+  aside to `stats.json.corrupt-<ms>` and stats start empty; stats failures never stop a turn.
 - **Compaction.** After a turn whose context reaches `compactAt` of `--context-window`, the backend sends
   `/compact Keep: <keep>. Drop: <drop>.` (the persona's `compact_focus`) into the same session, and the channel says
   `Compacted <name>'s context at <n>%.` Verified 2026-12-17: `/compact <instructions>` works under `claude -p
@@ -338,7 +341,8 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   regular file, not a symlink; `GET /api/knowledge-files` lists them). Promotion appends one line,
   `- <rule> (because <why>; promoted from <name>'s agreement, <date>)`, at the end of the `## Team rules` section
   (created at the end of the file when missing; headings inside code fences do not count), keeps the file's line
-  endings, and marks the agreement `promoted`. Only an accepted agreement can be promoted. The backend does not commit:
+  endings, and marks the agreement `promoted`. Only an accepted agreement can be promoted, and a file whose code fence
+  never closes is refused. The card's promote row shows the line before you apply it. The backend does not commit:
   **commit the changed knowledge-base file**.
 - **Promote from the profile.** Each accepted agreement on a persona's profile has a file picker and `promote`
   (`POST /api/personas/<id>/agreements/<agreement>/promote {"file":"Docs/knowledge-base/..."}`), the same path as a
