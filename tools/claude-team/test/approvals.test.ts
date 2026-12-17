@@ -58,6 +58,26 @@ test('tool validation', () => {
   assert.equal(validateToolRequest('Bash(git log:*)'), null);
 });
 
+test('tool validation closes env, git-helper and git-subcommand bypasses (R10)', () => {
+  for (const bad of [
+    'Bash(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.st GIT_CONFIG_VALUE_0=push git st:*)', 'Bash(FOO=1 npm test)', 'Bash(npm test FOO=1)',
+    'Bash(git st:*)', 'Bash(/mingw64/libexec/git-core/git-push:*)', 'Bash(git-send-pack x)', 'Bash(git lfs:*)', 'Bash(git credential fill)',
+    'Bash(git archive --remote=x)', 'Bash(git -c x=y status)', 'Bash(openssl s_client)', 'Bash(certutil -urlcache x)', 'Bash(git log !gh)',
+    'Bash(GIT_CONFIG_VALUE_0=!gh git st)', 'Bash(git-remote-https x)', 'Bash(git send-email:*)', 'Bash(git Push:*)', 'Bash(sftp x)',
+  ]) {
+    assert.ok(validateToolRequest(bad), bad);
+  }
+  assert.equal(validateToolRequest('Bash(FOO=1 npm test)'), 'environment assignments cannot be granted');
+  assert.equal(validateToolRequest('Bash(npm test FOO=1)'), 'environment assignments cannot be granted');
+  assert.equal(validateToolRequest('Bash(git st:*)'), 'this git command cannot be granted');
+  assert.equal(validateToolRequest('Bash(git -c x=y status)'), 'environment assignments cannot be granted');
+  assert.equal(validateToolRequest('Bash(git -C x status)'), 'this git command cannot be granted');
+  assert.equal(validateToolRequest('Bash(git-send-pack x)'), 'this command cannot be granted');
+  for (const ok of ['Bash(npm test:*)', 'Bash(git status:*)', 'Bash(git commit:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(ghc --version)', 'Read']) {
+    assert.equal(validateToolRequest(ok), null, ok);
+  }
+});
+
 test('findPending matches only identical pending requests', () => {
   const s = store();
   const a = s.request({ persona: 'bartek', channel: 'gil-001', tool: 'Read', why: 'w' });

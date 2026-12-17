@@ -11,8 +11,13 @@ const GRANTABLE = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdi
 const REFUSED_COMMANDS = new Set([
   'gh', 'curl', 'wget', 'sh', 'bash', 'zsh', 'env', 'command', 'exec', 'xargs', 'nohup', 'pwsh', 'powershell', 'cmd',
   'timeout', 'time', 'nice', 'sudo', 'eval', 'builtin', 'stdbuf', 'source', '.', 'ssh', 'scp', 'rsync', 'nc', 'ncat', 'telnet', 'ftp',
+  'sftp', 'openssl', 'socat', 'busybox', 'certutil', 'bitsadmin', 'tftp',
 ]);
-const REFUSED_GIT = new Set(['push', 'send-pack', 'http-push', 'fetch', 'pull', 'clone', 'ls-remote', 'remote', 'submodule', 'config']);
+/** The only subcommands a granted `git` may run: local, no network transport. */
+const ALLOWED_GIT = new Set([
+  'status', 'diff', 'log', 'show', 'add', 'commit', 'restore', 'switch', 'branch', 'stash', 'rev-parse', 'ls-files', 'blame', 'grep', 'mv', 'rm',
+]);
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const baseName = (t: string): string => t.split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
 
 /** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
@@ -29,16 +34,14 @@ export function validateToolRequest(tool: unknown): string | null {
     const command = (inner.endsWith(':*') ? inner.slice(0, -2) : inner).trim();
     if (command === '' || command.includes('*')) return 'wildcards are only allowed as a trailing :*';
     if (/["'\\]/.test(command)) return 'this command cannot be granted';
-    if (/[;&|`$<>]/.test(command)) return 'shell operators cannot be granted';
+    if (/[;&|`$<>!]/.test(command)) return 'shell operators cannot be granted';
     const tokens = command.split(/\s+/);
-    while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0]!)) tokens.shift();
-    if (tokens.length === 0 || tokens.some((t) => REFUSED_COMMANDS.has(baseName(t)))) return 'this command cannot be granted';
+    if (tokens.some((t) => ASSIGNMENT.test(t))) return 'environment assignments cannot be granted';
+    if (tokens.some((t) => REFUSED_COMMANDS.has(baseName(t)) || baseName(t).startsWith('git-'))) return 'this command cannot be granted';
     for (let i = 0; i < tokens.length; i++) {
       if (baseName(tokens[i]!) !== 'git') continue;
       const next = tokens[i + 1];
-      if (next === undefined || next.startsWith('-') || tokens.slice(i + 1).some((t) => REFUSED_GIT.has(t.toLowerCase()))) {
-        return 'this git command cannot be granted';
-      }
+      if (next === undefined || !ALLOWED_GIT.has(next)) return 'this git command cannot be granted';
     }
   }
   return null;
