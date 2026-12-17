@@ -134,7 +134,33 @@ test('opens a draft PR', async () => {
   assert.equal(url, 'https://github.com/o/r/pull/1');
   assert.match(git(s.remote, 'branch', '--list', 'team/gil-009'), /team\/gil-009/);
   assert.deepEqual(s.calls, [['pr', 'create', '--draft', '--base', 'develop', '--head', 'team/gil-009',
-    '--title', 'GIL-009 x', '--body', 'b']]);
+    '--title=GIL-009 x', '--body=b']]);
+});
+
+test('a body starting with a dash stays a value', async () => {
+  const s = setup();
+  const r = s.tg.create('gil-009');
+  fs.writeFileSync(path.join(r.worktree, 'x.txt'), 'x');
+  git(r.worktree, 'add', '.');
+  git(r.worktree, 'commit', '-m', 'work');
+  await s.tg.openDraftPr({ ...r, title: '-t', body: '--web' });
+  assert.deepEqual(s.calls[0]!.slice(-2), ['--title=-t', '--body=--web']);
+});
+
+test('a gh failure after the push says the branch was pushed', async () => {
+  const f = fixture();
+  const exec: Exec = (cmd, args, cwd) => cmd === 'gh'
+    ? Promise.resolve({ code: 1, stdout: '', stderr: 'gh: not logged in\n' })
+    : fakeExec([])(cmd, args, cwd);
+  const tg = createTicketGit({ repoRoot: f.repo, root: f.root, base: 'develop', pushRemote: f.remote, gh: 'gh', exec });
+  const r = tg.create('gil-009');
+  fs.writeFileSync(path.join(r.worktree, 'x.txt'), 'x');
+  git(r.worktree, 'add', '.');
+  git(r.worktree, 'commit', '-m', 'work');
+  await assert.rejects(tg.openDraftPr({ ...r, title: 't', body: 'b' }),
+    (e: unknown) => e instanceof GitError
+      && e.message === `pushed team/gil-009 to ${f.remote}; gh pr create failed: gh: not logged in`);
+  assert.match(git(f.remote, 'branch', '--list', 'team/gil-009'), /team\/gil-009/);
 });
 
 test('push failure surfaces stderr', async () => {

@@ -103,9 +103,17 @@ export function createTicketGit(o: {
       const ahead = await run('git', ['rev-list', '--count', `origin/${base}..HEAD`], worktree);
       if (ahead.trim() === '0') throw new GitError(`no commits ahead of ${base}`);
       await run('git', ['push', o.pushRemote, branch], worktree);
-      const args = ['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', title, '--body', body];
+      // `--flag=value`, so a title or body starting with `-` is never read as a flag.
+      const args = ['pr', 'create', '--draft', '--base', base, '--head', branch, `--title=${title}`, `--body=${body}`];
       if (o.prRepo) args.push('--repo', o.prRepo);
-      const out = await run(o.gh, args, worktree);
+      let out: string;
+      try {
+        out = await run(o.gh, args, worktree);
+      } catch (e) {
+        // The push already happened; say so, so nobody pushes again by hand without knowing.
+        const msg = e instanceof Error ? e.message : String(e);
+        throw new GitError(`pushed ${branch} to ${o.pushRemote}; gh pr create failed: ${msg}`);
+      }
       const url = out.split(/\r?\n/).map((l) => l.trim()).reverse().find((l) => /^https:\/\/\S+$/.test(l));
       if (!url) throw new GitError('gh did not print a pull request url');
       return url;
