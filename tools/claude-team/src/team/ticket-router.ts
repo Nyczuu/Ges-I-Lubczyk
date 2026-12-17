@@ -1,5 +1,5 @@
 import { NotFound } from '../state/agreements.ts';
-import { nextTicketKey } from '../state/tickets.ts';
+import { isActive, nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Message, Persona, Ticket } from '../types.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
@@ -145,6 +145,16 @@ export class TicketDesk {
     const to = v.message.to && v.message.to !== 'you' ? this.persona(v.message.to) : undefined;
     if (to && GATED_ROLES.includes(to.role) && ticket.gate !== 'approved') {
       return { ok: false, status: 403, error: `the spec gate of ${ticket.key} is not approved yet` };
+    }
+
+    if (to && to.role !== 'PM' && !ticket.members.includes(to.id)) {
+      const held = this.d.tickets.list().filter((t) => t.members.includes(to.id) && isActive(t)).length;
+      if (held >= to.traits.maxActiveTickets) {
+        return {
+          ok: false, status: 403,
+          error: `${to.name} already holds ${held} active tickets (limit ${to.traits.maxActiveTickets}); give it to another ${to.role} or wait`,
+        };
+      }
     }
 
     // A root question is stored without `thread`; threadOf() reads it as its own id.

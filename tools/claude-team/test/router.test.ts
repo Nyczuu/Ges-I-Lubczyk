@@ -967,3 +967,43 @@ test('missing worktree drops the turn with a line', async () => {
   assert.equal(last.text, `Piotr could not start: the worktree ${wt} is missing.`);
   assert.equal(tickets.get(t.id)!.turnsUsed, 0);
 });
+
+function fillTickets(tickets: TicketStore, persona: string, n: number): void {
+  for (let i = 1; i <= n; i++) {
+    const t = tickets.open({ key: `GIL-${100 + i}`, title: `Busy ${i}`, openedBy: 'piotr', turnCap: 60 });
+    tickets.addMember(t.id, persona);
+  }
+}
+
+test('a persona at its ticket limit is refused', async () => {
+  const s = setup(() => ({}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  fillTickets(s.tickets, 'tomek', 5);
+  const before = s.log.list(CH).length;
+  const r = s.router.postTeam('piotr', CH, { type: 'handoff', to: 'tomek', text: 'Please take this.', ref: 'Docs/Specs' });
+  assert.deepEqual(r, {
+    ok: false, status: 403,
+    error: 'Tomek already holds 5 active tickets (limit 5); give it to another TechLead or wait',
+  });
+  await s.router.idle();
+  assert.equal(s.log.list(CH).length, before);
+  assert.equal(s.calls.length, 0);
+  assert.deepEqual(s.tickets.get(CH)!.members, ['piotr']);
+});
+
+test('stopped tickets and tickets with a PR do not count', () => {
+  const s = setup(() => ({}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  fillTickets(s.tickets, 'tomek', 5);
+  s.tickets.setStatus('gil-101', 'stopped');
+  s.tickets.setPr('gil-102', 'https://example.test/pr/1');
+  posted(s.router.postTeam('piotr', CH, { type: 'handoff', to: 'tomek', text: 'Please take this.', ref: 'Docs/Specs' }));
+});
+
+test('a member of the ticket is never refused', () => {
+  const s = setup(() => ({}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'tomek');
+  fillTickets(s.tickets, 'tomek', 5);
+  posted(s.router.postTeam('piotr', CH, { type: 'handoff', to: 'tomek', text: 'Back to you.', ref: 'Docs/Specs' }));
+});
