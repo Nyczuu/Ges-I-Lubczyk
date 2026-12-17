@@ -23,6 +23,8 @@ const field = z.string().min(1).max(300).refine((s) => !/[\r\n]/.test(s), 'must 
 const TIMEOUT_MS = Number(process.env.TEAM_TIMEOUT_MS) || 10_000;
 // The backend runs git status, push and `gh pr create` (up to 120 s each) before answering.
 const PR_TIMEOUT_MS = 480_000;
+// The backend runs `gh` searches and shallow clones (with their own limits) before answering.
+const SCOUT_TIMEOUT_MS = 180_000;
 const MESSAGE_TYPES = ['question', 'answer', 'handoff', 'proposal', 'decision', 'status'] as const;
 const short = z.string().min(1).max(300);
 
@@ -278,6 +280,148 @@ if (offered('close_feedback')) server.registerTool(
     const r = await callBackend('/internal/feedback-close', { method: 'POST', body: { persona, channel, reason } });
     if (!r.ok) return r.result;
     return text('Closed without a change.');
+  },
+);
+
+// ---- skill scouting: HR ----
+
+// Permissive on purpose: the backend validates each item and its error text is what HR needs to fix the card.
+if (offered('propose_skills')) server.registerTool(
+  'propose_skills',
+  {
+    description: 'Post one suggestion card for one persona of this scouting session: the skills the AI Engineer cleared. A new card for the same persona replaces the previous one.',
+    inputSchema: {
+      persona: short.describe('The persona id the skills are for; one of the session\'s personas.'),
+      items: z.array(z.object({}).passthrough()).describe('1-8 items: { uses, adds, why, overlap } (single lines, at most 300 characters), plus plugin and marketplace for a known marketplace, or repo (owner/name) and plugin for a reviewed repository.'),
+    },
+  },
+  async ({ persona: target, items }) => {
+    const r = await callBackend('/internal/scouting/card', { method: 'POST', body: { persona, channel, card: { persona: target, items } } });
+    if (!r.ok) return r.result;
+    return text('Posted the suggestion card.');
+  },
+);
+
+if (offered('close_scouting')) server.registerTool(
+  'close_scouting',
+  {
+    description: 'End a scouting session without suggestions, when nothing fits. Say why in one line; the developer sees it.',
+    inputSchema: { reason: field },
+  },
+  async ({ reason }) => {
+    const r = await callBackend('/internal/scouting/close', { method: 'POST', body: { persona, channel, reason } });
+    if (!r.ok) return r.result;
+    return text('Closed without suggestions.');
+  },
+);
+
+if (offered('start_scouting')) server.registerTool(
+  'start_scouting',
+  {
+    description: 'Open a skill scouting session for one persona and its gap, from your own channel or from a feedback session about that persona.',
+    inputSchema: { persona: short.describe('The persona id.'), gap: z.string().min(1).max(1000).describe('What the persona does not know how to do.') },
+  },
+  async ({ persona: subject, gap }) => {
+    const r = await callBackend('/internal/scouting/start', { method: 'POST', body: { persona, channel, subject, gap } });
+    if (!r.ok) return r.result;
+    return text(`Opened ${r.json?.key} (channel ${r.json?.id}).`);
+  },
+);
+
+// ---- skill scouting: R&D ----
+
+if (offered('search_marketplaces')) server.registerTool(
+  'search_marketplaces',
+  {
+    description: 'Search the plugins of every marketplace known on this machine. Terms are matched against name and description. One line per plugin.',
+    inputSchema: { query: z.string().max(200).describe('Space-separated terms; omit to list the first plugins.').optional() },
+  },
+  async ({ query }) => {
+    const r = await callBackend('/internal/scouting/marketplaces', { method: 'POST', body: { persona, channel, query: query ?? '' } });
+    if (!r.ok) return r.result;
+    const plugins = Array.isArray(r.json?.plugins) ? r.json.plugins : [];
+    const lines = plugins.map((p: any) => `${p.name}@${p.marketplace}${p.installed === true ? ' (installed)' : ''}: ${p.description ?? ''}`);
+    return text(lines.length > 0 ? lines.join('\n') : 'No plugins match.');
+  },
+);
+
+if (offered('search_github')) server.registerTool(
+  'search_github',
+  {
+    description: 'Search GitHub repositories by exactly one of a topic or a query, sorted by stars. Growth is the star change between sweeps.',
+    inputSchema: {
+      topic: z.string().max(50).describe('A GitHub topic, e.g. claude-skills.').optional(),
+      query: z.string().max(80).describe('Free text: letters, digits, spaces, . _ -').optional(),
+    },
+  },
+  async ({ topic, query }) => {
+    const r = await callBackend('/internal/scouting/github', {
+      method: 'POST', body: { persona, channel, ...(topic !== undefined ? { topic } : {}), ...(query !== undefined ? { query } : {}) }, timeoutMs: SCOUT_TIMEOUT_MS,
+    });
+    if (!r.ok) return r.result;
+    const hits = Array.isArray(r.json?.hits) ? r.json.hits : [];
+    const lines = hits.map((h: any) => [
+      `${h.repo}: ${h.stars} stars`,
+      ...(h.growth ? [`+${h.growth.stars} in ${h.growth.days} days`] : []),
+      ...(h.archived === true ? ['archived'] : []),
+      `pushed ${h.pushedAt}: ${h.description ?? ''}`,
+    ].join(', '));
+    return text(lines.length > 0 ? lines.join('\n') : 'No repositories match.');
+  },
+);
+
+if (offered('search_marketplace_repos')) server.registerTool(
+  'search_marketplace_repos',
+  {
+    description: 'Find GitHub repositories that carry a plugin marketplace (.claude-plugin/marketplace.json). One owner/name per line.',
+    inputSchema: { query: z.string().max(80).describe('Optional free text to narrow the search.').optional() },
+  },
+  async ({ query }) => {
+    const r = await callBackend('/internal/scouting/github-marketplaces', {
+      method: 'POST', body: { persona, channel, ...(query !== undefined ? { query } : {}) }, timeoutMs: SCOUT_TIMEOUT_MS,
+    });
+    if (!r.ok) return r.result;
+    const repos = Array.isArray(r.json?.repos) ? r.json.repos : [];
+    return text(repos.length > 0 ? repos.join('\n') : 'No repositories match.');
+  },
+);
+
+// ---- skill scouting: AI Engineer ----
+
+if (offered('fetch_source')) server.registerTool(
+  'fetch_source',
+  {
+    description: 'Shallow-clone a GitHub repository (owner/name) for review into a cache outside the repo. Nothing in it is run. Returns its path, commit sha, marketplace and the files to read first.',
+    inputSchema: { repo: short.describe('owner/name') },
+  },
+  async ({ repo }) => {
+    const r = await callBackend('/internal/scouting/fetch', { method: 'POST', body: { persona, channel, repo }, timeoutMs: SCOUT_TIMEOUT_MS });
+    if (!r.ok) return r.result;
+    const m = r.json?.marketplace;
+    const risky = Array.isArray(r.json?.risky) ? r.json.risky : [];
+    return text([
+      `Fetched ${repo}@${r.json?.sha} into ${r.json?.path}.`,
+      `Marketplace: ${m ? `${m.name} (${(Array.isArray(m.plugins) ? m.plugins : []).join(', ')})` : 'none'}`,
+      `Risky files: ${risky.length > 0 ? risky.join(', ') : 'none'}`,
+    ].join('\n'));
+  },
+);
+
+if (offered('record_review')) server.registerTool(
+  'record_review',
+  {
+    description: 'Record your verdict on a fetched repository at the sha fetch_source returned: ok or reject, with why.',
+    inputSchema: {
+      repo: short.describe('owner/name'),
+      sha: short.describe('The full commit sha fetch_source returned.'),
+      verdict: z.enum(['ok', 'reject']),
+      notes: z.string().min(1).max(600).describe('What you read and why the verdict.'),
+    },
+  },
+  async ({ repo, sha, verdict, notes }) => {
+    const r = await callBackend('/internal/scouting/review', { method: 'POST', body: { persona, channel, repo, sha, verdict, notes } });
+    if (!r.ok) return r.result;
+    return text(`Recorded ${verdict} for ${repo}@${sha.slice(0, 7)}.`);
   },
 );
 

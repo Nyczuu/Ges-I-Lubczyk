@@ -14,6 +14,8 @@ import { ChangeLog } from '../src/state/changes.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
+import { ScoutingStore } from '../src/state/scouting.ts';
+import { SnapshotStore } from '../src/state/snapshots.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
 import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { renderForInput } from '../src/team/messages.ts';
@@ -22,6 +24,17 @@ import type { Message, TeamEvent } from '../src/types.ts';
 
 const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
+const scoutingDeps = (root: string) => ({
+  scouting: new ScoutingStore({
+    sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
+    fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),
+  }),
+  snapshots: new SnapshotStore(path.join(root, 'scouting', 'snapshots.json')),
+  runner: () => Promise.reject(new Error('not used')),
+  scoutCache: path.join(root, 'scout-cache'),
+});
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
 
@@ -55,7 +68,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     knownKeys: () => [],
   };
   const router = new Router({
-    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
+    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -255,7 +268,7 @@ test('notes survive a router restart', async () => {
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
-    offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
+    offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -277,7 +290,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
-    tickets: first.tickets, offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    tickets: first.tickets, offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },

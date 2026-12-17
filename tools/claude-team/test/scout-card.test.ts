@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { loadPersonas } from '../src/personas.ts';
+import { validateCard } from '../src/scout/card.ts';
+import { BadRequest } from '../src/team/ticket-router.ts';
+import type { MarketplacePlugin, ScoutingSession, SkillEntry, SourceFetch, SourceReview } from '../src/types.ts';
+
+const bartek = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url))).find((p) => p.id === 'bartek')!;
+const session: ScoutingSession = {
+  id: 'sc-001', key: 'SC-001', personas: ['bartek'], hr: 'hania', rnd: 'rafal', aie: 'marta', request: 'x',
+  origin: 'developer', includeSkipped: false, status: 'open', turnsUsed: 0, at: '2026-12-17T00:00:00.000Z',
+};
+const installed: SkillEntry[] = [{ name: 'superpowers:test-driven-development', kind: 'skill', source: 'plugin:superpowers@official', description: 'TDD' }];
+const catalog: MarketplacePlugin[] = [
+  { name: 'code-review', marketplace: 'official', description: 'reviews', installed: false },
+  { name: 'superpowers', marketplace: 'official', description: 'skills', installed: true },
+];
+const fetchOf = (o: Partial<SourceFetch> = {}): SourceFetch => ({
+  repo: 'acme/skills', sha: 'a'.repeat(40), path: '/cache/x', marketplace: { name: 'acme', plugins: ['lint-pack'] }, risky: [], by: 'marta', at: '2026-12-17T01:00:00.000Z', ...o,
+});
+const reviewOf = (o: Partial<SourceReview> = {}): SourceReview => ({
+  repo: 'acme/skills', sha: 'a'.repeat(40), verdict: 'ok', notes: 'clean', by: 'marta', at: '2026-12-17T02:00:00.000Z', ...o,
+});
+
+function ctx(o: { skipped?: string[]; includeSkipped?: boolean; fetch?: SourceFetch; review?: SourceReview } = {}) {
+  return {
+    persona: bartek, session: { ...session, includeSkipped: o.includeSkipped ?? false }, installed, catalog, skipped: o.skipped ?? [],
+    latestFetch: (repo: string) => (o.fetch && o.fetch.repo === repo ? o.fetch : undefined),
+    latestReview: (repo: string) => (o.review && o.review.repo === repo ? o.review : undefined),
+  };
+}
+const item = (o: Record<string, unknown>) => ({ adds: 'adds', why: 'why', overlap: 'none', ...o });
+const refused = (message: string | RegExp) => (e: unknown) => e instanceof BadRequest && (typeof message === 'string' ? e.message === message : message.test(e.message));
+
+test('trust: an installed skill needs no install', () => {
+  const [s] = validateCard([item({ uses: 'superpowers:test-driven-development' })], ctx());
+  assert.deepEqual([s!.trust, s!.install, s!.status], ['installed', null, 'pending']);
+  assert.ok(s!.id);
+});
+
+test('trust: a catalog plugin not installed gets its install command; an installed one none', () => {
+  const [a, b] = validateCard([
+    item({ uses: 'code-review:review', plugin: 'code-review', marketplace: 'official' }),
+    item({ uses: 'superpowers:brainstorming', plugin: 'superpowers', marketplace: 'official' }),
+  ], ctx());
+  assert.deepEqual([a!.trust, a!.install], ['known-marketplace', 'claude plugin install code-review@official']);
+  assert.deepEqual([b!.trust, b!.install], ['known-marketplace', null]);
+  assert.notEqual(a!.id, b!.id);
+});
+
+test('trust: a reviewed repo gets the sha and the third-party install', () => {
+  const [s] = validateCard([item({ uses: 'lint-pack:lint', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: fetchOf(), review: reviewOf() }));
+  assert.deepEqual([s!.trust, s!.sha, s!.marketplace], ['reviewed', 'a'.repeat(40), 'acme']);
+  assert.equal(s!.install, 'claude plugin marketplace add acme/skills\nclaude plugin install lint-pack@acme');
+});
+
+test('trust: unreviewed or rejected sources are refused', () => {
+  const uses = item({ uses: 'lint-pack:lint', repo: 'acme/skills', plugin: 'lint-pack' });
+  const no = refused('unreviewed sources are never suggested: lint-pack:lint');
+  const cases: [string, Parameters<typeof ctx>[0]][] = [
+    ['never fetched', {}],
+    ['rejected', { fetch: fetchOf(), review: reviewOf({ verdict: 'reject' }) }],
+    ['plugin not in the fetched marketplace', { fetch: fetchOf({ marketplace: { name: 'acme', plugins: ['other'] } }), review: reviewOf() }],
+    ['fetched repo without a marketplace', { fetch: fetchOf({ marketplace: undefined }), review: reviewOf() }],
+    ['review written by HR', { fetch: fetchOf(), review: reviewOf({ by: 'hania' }) }],
+    ['review of an older sha', { fetch: fetchOf({ sha: 'b'.repeat(40) }), review: reviewOf() }],
+    ['fetched, never reviewed', { fetch: fetchOf() }],
+  ];
+  for (const [name, c] of cases) assert.throws(() => validateCard([uses], ctx(c)), no, name);
+  // A plugin and marketplace the catalog does not know is not trusted either.
+  assert.throws(() => validateCard([item({ uses: 'x:y', plugin: 'nope', marketplace: 'official' })], ctx()), refused('unreviewed sources are never suggested: x:y'));
+  assert.throws(() => validateCard([item({ uses: 'just-a-name' })], ctx()), refused('unreviewed sources are never suggested: just-a-name'));
+});
+
+test('unsafe names are refused, never quoted into a command', () => {
+  for (const bad of [{ plugin: 'x; rm -rf /', marketplace: 'official' }, { plugin: '-x', marketplace: 'official' }, { plugin: 'ok', marketplace: 'a b' }]) {
+    assert.throws(() => validateCard([item({ uses: 'u', ...bad })], ctx()), refused(/^unsafe (plugin|marketplace) name$/), JSON.stringify(bad));
+  }
+  assert.throws(() => validateCard([item({ uses: 'u', repo: 'acme/skills;x', plugin: 'lint-pack' })], ctx()), refused('unsafe repo name'));
+  assert.throws(() => validateCard([item({ uses: 'u', repo: 'acme/skills', plugin: 'lint pack' })], ctx({ fetch: fetchOf(), review: reviewOf() })), refused('unsafe plugin name'));
+  // An unsafe marketplace name inside the fetched marketplace.json is refused by the builder too.
+  assert.throws(() => validateCard([item({ uses: 'u', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: fetchOf({ marketplace: { name: 'a$b', plugins: ['lint-pack'] } }), review: reviewOf() })), BadRequest);
+});
+
+test('skipped, already used and duplicate uses are refused', () => {
+  const one = item({ uses: 'superpowers:test-driven-development' });
+  assert.throws(() => validateCard([one], ctx({ skipped: ['superpowers:test-driven-development'] })),
+    refused('superpowers:test-driven-development was skipped; the developer has to ask for it'));
+  assert.equal(validateCard([one], ctx({ skipped: ['superpowers:test-driven-development'], includeSkipped: true })).length, 1);
+  assert.throws(() => validateCard([item({ uses: 'plan-and-implement' })], ctx()), refused("plan-and-implement is already in Bartek's uses"));
+  assert.throws(() => validateCard([one, one], ctx()), refused('superpowers:test-driven-development appears twice on the card'));
+});
+
+test('fields: 1 to 8 items, single-line strings, no unknown keys', () => {
+  const ok = item({ uses: 'superpowers:test-driven-development' });
+  assert.throws(() => validateCard([], ctx()), BadRequest);
+  assert.throws(() => validateCard('x', ctx()), BadRequest);
+  assert.throws(() => validateCard(Array.from({ length: 9 }, () => ok), ctx()), BadRequest);
+  assert.throws(() => validateCard([{ ...ok, extra: 1 }], ctx()), refused(/unknown field extra/));
+  for (const f of ['uses', 'adds', 'why', 'overlap']) {
+    for (const v of [undefined, '', '  ', 'a\nb', 'x'.repeat(301), 5]) {
+      assert.throws(() => validateCard([{ ...ok, [f]: v }], ctx()), BadRequest, `${f}=${String(v).slice(0, 5)}`);
+    }
+  }
+  assert.throws(() => validateCard([{ ...ok, plugin: 5 }], ctx()), BadRequest);
+  assert.throws(() => validateCard([null], ctx()), BadRequest);
+});

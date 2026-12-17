@@ -97,10 +97,11 @@ export function createServer(deps: ServerDeps): http.Server {
   };
 
   const personaById = (id: string): Persona | undefined => deps.personas.find((p) => p.id === id);
-  /** A channel id is valid when it is `dm-<loaded persona>`, an existing ticket or a feedback session; checked before any log access. */
+  /** A channel id is valid when it is `dm-<loaded persona>`, an existing ticket, a feedback or a scouting session; checked before any log access. */
   const channelExists = (channel: string): boolean => {
     if (channel.startsWith('dm-')) return personaById(channel.slice(3)) !== undefined;
     if (channel.startsWith('fb-')) return deps.router.feedbackSession(channel) !== undefined;
+    if (channel.startsWith('sc-')) return deps.router.scoutingSession(channel) !== undefined;
     return ticketOf(channel) !== undefined;
   };
   const ticketOf = (id: string): Ticket | undefined => (TICKET_ID.test(id) ? deps.tickets.get(id) : undefined);
@@ -246,7 +247,9 @@ export function createServer(deps: ServerDeps): http.Server {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
         if (!persona) throw new HttpError(400, 'unknown persona');
-        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel))) throw new HttpError(400, 'unknown channel');
+        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel) && !deps.router.scoutingSession(b.channel))) {
+          throw new HttpError(400, 'unknown channel');
+        }
         const r = deps.router.postTeam(persona.id, b.channel, b.message);
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 201, { message: r.message, escalated: r.escalated });
@@ -278,10 +281,56 @@ export function createServer(deps: ServerDeps): http.Server {
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 200, { session: r.session });
       }
+      if (method === 'POST' && seg.length === 3 && seg[1] === 'scouting') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const channel = typeof b.channel === 'string' ? b.channel : '';
+        const r = deps.router;
+        // Each tool checks the caller's role and membership itself; the MCP offer list is not a permission.
+        switch (seg[2]) {
+          case 'start': {
+            const x = r.startScoutingFrom(persona.id, channel, { persona: b.subject, gap: b.gap });
+            return x.ok ? send(res, 201, x.session) : send(res, x.status, { error: x.error });
+          }
+          case 'card': {
+            const x = r.proposeSkills(persona.id, channel, b.card);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'close': {
+            const x = r.closeScouting(persona.id, channel, b.reason);
+            return x.ok ? send(res, 200, { session: x.session }) : send(res, x.status, { error: x.error });
+          }
+          case 'github': {
+            const x = await r.searchGithub(persona.id, channel, { topic: b.topic, query: b.query });
+            return x.ok ? send(res, 200, { hits: x.hits }) : send(res, x.status, { error: x.error });
+          }
+          case 'github-marketplaces': {
+            const x = await r.searchMarketplaceRepos(persona.id, channel, b.query);
+            return x.ok ? send(res, 200, { repos: x.repos }) : send(res, x.status, { error: x.error });
+          }
+          case 'marketplaces': {
+            const x = r.searchMarketplaces(persona.id, channel, b.query);
+            return x.ok ? send(res, 200, { plugins: x.plugins }) : send(res, x.status, { error: x.error });
+          }
+          case 'fetch': {
+            const x = await r.fetchSource(persona.id, channel, b.repo);
+            if (!x.ok) return send(res, x.status, { error: x.error });
+            const { ok: _ok, ...rest } = x;
+            return send(res, 200, rest);
+          }
+          case 'review': {
+            const x = r.recordReview(persona.id, channel, { repo: b.repo, sha: b.sha, verdict: b.verdict, notes: b.notes });
+            return x.ok ? send(res, 201, { recorded: true }) : send(res, x.status, { error: x.error });
+          }
+        }
+        return send(res, 404, { error: 'not found' });
+      }
       if (method === 'GET' && seg.length === 2 && seg[1] === 'skills') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
         if (!persona) throw new HttpError(400, 'unknown persona');
-        if (persona.role !== 'HR') throw new HttpError(403, 'only HR can search skills');
+        // HR for hiring; the AI Engineer for the overlap check in skill scouting.
+        if (persona.role !== 'HR' && persona.role !== 'AI Engineer') throw new HttpError(403, 'only HR and the AI Engineer can search skills');
         return send(res, 200, deps.router.skills(url.searchParams.get('q') ?? ''));
       }
       if (method === 'POST' && seg.length === 2 && seg[1] === 'offers') {
@@ -376,6 +425,31 @@ export function createServer(deps: ServerDeps): http.Server {
         throw e;
       }
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'scouting') return send(res, 200, deps.router.scoutingSessions());
+    if (method === 'POST' && seg.length === 2 && seg[1] === 'scouting') {
+      const b = object(await readBody(req));
+      if (!Array.isArray(b.personas) || b.personas.some((p) => typeof p !== 'string')) throw new HttpError(400, 'personas must be a list of persona ids');
+      if (b.personas.some((p) => !personaById(p as string))) return send(res, 404, { error: 'unknown persona' });
+      if (typeof b.request !== 'string') throw new HttpError(400, 'request must be a string');
+      if (b.includeSkipped !== undefined && typeof b.includeSkipped !== 'boolean') throw new HttpError(400, 'includeSkipped must be a boolean');
+      return send(res, 201, deps.router.startScouting({
+        personas: b.personas as string[], request: b.request, origin: 'developer', ...(b.includeSkipped === true ? { includeSkipped: true } : {}),
+      }));
+    }
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'scouting' && seg[2] === 'cards') {
+      if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.router.pendingCards());
+    }
+    if (method === 'POST' && seg.length === 6 && seg[1] === 'scouting' && seg[2] === 'cards' && seg[4] === 'items') {
+      const action = object(await readBody(req)).action;
+      if (action !== 'add' && action !== 'skip') throw new HttpError(400, 'action must be add or skip');
+      try {
+        return send(res, 200, deps.router.decideItem(seg[3]!, seg[5]!, action));
+      } catch (e) {
+        if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'runs') {
       const key = url.searchParams.get('ticket') ?? '';
       if (!TICKET_KEY.test(key)) throw new HttpError(400, 'ticket must be a ticket key such as GIL-12');
@@ -392,7 +466,7 @@ export function createServer(deps: ServerDeps): http.Server {
         const log = deps.log.list(t.id);
         open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
       }
-      for (const s of deps.router.feedbackSessions()) {
+      for (const s of [...deps.router.feedbackSessions(), ...deps.router.scoutingSessions()]) {
         if (s.status !== 'open' && s.status !== 'proposed') continue;
         const log = deps.log.list(s.id);
         open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));

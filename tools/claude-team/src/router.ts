@@ -10,6 +10,9 @@ import type { ChannelLog } from './state/channels.ts';
 import type { FeedbackStore } from './state/feedback.ts';
 import { NoteStore } from './state/notes.ts';
 import type { OfferStore } from './state/offers.ts';
+import type { ScoutingStore } from './state/scouting.ts';
+import type { SnapshotStore } from './state/snapshots.ts';
+import type { Runner } from './scout/run.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
@@ -19,8 +22,14 @@ import { personaEvent, repoRelative } from './personas-edit.ts';
 import type { ChangeLog } from './state/changes.ts';
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
+import {
+  ScoutingDesk, type CardResult, type FetchResult, type GithubResult, type MarketplaceResult, type RepoListResult, type ReviewResult,
+  type ScoutingCloseResult, type StartScoutingResult,
+} from './team/scouting-desk.ts';
 import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
-import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
+import type {
+  Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
+} from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
 
@@ -35,6 +44,14 @@ export interface RouterDeps {
   feedback: FeedbackStore;
   /** Per-persona change log, the same instance the profile edit route appends to. */
   changes: ChangeLog;
+  /** Skill-scouting sessions, cards, skips, fetches and reviews. */
+  scouting: ScoutingStore;
+  /** GitHub star snapshots, for growth. */
+  snapshots: SnapshotStore;
+  /** Runs `gh` and `git` for the scouting tools; personas never do. */
+  runner: Runner;
+  /** Where fetched sources are cloned; outside the repo. */
+  scoutCache: string;
   /** Where installed plugins live (`~/.claude/plugins`); read for the skill catalog. */
   pluginsDir: string;
   /** Folder of the persona files; a hire writes `<personasDir>/<id>.md` there. */
@@ -66,6 +83,7 @@ export class Router {
   private notes: NoteStore;
   private desk: TicketDesk;
   private feedbackDesk: FeedbackDesk;
+  private scoutingDesk: ScoutingDesk;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
@@ -78,6 +96,7 @@ export class Router {
     };
     this.desk = new TicketDesk(host);
     this.feedbackDesk = new FeedbackDesk(host);
+    this.scoutingDesk = new ScoutingDesk(host);
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
@@ -86,6 +105,11 @@ export class Router {
       const session = this.feedbackDesk.session(channel);
       if (!session) throw new Error(`unknown channel: ${channel}`);
       return this.feedbackDesk.developerMessage(session, text, replyTo);
+    }
+    if (channel.startsWith('sc-')) {
+      const session = this.scoutingDesk.session(channel);
+      if (!session) throw new Error(`unknown channel: ${channel}`);
+      return this.scoutingDesk.developerMessage(session, text, replyTo);
     }
     if (!channel.startsWith('dm-')) {
       const ticket = this.deps.tickets.get(channel);
@@ -101,6 +125,7 @@ export class Router {
   /** A persona's post_message, from `/internal/messages`. */
   postTeam(author: string, channel: string, input: unknown): PostTeamResult {
     if (channel.startsWith('fb-')) return this.feedbackDesk.postFeedback(author, channel, input);
+    if (channel.startsWith('sc-')) return this.scoutingDesk.postTeam(author, channel, input);
     return this.desk.postTeam(author, channel, input);
   }
 
@@ -146,7 +171,70 @@ export class Router {
   canRead(persona: string, channel: string): boolean {
     if (channel === `dm-${persona}`) return true;
     if (this.deps.tickets.get(channel)?.members.includes(persona)) return true;
-    return this.feedbackDesk.canRead(persona, channel);
+    return this.feedbackDesk.canRead(persona, channel) || this.scoutingDesk.canRead(persona, channel);
+  }
+
+  /** The developer's skill scouting for 1-6 personas. Throws `BadRequest`, `NotFound` or `Conflict` (HR, R&D or AI Engineer missing). */
+  startScouting(o: { personas: string[]; request: string; origin: ScoutingSession['origin']; includeSkipped?: boolean }): ScoutingSession {
+    return this.scoutingDesk.start(o);
+  }
+
+  /** HR's start_scouting, from its own channel or a feedback session about the persona. */
+  startScoutingFrom(persona: string, channel: string, input: { persona?: unknown; gap?: unknown }): StartScoutingResult {
+    return this.scoutingDesk.startFromPersona(persona, channel, input);
+  }
+
+  scoutingSessions(): ScoutingSession[] {
+    return this.scoutingDesk.sessions();
+  }
+
+  scoutingSession(id: string): ScoutingSession | undefined {
+    return this.scoutingDesk.session(id);
+  }
+
+  /** Suggestion cards waiting on the developer. */
+  pendingCards(): SuggestionCard[] {
+    return this.scoutingDesk.pendingCards();
+  }
+
+  /** The developer adds or skips one suggestion; throws `NotFound`, `Conflict` or `UnsupportedLayout`. */
+  decideItem(cardId: string, itemId: string, action: 'add' | 'skip'): SuggestionCard {
+    return this.scoutingDesk.decideItem(cardId, itemId, action);
+  }
+
+  /** HR's propose_skills. */
+  proposeSkills(persona: string, channel: string, input: unknown): CardResult {
+    return this.scoutingDesk.proposeCard(persona, channel, input);
+  }
+
+  /** HR's close_scouting. */
+  closeScouting(persona: string, channel: string, reason: unknown): ScoutingCloseResult {
+    return this.scoutingDesk.closeSession(persona, channel, reason);
+  }
+
+  /** R&D's search_github. */
+  searchGithub(persona: string, channel: string, q: { topic?: unknown; query?: unknown }): Promise<GithubResult> {
+    return this.scoutingDesk.searchGithub(persona, channel, q);
+  }
+
+  /** R&D's search_marketplace_repos. */
+  searchMarketplaceRepos(persona: string, channel: string, query: unknown): Promise<RepoListResult> {
+    return this.scoutingDesk.searchMarketplaceRepos(persona, channel, query);
+  }
+
+  /** R&D's search_marketplaces. */
+  searchMarketplaces(persona: string, channel: string, query: unknown): MarketplaceResult {
+    return this.scoutingDesk.searchMarketplaces(persona, channel, query);
+  }
+
+  /** The AI Engineer's fetch_source. */
+  fetchSource(persona: string, channel: string, repo: unknown): Promise<FetchResult> {
+    return this.scoutingDesk.fetchSource(persona, channel, repo);
+  }
+
+  /** The AI Engineer's record_review. */
+  recordReview(persona: string, channel: string, input: unknown): ReviewResult {
+    return this.scoutingDesk.recordReview(persona, channel, input);
   }
 
   /** PM only; throws `Forbidden` otherwise. */
@@ -386,10 +474,12 @@ export class Router {
     const d = this.deps;
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
     const session = channel.startsWith('fb-') ? this.feedbackDesk.session(channel) : undefined;
+    const scouting = channel.startsWith('sc-') ? this.scoutingDesk.session(channel) : undefined;
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
     if (session && !this.feedbackDesk.admit(persona, session.id)) return;
+    if (scouting && !this.scoutingDesk.admit(persona, scouting.id)) return;
     // Ticket and session channels keep a transcript: activity lines, and the final reply as activity.
-    const team = ticket !== undefined || session !== undefined;
+    const team = ticket !== undefined || session !== undefined || scouting !== undefined;
     const cwd = ticket?.worktree ?? d.repoRoot;
     if (ticket?.worktree && !fs.existsSync(cwd)) {
       this.post({
@@ -413,6 +503,7 @@ export class Router {
       // Counted when the run starts, in the same tick as admit(), so parallel turns cannot overshoot the cap.
       if (ticket) this.desk.countTurn(ticket.id);
       if (session) this.feedbackDesk.countTurn(session.id);
+      if (scouting) this.scoutingDesk.countTurn(scouting.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,

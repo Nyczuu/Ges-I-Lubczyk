@@ -234,3 +234,24 @@ test('extraTools join --allowedTools and their stripped names join --tools', () 
   assert.equal(new Set(tools).size, tools.length);
   assert.deepEqual(buildArgs(base), buildArgs({ ...base, extraTools: [] }));
 });
+
+test('scouting tools by role', () => {
+  const t = (tool: string) => `mcp__team__${tool}`;
+  const HR_ONLY = ['propose_skills', 'close_scouting', 'start_scouting', 'make_candidates', 'propose_change', 'close_feedback'];
+  const RND = ['search_marketplaces', 'search_github', 'search_marketplace_repos'];
+  const AIE = ['fetch_source', 'record_review', 'list_skills'];
+  const rnd = teamTools({ ...persona, role: 'R&D' });
+  for (const tool of RND) assert.ok(rnd.includes(t(tool)), tool);
+  for (const tool of [...HR_ONLY, 'fetch_source', 'record_review', 'list_skills']) assert.ok(!rnd.includes(t(tool)), tool);
+  const aie = teamTools({ ...persona, role: 'AI Engineer' });
+  for (const tool of AIE) assert.ok(aie.includes(t(tool)), tool);
+  for (const tool of [...HR_ONLY, ...RND]) assert.ok(!aie.includes(t(tool)), tool);
+  const hr = teamTools({ ...persona, role: 'HR' });
+  for (const tool of ['propose_skills', 'close_scouting', 'start_scouting']) assert.ok(hr.includes(t(tool)), tool);
+  for (const tool of [...RND, 'fetch_source', 'record_review']) assert.ok(!hr.includes(t(tool)), tool);
+  // Exact role names only.
+  for (const role of ['rnd', 'R&D Lead', 'AI engineer', 'Developer']) {
+    for (const tool of [...RND, 'fetch_source', 'record_review']) assert.ok(!teamTools({ ...persona, role }).includes(t(tool)), `${role} ${tool}`);
+  }
+  assert.equal(new Set(aie).size, aie.length);
+});

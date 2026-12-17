@@ -20,6 +20,9 @@ import { Router } from '../src/router.ts';
 import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
+import { ScoutingStore } from '../src/state/scouting.ts';
+import { SnapshotStore } from '../src/state/snapshots.ts';
+import { ScoutError } from '../src/scout/run.ts';
 import { RunStore } from '../src/state/runs.ts';
 import type { Change, Message, Persona } from '../src/types.ts';
 import type { TeamEvent } from '../src/types.ts';
@@ -30,6 +33,17 @@ const personas = realPersonas;
 const TOKEN = 'tok-123';
 const INTERNAL = 'int-456';
 const RUNS_FIXTURES = fileURLToPath(new URL('./fixtures/runs', import.meta.url));
+
+/** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
+const scoutingDeps = (root: string) => ({
+  scouting: new ScoutingStore({
+    sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
+    fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),
+  }),
+  snapshots: new SnapshotStore(path.join(root, 'scouting', 'snapshots.json')),
+  runner: () => Promise.reject(new ScoutError('gh is not installed')),
+  scoutCache: path.join(root, 'scout-cache'),
+});
 
 async function setup(uiDir: string | null = null, own?: { personas: Persona[]; personasDir: string }) {
   const personas = own?.personas ?? realPersonas;
@@ -274,7 +288,9 @@ async function setupTeam(gitOverride?: TicketGit) {
   const tickets = new TicketStore(p.ticketsFile);
   const emitter = new EventEmitter();
   const hania = { ...realPersonas[0]!, id: 'hania', name: 'Hania', role: 'HR', file: 'hania.md' };
-  const personas = [...realPersonas, hania];
+  const rafal = { ...hania, id: 'rafal', name: 'Rafał', role: 'R&D', file: 'rafal.md' };
+  const marta = { ...hania, id: 'marta', name: 'Marta', role: 'AI Engineer', file: 'marta.md' };
+  const personas = [...realPersonas, hania, rafal, marta];
   const git: TicketGit = gitOverride ?? {
     create: (id) => {
       const worktree = path.join(root, 'worktrees', id);
@@ -286,7 +302,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
-    offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
+    offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -1000,5 +1016,141 @@ test('proposal API applies, drops, 404s and 409s', async () => {
     assert.equal((await t.call('GET', '/api/feedback/proposals')).status, 400);
     const waiting = await (await t.call('GET', '/api/feedback/proposals?status=pending')).json() as { id: string }[];
     assert.deepEqual(waiting.map((x) => x.id), [third.proposal.id]);
+  } finally { await t.close(); }
+});
+
+// ---- skill scouting (slice 4c) ----
+
+test('scouting API starts, lists and rejects sessions', async () => {
+  const t = await setupTeam();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/scouting')).json(), []);
+    for (const body of [{ personas: [], request: 'x' }, { personas: 'bartek', request: 'x' }, { personas: ['bartek'], request: '' },
+      { personas: ['bartek'], request: 'x'.repeat(1001) }, { personas: ['bartek'], request: 'x', includeSkipped: 'yes' }]) {
+      assert.equal((await t.call('POST', '/api/scouting', body)).status, 400, JSON.stringify(body).slice(0, 60));
+    }
+    assert.equal((await t.call('POST', '/api/scouting', { personas: ['nobody'], request: 'x' })).status, 404);
+    const ok = await t.call('POST', '/api/scouting', { personas: ['bartek'], request: 'Misses edge cases.', includeSkipped: true });
+    assert.equal(ok.status, 201);
+    const session = await ok.json() as { id: string; hr: string; rnd: string; aie: string; includeSkipped: boolean; origin: string };
+    assert.deepEqual([session.id, session.hr, session.rnd, session.aie, session.includeSkipped, session.origin], ['sc-001', 'hania', 'rafal', 'marta', true, 'developer']);
+    assert.deepEqual(((await (await t.call('GET', '/api/scouting')).json()) as { id: string }[]).map((x) => x.id), ['sc-001']);
+    const msgs = await (await t.call('GET', '/api/channels/sc-001/messages')).json() as Message[];
+    assert.equal(msgs[0]!.text, 'Misses edge cases.');
+    assert.equal((await t.call('POST', '/api/channels/sc-001/messages', { text: '@rafal look wider' })).status, 202);
+    assert.equal((await t.call('GET', '/api/channels/sc-999/messages')).status, 404);
+    assert.equal((await t.call('GET', '/api/scouting/cards?status=all')).status, 400);
+    assert.equal((await t.call('GET', '/api/scouting/cards')).status, 400);
+    assert.deepEqual(await (await t.call('GET', '/api/scouting/cards?status=pending')).json(), []);
+  } finally { await t.close(); }
+});
+
+test('internal scouting routes check the caller and map tool errors', async () => {
+  const t = await setupTeam();
+  try {
+    const skill = path.join(t.root, '.claude', 'skills', 'alpha-check', 'SKILL.md');
+    fs.mkdirSync(path.dirname(skill), { recursive: true });
+    fs.writeFileSync(skill, '---\nname: alpha-check\ndescription: "Checks alpha things."\n---\nbody\n');
+    await t.call('POST', '/api/scouting', { personas: ['bartek'], request: 'Misses edge cases.' });
+    const post = (persona: string, route: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/scouting/${route}`, { persona, channel: 'sc-001', ...body });
+
+    // Messages go through /internal/messages, as for feedback sessions.
+    const msg = (persona: string, message: unknown) => t.call('POST', '/internal/messages', { persona, channel: 'sc-001', message });
+    assert.equal((await msg('bartek', { type: 'status', text: 'hi' })).status, 403);
+    assert.equal((await msg('rafal', { type: 'handoff', to: 'hania', text: 'Candidates: alpha-check.', ref: 'none' })).status, 201);
+    const read = (persona: string, channel: string) => t.call('GET', `/internal/channels/${channel}?persona=${persona}`);
+    assert.equal((await read('marta', 'sc-001')).status, 200);
+    assert.equal((await read('bartek', 'sc-001')).status, 403);
+    const ask = await msg('marta', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
+    assert.equal(ask.status, 201);
+    const askId = ((await ask.json()) as { message: { id: string } }).message.id;
+    assert.deepEqual(((await (await t.call('GET', '/api/questions?status=open')).json()) as { id: string }[]).map((m) => m.id), [askId]);
+
+    assert.equal((await post('marta', 'github', { topic: 'claude-skills' })).status, 403);
+    assert.equal((await post('marta', 'github', { topic: 'claude-skills' })).status, 403);
+    const gh = await post('rafal', 'github', { topic: 'claude-skills' });
+    assert.equal(gh.status, 400);
+    assert.equal(((await gh.json()) as { error: string }).error, 'gh is not installed');
+    assert.equal((await post('rafal', 'github-marketplaces', {})).status, 400);
+    const local = await post('rafal', 'marketplaces', { query: 'x' });
+    assert.equal(local.status, 200);
+    assert.deepEqual(await local.json(), { plugins: [] });
+    assert.equal((await post('hania', 'marketplaces', { query: 'x' })).status, 403);
+    assert.equal((await post('rafal', 'fetch', { repo: 'acme/skills' })).status, 403);
+    assert.equal((await post('marta', 'fetch', { repo: 'acme/skills' })).status, 400);
+    const review = await post('marta', 'review', { repo: 'acme/skills', sha: 'a'.repeat(40), verdict: 'ok', notes: 'clean' });
+    assert.equal(review.status, 400);
+    assert.equal(((await review.json()) as { error: string }).error, 'fetch the source first');
+
+    // The AI Engineer may search the skills for the overlap check; R&D may not.
+    assert.equal((await t.call('GET', '/internal/skills?persona=marta&q=alpha')).status, 200);
+    assert.equal((await t.call('GET', '/internal/skills?persona=rafal&q=alpha')).status, 403);
+
+    const item = { uses: 'alpha-check', adds: 'checks', why: 'needed', overlap: 'none' };
+    assert.equal((await post('rafal', 'card', { card: { persona: 'bartek', items: [item] } })).status, 403);
+    assert.equal((await post('hania', 'card', { card: { persona: 'bartek', items: [{ ...item, uses: 'unknown-x' }] } })).status, 400);
+    const card = await post('hania', 'card', { card: { persona: 'bartek', items: [item] } });
+    assert.equal(card.status, 201);
+    assert.equal(((await card.json()) as { card: { items: { trust: string }[] } }).card.items[0]!.trust, 'installed');
+    assert.equal((await post('hania', 'close', { reason: 'x' })).status, 403);
+
+    const started = await t.call('POST', '/internal/scouting/start', { persona: 'hania', channel: 'dm-hania', subject: 'kasia', gap: 'No Playwright.' });
+    assert.equal(started.status, 201);
+    const sc2 = await started.json() as { id: string; origin: string; personas: string[] };
+    assert.deepEqual([sc2.id, sc2.origin, sc2.personas], ['sc-002', 'hr', ['kasia']]);
+    assert.equal((await t.call('POST', '/internal/scouting/start', { persona: 'rafal', channel: 'dm-rafal', subject: 'kasia', gap: 'x' })).status, 403);
+    const close = (persona: string, reason: unknown) => t.call('POST', '/internal/scouting/close', { persona, channel: 'sc-002', reason });
+    assert.equal((await close('hania', '')).status, 400);
+    assert.equal((await close('hania', 'nothing fits')).status, 200);
+    assert.equal((await t.call('POST', '/internal/messages', { persona: 'hania', channel: 'sc-999', message: {} })).status, 400);
+    assert.equal((await t.call('POST', '/internal/scouting/nope', { persona: 'hania', channel: 'sc-001' })).status, 404);
+  } finally { await t.close(); }
+});
+
+test('scouting card API adds and skips items, 404s, 409s and 422s', async () => {
+  const t = await setupTeam();
+  try {
+    // The router writes to temp copies of the persona files, never the real ones.
+    const dir = path.join(t.root, 'personas');
+    for (const f of fs.readdirSync(PERSONAS_DIR)) fs.copyFileSync(path.join(PERSONAS_DIR, f), path.join(dir, f));
+    const deps = (t.router as unknown as { deps: { personas: Persona[] } }).deps;
+    deps.personas.splice(0, deps.personas.length, ...loadPersonas(dir), ...deps.personas.filter((p) => p.id === 'rafal' || p.id === 'marta'));
+    for (const name of ['alpha-check', 'beta-check']) {
+      const skill = path.join(t.root, '.claude', 'skills', name, 'SKILL.md');
+      fs.mkdirSync(path.dirname(skill), { recursive: true });
+      fs.writeFileSync(skill, `---\nname: ${name}\ndescription: x\n---\nbody\n`);
+    }
+    assert.equal((await t.call('POST', '/api/scouting', { personas: ['bartek', 'kasia'], request: 'Edge cases.' })).status, 201);
+    const propose = async (persona: string, uses: string[]) => {
+      const r = await t.call('POST', '/internal/scouting/card', {
+        persona: 'hania', channel: 'sc-001', card: { persona, items: uses.map((u) => ({ uses: u, adds: 'a', why: 'w', overlap: 'none' })) },
+      });
+      assert.equal(r.status, 201);
+      return ((await r.json()) as { card: { id: string; items: { id: string }[] } }).card;
+    };
+    const card = await propose('bartek', ['alpha-check', 'beta-check']);
+    const act = (cardId: string, itemId: string, body: unknown) => t.call('POST', `/api/scouting/cards/${cardId}/items/${itemId}`, body);
+    assert.deepEqual(((await (await t.call('GET', '/api/scouting/cards?status=pending')).json()) as { id: string }[]).map((c) => c.id), [card.id]);
+    assert.equal((await act(card.id, 'i1', { action: 'nope' })).status, 400);
+    assert.equal((await act(card.id, 'i9', { action: 'add' })).status, 404);
+    assert.equal((await act('not-a-card', 'i1', { action: 'add' })).status, 404);
+    const added = await act(card.id, 'i1', { action: 'add' });
+    assert.equal(added.status, 200);
+    assert.equal(((await added.json()) as { items: { status: string }[] }).items[0]!.status, 'added');
+    assert.match(fs.readFileSync(path.join(dir, 'bartek.md'), 'utf8'), /- alpha-check/);
+    assert.equal((await act(card.id, 'i1', { action: 'add' })).status, 200);
+    assert.equal((await act(card.id, 'i1', { action: 'skip' })).status, 409);
+    const skipped = await act(card.id, 'i2', { action: 'skip' });
+    assert.equal(((await skipped.json()) as { status: string }).status, 'decided');
+    assert.deepEqual(await (await t.call('GET', '/api/scouting/cards?status=pending')).json(), []);
+    const changes = await (await t.call('GET', '/api/personas/bartek/changes')).json() as Change[];
+    assert.deepEqual(changes.map((c) => [c.field, c.to, c.by]), [['uses', 'alpha-check', 'scouting SC-001']]);
+
+    // A flow-style uses list is a 422 and the item stays pending.
+    const kasia = await propose('kasia', ['alpha-check']);
+    const kfile = path.join(dir, 'kasia.md');
+    fs.writeFileSync(kfile, fs.readFileSync(kfile, 'utf8').replace(/uses:\r?\n((?: {2}- .*\r?\n)+)/, 'uses: [x]\n'));
+    assert.equal((await act(kasia.id, 'i1', { action: 'add' })).status, 422);
+    assert.deepEqual(((await (await t.call('GET', '/api/scouting/cards?status=pending')).json()) as { id: string }[]).map((c) => c.id), [kasia.id]);
   } finally { await t.close(); }
 });

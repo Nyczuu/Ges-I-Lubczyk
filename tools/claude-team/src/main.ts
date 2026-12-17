@@ -17,6 +17,10 @@ import { AgreementStore } from './state/agreements.ts';
 import { ApprovalStore } from './state/approvals.ts';
 import { FeedbackStore } from './state/feedback.ts';
 import { OfferStore } from './state/offers.ts';
+import { ScoutingStore } from './state/scouting.ts';
+import { SnapshotStore } from './state/snapshots.ts';
+import { startSweep } from './scout/github.ts';
+import { realRunner } from './scout/run.ts';
 import { ChangeLog } from './state/changes.ts';
 import { ChannelLog } from './state/channels.ts';
 import { repoId, statePaths } from './state/paths.ts';
@@ -41,6 +45,9 @@ const { values } = parseArgs({
     'runs-dir': { type: 'string' },
     'personas-dir': { type: 'string' },
     'plugins-dir': { type: 'string' },
+    'scout-cache': { type: 'string' },
+    'sweep-hours': { type: 'string', default: '0' },
+    'scout-topics': { type: 'string', default: 'claude-code-plugin,claude-code-skills,claude-skills' },
   },
 });
 
@@ -58,6 +65,8 @@ const contextWindow = num('context-window', values['context-window']!, (n) => Nu
 const compactAt = num('compact-at', values['compact-at']!, (n) => n > 0 && n <= 1, 'a number above 0 and at most 1');
 const turnTimeoutMin = num('turn-timeout-min', values['turn-timeout-min']!, (n) => n > 0, 'a positive number');
 const ticketTurnCap = num('ticket-turn-cap', values['ticket-turn-cap']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
+const sweepHours = num('sweep-hours', values['sweep-hours']!, (n) => n >= 0, 'a number of hours, 0 or more');
+const scoutTopics = values['scout-topics']!.split(',').map((t) => t.trim()).filter((t) => t !== '');
 
 function resolveRepo(): string {
   if (values.repo) return path.resolve(values.repo);
@@ -93,12 +102,25 @@ const approvals = new ApprovalStore(paths.approvalsFile);
 const tickets = new TicketStore(paths.ticketsFile);
 const offers = new OfferStore(paths.offersFile);
 const feedback = new FeedbackStore(paths.feedbackFile);
+const scoutingDir = path.join(stateRoot, 'scouting');
+const scouting = new ScoutingStore({
+  sessions: path.join(scoutingDir, 'sessions.json'), cards: path.join(scoutingDir, 'cards.json'), skips: path.join(scoutingDir, 'skips.json'),
+  fetches: path.join(scoutingDir, 'fetches.json'), reviews: path.join(scoutingDir, 'reviews.json'),
+});
+const snapshots = new SnapshotStore(path.join(scoutingDir, 'snapshots.json'));
+// Fetched third-party sources never land inside the repo, where a persona's tools or a commit could pick them up.
+const scoutCache = values['scout-cache'] ? path.resolve(values['scout-cache']) : path.join(os.homedir(), '.claude-team', repoId(repoRoot), 'scout-cache');
+const fromRepo = path.relative(repoRoot, scoutCache);
+if (fromRepo === '' || (!fromRepo.startsWith('..') && !path.isAbsolute(fromRepo))) {
+  console.error('claude-team: --scout-cache must be outside the repo');
+  process.exit(1);
+}
 const pluginsDir = values['plugins-dir'] ? path.resolve(values['plugins-dir']) : path.join(os.homedir(), '.claude', 'plugins');
 const specsDir = path.join(repoRoot, 'Docs', 'Specs');
-// `DM` and `FB` are reserved: ids such as `dm-001` or `fb-001` would collide with the direct and feedback channels.
+// `DM`, `FB` and `SC` are reserved: ids such as `dm-001`, `fb-001` or `sc-001` would collide with the direct, feedback and scouting channels.
 const ticketPrefix = values['ticket-prefix'] ?? inferPrefix(specsDir) ?? 'T';
-if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ticketPrefix === 'DM' || ticketPrefix === 'FB') {
-  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM or FB');
+if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ['DM', 'FB', 'SC'].includes(ticketPrefix)) {
+  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM, FB or SC');
   process.exit(1);
 }
 
@@ -113,7 +135,7 @@ let api = '';
 
 const changes = new ChangeLog(paths.memoryDir);
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,
@@ -147,6 +169,11 @@ server.listen(port, '127.0.0.1', () => {
   console.log(`claude-team: base ${base}`);
 });
 
+// Star snapshots for growth, every --sweep-hours; off by default.
+const stopSweep = sweepHours > 0
+  ? startSweep({ run: realRunner, snapshots, topics: scoutTopics, everyHours: sweepHours, log: (s) => console.error(`claude-team: ${s}`) })
+  : () => {};
+
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(sig, () => { server.close(); server.closeAllConnections(); process.exit(0); });
+  process.on(sig, () => { stopSweep(); server.close(); server.closeAllConnections(); process.exit(0); });
 }

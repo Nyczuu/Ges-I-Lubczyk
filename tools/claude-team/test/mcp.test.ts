@@ -72,7 +72,11 @@ test('config points at server with env', () => {
   });
 });
 
-const ALL_TOOLS = ['close_feedback', 'declare_files', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr', 'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'read_channel', 'request_approval'];
+const ALL_TOOLS = [
+  'close_feedback', 'close_scouting', 'declare_files', 'fetch_source', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr', 'open_ticket',
+  'post_message', 'propose_agreement', 'propose_change', 'propose_skills', 'read_channel', 'record_review', 'request_approval',
+  'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
+];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
   const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
@@ -399,4 +403,108 @@ test('propose_change and close_feedback call the backend', async () => {
     assert.equal(r.isError, true);
     assert.equal(r.content[0].text, 'only HR can close its own open feedback session');
   }, undefined, { error: 'only HR can close its own open feedback session' });
+});
+
+test('the R&D and AI Engineer servers offer their scouting tools', async () => {
+  const base = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)))[0]!;
+  for (const role of ['R&D', 'AI Engineer']) {
+    const p = { ...base, role };
+    const env = (mcpConfigFor({ api: 'x', token: 't', persona: p.id, channel: 'c', serverPath: 's', tools: teamTools(p) }) as any).mcpServers.team.env as Record<string, string>;
+    await withServer(200, async (client) => {
+      const names = (await client.listTools()).tools.map((t) => t.name).sort();
+      assert.deepEqual(names, teamTools(p).map((t) => t.replace('mcp__team__', '')).sort(), role);
+    }, undefined, {}, { env: { TEAM_TOOLS: env.TEAM_TOOLS! } });
+  }
+});
+
+test('HR scouting tools call the backend', async () => {
+  const items = [{ uses: 'alpha', adds: 'a', why: 'w', overlap: 'none' }];
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_skills', arguments: { persona: 'kasia', items } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Posted the suggestion card.');
+    assert.equal(seen.url, '/internal/scouting/card');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', card: { persona: 'kasia', items } });
+  }, undefined, { card: { id: 'c1' } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'propose_skills', arguments: { persona: 'kasia', items } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'unreviewed sources are never suggested: alpha');
+  }, undefined, { error: 'unreviewed sources are never suggested: alpha' });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'close_scouting', arguments: { reason: 'nothing fits' } });
+    assert.equal(r.content[0].text, 'Closed without suggestions.');
+    assert.equal(seen.url, '/internal/scouting/close');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', reason: 'nothing fits' });
+  });
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'start_scouting', arguments: { persona: 'kasia', gap: 'No Playwright.' } });
+    assert.equal(r.content[0].text, 'Opened SC-002 (channel sc-002).');
+    assert.equal(seen.url, '/internal/scouting/start');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', subject: 'kasia', gap: 'No Playwright.' });
+  }, undefined, { id: 'sc-002', key: 'SC-002' });
+});
+
+test('R&D scouting tools call the backend and render hits', async () => {
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'search_marketplaces', arguments: { query: 'review' } });
+    assert.equal(r.content[0].text, 'code-review@official (installed): Reviews code.\nlint@acme: ');
+    assert.equal(seen.url, '/internal/scouting/marketplaces');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', query: 'review' });
+  }, undefined, { plugins: [{ name: 'code-review', marketplace: 'official', description: 'Reviews code.', installed: true }, { name: 'lint', marketplace: 'acme', description: '', installed: false }] });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'search_github', arguments: { topic: 'claude-skills' } });
+    assert.equal(r.content[0].text, 'acme/skills: 120 stars, +30 in 7 days, pushed 2026-12-01: Skills.\nold/thing: 5 stars, archived, pushed 2020-01-01: ');
+    assert.equal(seen.url, '/internal/scouting/github');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', topic: 'claude-skills' });
+  }, undefined, { hits: [
+    { repo: 'acme/skills', description: 'Skills.', stars: 120, pushedAt: '2026-12-01', url: 'u', archived: false, growth: { stars: 30, days: 7 } },
+    { repo: 'old/thing', description: '', stars: 5, pushedAt: '2020-01-01', url: 'u', archived: true },
+  ] });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'search_marketplace_repos', arguments: {} });
+    assert.equal(r.content[0].text, 'No repositories match.');
+    assert.equal(seen.url, '/internal/scouting/github-marketplaces');
+  }, undefined, { repos: [] });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'search_github', arguments: { query: 'x' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'gh is not installed');
+  }, undefined, { error: 'gh is not installed' });
+});
+
+test('AI Engineer scouting tools call the backend', async () => {
+  const sha = 'a'.repeat(40);
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'fetch_source', arguments: { repo: 'acme/skills' } });
+    assert.equal(r.content[0].text, `Fetched acme/skills@${sha} into /c/x.\nMarketplace: acme (lint, fmt)\nRisky files: hooks/run.sh`);
+    assert.equal(seen.url, '/internal/scouting/fetch');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', repo: 'acme/skills' });
+  }, undefined, { path: '/c/x', sha, marketplace: { name: 'acme', plugins: ['lint', 'fmt'] }, risky: ['hooks/run.sh'] });
+  await withServer(200, async (client) => {
+    const r: any = await client.callTool({ name: 'fetch_source', arguments: { repo: 'acme/skills' } });
+    assert.equal(r.content[0].text, `Fetched acme/skills@${sha} into /c/x.\nMarketplace: none\nRisky files: none`);
+  }, undefined, { path: '/c/x', sha, marketplace: null, risky: [] });
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'record_review', arguments: { repo: 'acme/skills', sha, verdict: 'reject', notes: 'runs curl in a hook' } });
+    assert.equal(r.content[0].text, 'Recorded reject for acme/skills@aaaaaaa.');
+    assert.equal(seen.url, '/internal/scouting/review');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', repo: 'acme/skills', sha, verdict: 'reject', notes: 'runs curl in a hook' });
+  }, undefined, { recorded: true });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'record_review', arguments: { repo: 'acme/skills', sha, verdict: 'maybe', notes: 'x' } });
+    assert.equal(r.isError, true);
+    assert.equal(seen.url, undefined);
+  });
+});
+
+test('fetch_source and the GitHub searches outlast the default backend timeout', async () => {
+  const slow = { env: { TEAM_TIMEOUT_MS: '100' }, delayMs: 600 };
+  const calls: [string, Record<string, unknown>][] = [['fetch_source', { repo: 'acme/skills' }], ['search_github', { topic: 'x' }], ['search_marketplace_repos', {}]];
+  for (const [name, args] of calls) {
+    await withServer(200, async (client) => {
+      const r: any = await client.callTool({ name, arguments: args });
+      assert.notEqual(r.isError, true, name);
+    }, undefined, { path: 'p', sha: 's', marketplace: null, risky: [], hits: [], repos: [] }, slow);
+  }
 });

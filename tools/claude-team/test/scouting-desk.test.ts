@@ -1,0 +1,365 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadPersonas } from '../src/personas.ts';
+import { ChannelLog } from '../src/state/channels.ts';
+import { SessionMap } from '../src/state/sessions.ts';
+import { AgreementStore, NotFound } from '../src/state/agreements.ts';
+import { ApprovalStore } from '../src/state/approvals.ts';
+import { FeedbackStore } from '../src/state/feedback.ts';
+import { ChangeLog } from '../src/state/changes.ts';
+import { OfferStore } from '../src/state/offers.ts';
+import { ScoutingStore } from '../src/state/scouting.ts';
+import { SnapshotStore } from '../src/state/snapshots.ts';
+import { statePaths } from '../src/state/paths.ts';
+import { TicketStore } from '../src/state/tickets.ts';
+import { Conflict, Router } from '../src/router.ts';
+import { UnsupportedLayout } from '../src/personas-edit.ts';
+import { ScoutError, type Runner } from '../src/scout/run.ts';
+import { SCOUTING_TURN_CAP } from '../src/team/scouting-desk.ts';
+import type { RunOptions, RunResult } from '../src/claude/runner.ts';
+import type { Persona, TeamEvent } from '../src/types.ts';
+
+const REAL = fileURLToPath(new URL('../personas', import.meta.url));
+const SHA = 'c'.repeat(40);
+
+/** A router over temp copies of the persona files, plus Rafał (R&D) and Marta (AI Engineer) in memory. */
+function setup(o: { runner?: Runner; roles?: string[] } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scouting-'));
+  const p = statePaths(root);
+  const personasDir = path.join(root, 'personas');
+  fs.mkdirSync(personasDir, { recursive: true });
+  for (const f of fs.readdirSync(REAL)) fs.copyFileSync(path.join(REAL, f), path.join(personasDir, f));
+  const base = loadPersonas(personasDir);
+  const hania = base.find((x) => x.id === 'hania')!;
+  const extra: Persona[] = [
+    { ...hania, id: 'rafal', name: 'Rafał', role: 'R&D', file: 'rafal.md' },
+    { ...hania, id: 'marta', name: 'Marta', role: 'AI Engineer', file: 'marta.md' },
+  ];
+  const personas = [...base, ...extra].filter((x) => !o.roles || o.roles.includes(x.role) || !['HR', 'R&D', 'AI Engineer'].includes(x.role));
+  const log = new ChannelLog(p.channelsDir);
+  const scouting = new ScoutingStore({
+    sessions: path.join(root, 'sc', 'sessions.json'), cards: path.join(root, 'sc', 'cards.json'), skips: path.join(root, 'sc', 'skips.json'),
+    fetches: path.join(root, 'sc', 'fetches.json'), reviews: path.join(root, 'sc', 'reviews.json'),
+  });
+  const feedback = new FeedbackStore(p.feedbackFile);
+  const changes = new ChangeLog(p.memoryDir);
+  const events: TeamEvent[] = [];
+  const calls: RunOptions[] = [];
+  const router = new Router({
+    personas, log, sessions: new SessionMap(p.sessionsFile), agreements: new AgreementStore(p.memoryDir), approvals: new ApprovalStore(p.approvalsFile),
+    tickets: new TicketStore(p.ticketsFile), offers: new OfferStore(p.offersFile), feedback, changes,
+    scouting, snapshots: new SnapshotStore(path.join(root, 'sc', 'snapshots.json')),
+    runner: o.runner ?? (() => Promise.reject(new ScoutError('not used'))), scoutCache: path.join(root, 'cache'),
+    git: { create: () => { throw new Error('not used'); }, openDraftPr: () => Promise.reject(new Error('not used')), knownKeys: () => [] },
+    pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
+    run: async (r: RunOptions): Promise<RunResult> => { calls.push(r); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
+    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
+    emit: (e) => events.push(e),
+  });
+  return { router, log, scouting, feedback, changes, events, calls, personasDir, root, personas };
+}
+
+const start = (s: ReturnType<typeof setup>, request = 'Bartek keeps missing test edge cases.') =>
+  s.router.startScouting({ personas: ['bartek'], request, origin: 'developer' });
+const installedItem = { uses: 'superpowers:test-driven-development', adds: 'TDD', why: 'misses edge cases', overlap: 'none' };
+
+/** Makes `installedItem` an installed skill: one plugin with that skill under the temp plugins dir. */
+function installSkill(root: string): void {
+  const plugin = path.join(root, 'plugins', 'cache', 'official', 'superpowers', '1.0.0');
+  fs.mkdirSync(path.join(plugin, 'skills', 'test-driven-development'), { recursive: true });
+  fs.mkdirSync(path.join(plugin, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'superpowers' }));
+  fs.writeFileSync(path.join(plugin, 'skills', 'test-driven-development', 'SKILL.md'), '---\nname: test-driven-development\ndescription: TDD\n---\nbody\n');
+  fs.writeFileSync(path.join(root, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2, plugins: { 'superpowers@official': [{ scope: 'user', installPath: plugin, version: '1.0.0' }] },
+  }));
+}
+
+test('start needs HR, R&D and the AI Engineer and names the missing ones', () => {
+  const s = setup({ roles: ['HR', 'AI Engineer'] });
+  assert.throws(() => start(s), (e) => e instanceof Conflict && e.message === 'hire an R&D persona first');
+  const none = setup({ roles: [] });
+  assert.throws(() => start(none), (e) => e instanceof Conflict && e.message === 'hire an HR, an R&D and an AI Engineer persona first');
+  const two = setup({ roles: ['HR'] });
+  assert.throws(() => start(two), (e) => e instanceof Conflict && e.message === 'hire an R&D and an AI Engineer persona first');
+  assert.deepEqual(s.scouting.all(), []);
+});
+
+test('start validates personas and the request', () => {
+  const s = setup();
+  assert.throws(() => s.router.startScouting({ personas: [], request: 'x', origin: 'developer' }), /1 to 6/);
+  assert.throws(() => s.router.startScouting({ personas: Array(7).fill('bartek'), request: 'x', origin: 'developer' }), /1 to 6/);
+  assert.throws(() => s.router.startScouting({ personas: ['nobody'], request: 'x', origin: 'developer' }), NotFound);
+  assert.throws(() => s.router.startScouting({ personas: ['bartek'], request: '  ', origin: 'developer' }), /1 to 1000/);
+  assert.throws(() => s.router.startScouting({ personas: ['bartek'], request: 'x'.repeat(1001), origin: 'developer' }), /1 to 1000/);
+});
+
+test('start posts the request to HR and wakes HR with the exact text', async () => {
+  const s = setup();
+  const session = s.router.startScouting({ personas: ['bartek', 'kasia'], request: 'They miss edge cases.', origin: 'developer' });
+  await s.router.idle();
+  assert.deepEqual([session.id, session.key, session.hr, session.rnd, session.aie, session.status, session.includeSkipped], ['sc-001', 'SC-001', 'hania', 'rafal', 'marta', 'open', false]);
+  const first = s.log.list('sc-001')[0]!;
+  assert.deepEqual([first.author, first.kind, first.text, first.to], ['you', 'text', 'They miss edge cases.', 'hania']);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls[0]!.input, '[SC-001 · scouting] Skills for Bartek, Kasia: They miss edge cases.');
+  assert.equal(s.scouting.get('sc-001')!.turnsUsed, 1);
+  assert.ok(s.events.some((e) => e.type === 'scouting' && e.session.id === 'sc-001'));
+});
+
+test('developer messages go to HR, to an @member, or to the asker', async () => {
+  const s = setup();
+  start(s);
+  await s.router.idle();
+  const a = s.router.send('sc-001', 'Also look at review skills.');
+  const b = s.router.send('sc-001', '@rafal check the official marketplace first');
+  assert.deepEqual([a.to, b.to, b.text], ['hania', 'rafal', 'check the official marketplace first']);
+  const ask = s.router.postTeam('marta', 'sc-001', { type: 'question', to: 'you', text: 'Is token cost a concern?', blocking: true });
+  assert.ok(ask.ok);
+  if (!ask.ok) return;
+  assert.equal(s.router.send('sc-001', 'Yes', ask.message.id).to, 'marta');
+  // A mention of someone outside the session goes to HR as plain text.
+  assert.equal(s.router.send('sc-001', '@bartek hi').to, 'hania');
+  await s.router.idle();
+  assert.ok(s.calls.some((c) => c.input.startsWith(`[SC-001 · id ${b.id} · from the developer]\ncheck the official`)));
+});
+
+test('HR, R&D and the AI Engineer talk through post_message; others are refused', async () => {
+  const s = setup();
+  start(s);
+  await s.router.idle();
+  const h = s.router.postTeam('hania', 'sc-001', { type: 'question', to: 'rafal', text: 'Candidates for a Developer?', blocking: true });
+  assert.ok(h.ok);
+  assert.deepEqual((() => { const r = s.router.postTeam('bartek', 'sc-001', { type: 'status', text: 'hi' }); return r.ok ? null : r.status; })(), 403);
+  const bad = s.router.postTeam('hania', 'sc-001', { type: 'question', to: 'bartek', text: 'x', blocking: false });
+  assert.equal(bad.ok ? null : bad.status, 400);
+  assert.equal(s.router.canRead('rafal', 'sc-001'), true);
+  assert.equal(s.router.canRead('marta', 'sc-001'), true);
+  assert.equal(s.router.canRead('bartek', 'sc-001'), false);
+});
+
+test('HR proposes one scouting card; R&D cannot', () => {
+  const s = setup();
+  installSkill(s.root);
+  start(s);
+  const denied = s.router.proposeSkills('rafal', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.equal(denied.ok ? null : denied.status, 403);
+  const other = s.router.proposeSkills('hania', 'sc-001', { persona: 'kasia', items: [installedItem] });
+  assert.equal(other.ok ? null : other.status, 400);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  if (!r.ok) return;
+  const cards = s.log.list('sc-001').filter((m) => m.kind === 'scouting');
+  assert.equal(cards.length, 1);
+  assert.deepEqual([cards[0]!.author, cards[0]!.cardId], ['hania', r.card.id]);
+  assert.deepEqual([r.card.items[0]!.trust, r.card.items[0]!.install], ['installed', null]);
+  assert.equal(s.scouting.get('sc-001')!.status, 'proposed');
+  assert.ok(s.events.some((e) => e.type === 'scouting' && e.card?.id === r.card.id));
+  // Closing needs an open session without a pending card.
+  const close = s.router.closeScouting('hania', 'sc-001', 'nothing fits');
+  assert.equal(close.ok ? null : close.status, 403);
+});
+
+test('HR closes an open session with a reason', () => {
+  const s = setup();
+  start(s);
+  assert.equal((() => { const r = s.router.closeScouting('rafal', 'sc-001', 'x'); return r.ok ? null : r.status; })(), 403);
+  assert.equal((() => { const r = s.router.closeScouting('hania', 'sc-001', ''); return r.ok ? null : r.status; })(), 400);
+  const r = s.router.closeScouting('hania', 'sc-001', 'nothing fits the stack');
+  assert.ok(r.ok);
+  assert.equal(s.scouting.get('sc-001')!.status, 'closed');
+  assert.ok(s.log.list('sc-001').some((m) => m.kind === 'status' && m.text === 'No suggestions: nothing fits the stack'));
+  assert.throws(() => s.router.send('sc-001', 'late'), Conflict);
+});
+
+test('the AI Engineer records a review only for the latest fetched sha', async () => {
+  const s = setup();
+  start(s);
+  const review = { repo: 'acme/skills', sha: SHA, verdict: 'ok', notes: 'no hooks, no scripts' };
+  const none = s.router.recordReview('marta', 'sc-001', review);
+  assert.deepEqual(none.ok ? null : [none.status, none.error], [400, 'fetch the source first']);
+  assert.equal((() => { const r = s.router.recordReview('hania', 'sc-001', review); return r.ok ? null : r.status; })(), 403);
+  s.scouting.noteFetch({ repo: 'acme/skills', sha: SHA, path: 'x', marketplace: { name: 'acme', plugins: ['lint-pack'] }, risky: [], by: 'marta', at: new Date().toISOString() });
+  for (const bad of [{ ...review, notes: '' }, { ...review, notes: 'x'.repeat(601) }, { ...review, verdict: 'maybe' }, { ...review, sha: 'd'.repeat(40) }]) {
+    const r = s.router.recordReview('marta', 'sc-001', bad);
+    assert.equal(r.ok ? null : r.status, 400, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.ok(s.router.recordReview('marta', 'sc-001', review).ok);
+  // The reviewed plugin can now go on a card, with its third-party install.
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [{ uses: 'lint-pack:lint', repo: 'acme/skills', plugin: 'lint-pack', adds: 'a', why: 'w', overlap: 'none' }] });
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  if (r.ok) assert.deepEqual([r.card.items[0]!.trust, r.card.items[0]!.sha], ['reviewed', SHA]);
+});
+
+test('fetch_source clones through the runner, notes the fetch and is the AI Engineer\'s only', async () => {
+  const seen: string[][] = [];
+  const runner: Runner = async (bin, args) => {
+    seen.push([bin, ...args]);
+    if (bin === 'gh') return '120\n';
+    if (args.includes('clone')) {
+      const dest = args.at(-1)!;
+      fs.mkdirSync(path.join(dest, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(dest, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'acme', plugins: [{ name: 'lint-pack' }] }));
+      fs.writeFileSync(path.join(dest, 'install.sh'), 'echo hi');
+      return '';
+    }
+    return `${SHA}\n`;
+  };
+  const s = setup({ runner });
+  start(s);
+  const denied = await s.router.fetchSource('rafal', 'sc-001', 'acme/skills');
+  assert.equal(denied.ok ? null : denied.status, 403);
+  assert.equal(seen.length, 0);
+  const r = await s.router.fetchSource('marta', 'sc-001', 'acme/skills');
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  if (!r.ok) return;
+  assert.equal(r.sha, SHA);
+  assert.deepEqual(r.marketplace, { name: 'acme', plugins: ['lint-pack'] });
+  assert.deepEqual(r.risky, ['install.sh']);
+  assert.ok(r.path.startsWith(path.join(s.root, 'cache')));
+  assert.equal(s.scouting.latestFetch('acme/skills')!.by, 'marta');
+  const bad = await s.router.fetchSource('marta', 'sc-001', 'acme/skills;rm');
+  assert.equal(bad.ok ? null : bad.status, 400);
+});
+
+test('a failing gh becomes a 400 naming the cause', async () => {
+  const s = setup({ runner: () => Promise.reject(new ScoutError('gh is not installed')) });
+  start(s);
+  const r = await s.router.searchGithub('rafal', 'sc-001', { topic: 'claude-skills' });
+  assert.deepEqual(r.ok ? null : [r.status, r.error], [400, 'gh is not installed']);
+  const m = await s.router.searchMarketplaceRepos('rafal', 'sc-001', undefined);
+  assert.deepEqual(m.ok ? null : [m.status, m.error], [400, 'gh is not installed']);
+  const f = await s.router.fetchSource('marta', 'sc-001', 'acme/skills');
+  assert.deepEqual(f.ok ? null : [f.status, f.error], [400, 'gh is not installed']);
+  const q = await s.router.searchGithub('rafal', 'sc-001', { query: '-bad' });
+  assert.equal(q.ok ? null : q.status, 400);
+  const denied = await s.router.searchGithub('marta', 'sc-001', { topic: 'claude-skills' });
+  assert.equal(denied.ok ? null : denied.status, 403);
+});
+
+test('R&D searches GitHub with growth and the local marketplaces', async () => {
+  const hits = JSON.stringify([{ fullName: 'acme/skills', description: 'd', stargazersCount: 10, pushedAt: '2026-12-01', url: 'u', isArchived: false }]);
+  const s = setup({ runner: async () => hits });
+  start(s);
+  const r = await s.router.searchGithub('rafal', 'sc-001', { topic: 'claude-skills' });
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.hits.map((h) => h.repo), ['acme/skills']);
+  const local = s.router.searchMarketplaces('rafal', 'sc-001', 'review');
+  assert.deepEqual(local.ok ? local.plugins : null, []);
+  const denied = s.router.searchMarketplaces('hania', 'sc-001', 'review');
+  assert.equal(denied.ok ? null : denied.status, 403);
+});
+
+test('decideItem add writes the persona file once and logs the change; skip blocks the next card', () => {
+  const s = setup();
+  installSkill(s.root);
+  start(s);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const file = path.join(s.personasDir, 'bartek.md');
+  const card = s.router.decideItem(r.card.id, r.card.items[0]!.id, 'add');
+  assert.equal(card.items[0]!.status, 'added');
+  assert.equal(card.status, 'decided');
+  assert.match(fs.readFileSync(file, 'utf8'), /\n {2}- "superpowers:test-driven-development"\r?\n/);
+  assert.ok(loadPersonas(s.personasDir).find((x) => x.id === 'bartek')!.uses.includes('superpowers:test-driven-development'));
+  const log = s.changes.list('bartek');
+  assert.deepEqual(log.map((c) => [c.field, c.from, c.to, c.by]), [['uses', '', 'superpowers:test-driven-development', 'scouting SC-001']]);
+  assert.ok(s.personas.find((x) => x.id === 'bartek')!.uses.includes('superpowers:test-driven-development'));
+  assert.ok(s.events.some((e) => e.type === 'persona' && e.persona.id === 'bartek'));
+  const before = fs.readFileSync(file, 'utf8');
+  const again = s.router.decideItem(r.card.id, r.card.items[0]!.id, 'add');
+  assert.deepEqual(again, card);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.equal(s.changes.list('bartek').length, 1);
+  assert.throws(() => s.router.decideItem(r.card.id, r.card.items[0]!.id, 'skip'), Conflict);
+  assert.throws(() => s.router.decideItem('nope', 'i1', 'add'), NotFound);
+});
+
+test('a skipped uses is refused on a new card unless the session includes skipped ones', () => {
+  const s = setup();
+  installSkill(s.root);
+  start(s);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const card = s.router.decideItem(r.card.id, 'i1', 'skip');
+  assert.equal(card.items[0]!.status, 'skipped');
+  assert.doesNotMatch(fs.readFileSync(path.join(s.personasDir, 'bartek.md'), 'utf8'), /test-driven-development/);
+  const again = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.deepEqual(again.ok ? null : [again.status, again.error], [400, 'superpowers:test-driven-development was skipped; the developer has to ask for it']);
+  const asked = s.router.startScouting({ personas: ['bartek'], request: 'Look again, skipped too.', origin: 'developer', includeSkipped: true });
+  assert.ok(s.router.proposeSkills('hania', asked.id, { persona: 'bartek', items: [installedItem] }).ok);
+});
+
+test('add on a flow-style uses file is UnsupportedLayout and the item stays pending', () => {
+  const s = setup();
+  installSkill(s.root);
+  start(s);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const file = path.join(s.personasDir, 'bartek.md');
+  const text = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, text.replace(/uses:\r?\n((?: {2}- .*\r?\n)+)/, 'uses: [plan-and-implement]\n'));
+  assert.throws(() => s.router.decideItem(r.card.id, 'i1', 'add'), UnsupportedLayout);
+  assert.equal(s.scouting.card(r.card.id)!.items[0]!.status, 'pending');
+  assert.equal(s.changes.list('bartek').length, 0);
+});
+
+test('at the turn cap a pending card keeps the session; without one it closes', async () => {
+  const s = setup();
+  installSkill(s.root);
+  start(s);
+  await s.router.idle();
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(r.ok);
+  for (let i = s.scouting.get('sc-001')!.turnsUsed; i < SCOUTING_TURN_CAP; i++) s.scouting.countTurn('sc-001');
+  const runs = s.calls.length;
+  s.router.send('sc-001', 'one more');
+  s.router.send('sc-001', '@rafal and you');
+  await s.router.idle();
+  assert.equal(s.calls.length, runs);
+  assert.equal(s.scouting.get('sc-001')!.status, 'proposed');
+  assert.equal(r.ok && s.scouting.card(r.card.id)!.status, 'pending');
+  const lines = s.log.list('sc-001').filter((m) => m.text === 'Turn limit reached; decide the suggestion cards.');
+  assert.deepEqual(lines.map((m) => m.kind), ['system']);
+
+  const t = setup();
+  start(t);
+  await t.router.idle();
+  for (let i = t.scouting.get('sc-001')!.turnsUsed; i < SCOUTING_TURN_CAP; i++) t.scouting.countTurn('sc-001');
+  const before = t.calls.length;
+  t.router.send('sc-001', 'one more');
+  await t.router.idle();
+  assert.equal(t.calls.length, before);
+  assert.equal(t.scouting.get('sc-001')!.status, 'closed');
+  assert.equal(t.log.list('sc-001').filter((m) => m.text === 'Scouting session closed: turn limit reached.').length, 1);
+});
+
+test('start_scouting: from HR\'s own channel, or from a feedback session for its subject only', async () => {
+  const s = setup();
+  const own = s.router.startScoutingFrom('hania', 'dm-hania', { persona: 'kasia', gap: 'Kasia cannot write Playwright tests.' });
+  assert.ok(own.ok, own.ok ? '' : own.error);
+  if (own.ok) assert.deepEqual([own.session.origin, own.session.personas], ['hr', ['kasia']]);
+  const fb = s.router.startFeedback('bartek', 'He does not know how to profile.');
+  const ok = s.router.startScoutingFrom('hania', fb.id, { persona: 'bartek', gap: 'Bartek does not know how to profile .NET code.' });
+  assert.ok(ok.ok, ok.ok ? '' : ok.error);
+  if (ok.ok) assert.equal(ok.session.origin, 'feedback');
+  const other = s.router.startScoutingFrom('hania', fb.id, { persona: 'kasia', gap: 'x' });
+  assert.equal(other.ok ? null : other.status, 403);
+  const notHr = s.router.startScoutingFrom('rafal', 'dm-rafal', { persona: 'kasia', gap: 'x' });
+  assert.equal(notHr.ok ? null : notHr.status, 403);
+  const elsewhere = s.router.startScoutingFrom('hania', 'dm-kasia', { persona: 'kasia', gap: 'x' });
+  assert.equal(elsewhere.ok ? null : elsewhere.status, 403);
+  const empty = s.router.startScoutingFrom('hania', 'dm-hania', { persona: 'kasia', gap: '' });
+  assert.equal(empty.ok ? null : empty.status, 400);
+  await s.router.idle();
+  assert.ok(s.calls.some((c) => c.input === '[SC-002 · scouting] Skills for Bartek: Bartek does not know how to profile .NET code.'));
+});
