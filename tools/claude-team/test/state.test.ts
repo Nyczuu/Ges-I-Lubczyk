@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { repoId } from '../src/state/paths.ts';
 import { ChannelLog } from '../src/state/channels.ts';
-import { readJson } from '../src/state/atomic.ts';
+import { readJson, writeJsonAtomic } from '../src/state/atomic.ts';
 import { NoteStore } from '../src/state/notes.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore, NotFound, AlreadyDecided } from '../src/state/agreements.ts';
@@ -98,4 +98,33 @@ test('an unreadable notes file counts as empty and warns', () => {
     console.warn = orig;
   }
   assert.ok(warned >= 1);
+});
+
+const errno = (code: string) => Object.assign(new Error(`${code}: rename`), { code });
+
+test('writeJsonAtomic retries a rename Windows refuses while another process holds the file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atomic-'));
+  const file = path.join(dir, 'x.json');
+  const waits: number[] = [];
+  let refusals = 0;
+  const rename = (from: string, to: string) => {
+    if (refusals < 3) { refusals++; throw errno(['EPERM', 'EACCES', 'EBUSY'][refusals - 1]!); }
+    fs.renameSync(from, to);
+  };
+  writeJsonAtomic(file, { a: 1 }, { rename, wait: (ms) => waits.push(ms) });
+  assert.deepEqual(readJson(file, null), { a: 1 });
+  assert.equal(waits.length, 3);
+  assert.deepEqual(fs.readdirSync(dir), ['x.json']);
+});
+
+test('writeJsonAtomic gives up after its retries, and rethrows anything else at once, leaving no tmp file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atomic-'));
+  const file = path.join(dir, 'x.json');
+  let tries = 0;
+  assert.throws(() => writeJsonAtomic(file, 1, { rename: () => { tries++; throw errno('EPERM'); }, wait: () => {} }), /EPERM/);
+  assert.ok(tries > 1);
+  tries = 0;
+  assert.throws(() => writeJsonAtomic(file, 1, { rename: () => { tries++; throw errno('ENOSPC'); }, wait: () => {} }), /ENOSPC/);
+  assert.equal(tries, 1);
+  assert.deepEqual(fs.readdirSync(dir), []);
 });

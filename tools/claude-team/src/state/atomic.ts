@@ -1,12 +1,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** Write via temp file + rename so a crash never leaves a half-written file. */
-export function writeJsonAtomic(file: string, data: unknown): void {
+/** Windows refuses a rename onto a file another process (an indexer, an antivirus scan) briefly holds open. */
+const TRANSIENT = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_TRIES = 10;
+const blockFor = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+/**
+ * Write via temp file + rename so a crash never leaves a half-written file. A rename Windows refuses for a moment is
+ * retried with a short, growing back-off (under 0.6 s in all); any other error, or the last refusal, is rethrown and
+ * the temp file removed. `rename` and `wait` are test seams.
+ */
+export function writeJsonAtomic(
+  file: string, data: unknown,
+  o: { rename?: (from: string, to: string) => void; wait?: (ms: number) => void } = {},
+): void {
+  const rename = o.rename ?? fs.renameSync;
+  const wait = o.wait ?? blockFor;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, file);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rename(tmp, file);
+      return;
+    } catch (e) {
+      if (!TRANSIENT.has((e as NodeJS.ErrnoException).code ?? '') || attempt >= RENAME_TRIES) {
+        fs.rmSync(tmp, { force: true });
+        throw e;
+      }
+      wait(attempt * 10);
+    }
+  }
 }
 
 export function readJson<T>(file: string, fallback: T): T {
