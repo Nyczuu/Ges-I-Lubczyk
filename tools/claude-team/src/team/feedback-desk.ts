@@ -4,8 +4,8 @@ import type { RouterDeps } from '../router.ts';
 import type { ChangeProposal, FeedbackSession, Message, Persona, Ticket } from '../types.ts';
 import { splitMention } from './mention.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
-import { isOpenQuestionToYou } from './questions.ts';
-import { Conflict, type DeskHost, type PostTeamResult } from './ticket-router.ts';
+import { deliverTeamMessage, openQuestionFor } from './delivery.ts';
+import { BadRequest, Conflict, type DeskHost, type PostTeamResult } from './ticket-router.ts';
 
 export const FEEDBACK_TURN_CAP = 16;
 /** Rounds the subject persona takes part in before HR has to propose or close. */
@@ -59,10 +59,11 @@ export class FeedbackDesk {
   }
 
   /** Opens a session about `personaId` from the developer's feedback and wakes HR. */
-  start(personaId: string, text: string): FeedbackSession {
+  start(personaId: string, rawText: string): FeedbackSession {
     const subject = this.persona(personaId);
     if (!subject) throw new NotFound(personaId);
-    if (text.length < 1 || text.length > MAX_FEEDBACK) throw new Error(`feedback must be 1 to ${MAX_FEEDBACK} characters`);
+    const text = rawText.trim();
+    if (text.length < 1 || text.length > MAX_FEEDBACK) throw new BadRequest(`feedback must be 1 to ${MAX_FEEDBACK} characters`);
     const hr = this.d.personas.find((p) => p.role === 'HR');
     if (!hr) throw new Conflict('hire an HR persona first');
     if (hr.id === subject.id) throw new Conflict(`${hr.name} runs the feedback sessions and cannot be their subject`);
@@ -77,8 +78,7 @@ export class FeedbackDesk {
   developerMessage(session: FeedbackSession, text: string, replyTo?: string): Message {
     if (!isLive(session)) throw new Conflict(`${session.key} is ${session.status}`);
     const log = this.d.log.list(session.id);
-    const ref = replyTo ? log.find((m) => m.id === replyTo) : undefined;
-    const question = ref && isOpenQuestionToYou(ref, log) && this.inSession(session, ref.author) ? ref : undefined;
+    const question = openQuestionFor(log, replyTo, (id) => this.inSession(session, id));
 
     let to = session.hr;
     let body = text;
@@ -119,28 +119,17 @@ export class FeedbackDesk {
 
     const to = v.message.to && v.message.to !== 'you' ? this.persona(v.message.to) : undefined;
     if (to?.id === session.persona) {
-      const spoken = log.filter((m) => m.kind === 'team' && m.author === session.persona).length;
-      if (spoken >= MAX_SUBJECT_MESSAGES) return { ok: false, status: 403, error: TWO_ROUNDS };
+      // The limit binds what HR sends to the subject: team messages from HR already addressed to it.
+      const sent = log.filter((m) => m.kind === 'team' && m.author === session.hr && m.to === session.persona).length;
+      if (sent >= MAX_SUBJECT_MESSAGES) return { ok: false, status: 403, error: TWO_ROUNDS };
     }
 
-    const message = this.host.post(v.message);
-    const target = message.to && message.to !== 'you' ? this.persona(message.to) : undefined;
-    if (target) {
-      const question = message.replyTo ? log.find((m) => m.id === message.replyTo) : undefined;
-      this.host.enqueue(target, channel, renderForInput(message, { personas: this.d.personas, ticket: this.asTicket(session), question }));
-    }
-    if (message.type === 'question' && message.to === 'you') {
-      if (message.escalatedFrom) {
-        this.host.post({
-          channel, author: 'system', kind: 'system',
-          text: `Escalated to you after two rounds between ${persona.name} and ${this.name(message.escalatedFrom)}.`,
-        });
-      }
-      this.host.post({
-        channel: `dm-${session.hr}`, author: 'system', kind: 'status',
-        text: `${persona.name} asks you in ${session.key}: ${message.text.slice(0, 120)}`,
-      });
-    }
+    const { message } = deliverTeamMessage(this.host, {
+      ticket: this.asTicket(session), author: persona, log, message: v.message,
+      mirror: (_t, asker, text) => this.host.post({
+        channel: `dm-${session.hr}`, author: 'system', kind: 'status', text: `${asker} asks you in ${session.key}: ${text.slice(0, 120)}`,
+      }),
+    });
     return { ok: true, message, escalated: message.escalatedFrom !== undefined };
   }
 
@@ -163,6 +152,8 @@ export class FeedbackDesk {
   close(author: string, channel: string, reason: unknown): CloseResult {
     const session = this.ownLive(author, channel);
     if (!session) return { ok: false, status: 403, error: 'only HR can close its own open feedback session' };
+    // A pending change card stays the developer's to apply, edit or drop.
+    if (session.status !== 'open') return { ok: false, status: 403, error: `${session.key} is ${session.status}; the developer decides its change card` };
     if (typeof reason !== 'string' || reason.trim() === '' || /[\r\n]/.test(reason) || reason.length > MAX_REASON) {
       return { ok: false, status: 400, error: `reason must be a single line of 1 to ${MAX_REASON} characters` };
     }

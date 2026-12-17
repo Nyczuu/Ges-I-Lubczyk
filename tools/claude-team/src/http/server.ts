@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
 import { applyPersonaEdit, UnsupportedLayout, validatePersonaEdit } from '../personas-edit.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
+import { BadRequest } from '../team/ticket-router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import { validateToolRequest, type ApprovalStore } from '../state/approvals.ts';
 import type { ChannelLog } from '../state/channels.ts';
@@ -491,6 +492,7 @@ export function createServer(deps: ServerDeps): http.Server {
       if (e instanceof Forbidden) return send(res, 403, { error: e.message });
       if (e instanceof Conflict || e instanceof GitError) return send(res, 409, { error: e.message });
       if (e instanceof NotFound) return send(res, 404, { error: e.message });
+      if (e instanceof BadRequest) return send(res, 400, { error: e.message });
       if (e instanceof HttpError) {
         if (e.status === 413) res.setHeader('connection', 'close');
         return send(res, e.status, { error: e.message });

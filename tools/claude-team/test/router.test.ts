@@ -1879,21 +1879,51 @@ test('an invalid proposal posts nothing', async () => {
 test('HR closes without a change', async () => {
   const s = feedbackSetup();
   await s.router.idle();
-  const p = s.router.proposeChange('hania', 'fb-001', fbProposal);
-  assert.ok(p.ok);
-  if (!p.ok) return;
   assert.equal(s.router.closeFeedback('bartek', 'fb-001', 'nope').ok, false);
   assert.equal(s.router.closeFeedback('hania', 'fb-001', 'two\nlines').ok, false);
   assert.equal(s.router.closeFeedback('hania', 'fb-001', '').ok, false);
   const r = s.router.closeFeedback('hania', 'fb-001', 'it maps to no knob');
   assert.ok(r.ok);
   assert.equal(s.feedback.get('fb-001')!.status, 'closed');
-  assert.equal(s.feedback.getProposal(p.proposal.id)!.status, 'superseded');
   const last = s.log.list('fb-001').at(-1)!;
   assert.deepEqual([last.author, last.kind, last.text], ['system', 'status', 'No change: it maps to no knob']);
   assert.equal((s.events.findLast((e) => e.type === 'feedback') as { session: { status: string } }).session.status, 'closed');
   assert.deepEqual(s.router.closeFeedback('hania', 'fb-001', 'again').ok, false);
   assert.equal(s.router.postTeam('bartek', 'fb-001', { type: 'status', text: 'late' }).ok, false);
+});
+
+test('HR cannot close a session whose change card is pending', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const p = s.router.proposeChange('hania', 'fb-001', fbProposal);
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  const r = s.router.closeFeedback('hania', 'fb-001', 'changed my mind');
+  assert.deepEqual(r.ok ? null : r.status, 403);
+  assert.equal(s.feedback.get('fb-001')!.status, 'proposed');
+  assert.equal(s.feedback.getProposal(p.proposal.id)!.status, 'pending');
+});
+
+test('the two-round limit binds HR questions sent before any answer', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const runs = s.calls.length;
+  const ask = (n: number) => s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: `Q${n}`, blocking: true });
+  assert.ok(ask(1).ok);
+  assert.ok(ask(2).ok);
+  const stored = s.log.list('fb-001').length;
+  const third = ask(3);
+  assert.deepEqual(third, { ok: false, status: 403, error: 'two rounds are done; propose the change with propose_change or close with close_feedback' });
+  assert.equal(s.log.list('fb-001').length, stored);
+  await s.router.idle();
+  assert.equal(s.calls.length - runs, 2);
+});
+
+test('feedback text is trimmed and must not be blank or over 1000 characters', () => {
+  const s = setup(() => ({}));
+  assert.throws(() => s.router.startFeedback('bartek', '   '), (e) => (e as Error).name === 'BadRequest');
+  assert.throws(() => s.router.startFeedback('bartek', 'x'.repeat(1001)), (e) => (e as Error).name === 'BadRequest');
+  assert.equal(s.router.startFeedback('bartek', '  padded  ').feedback, 'padded');
 });
 
 test('HR reads only the subject persona\'s channels, only while the session is open', async () => {

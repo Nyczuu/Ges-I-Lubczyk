@@ -932,13 +932,16 @@ test('internal feedback routes: messages, proposals, close, reads and questions'
     assert.equal(card.status, 201);
     assert.equal(((await card.json()) as { proposal: { status: string } }).proposal.status, 'pending');
 
-    const close = (persona: string, reason: unknown) => t.call('POST', '/internal/feedback-close', { persona, channel: 'fb-001', reason });
+    // A session with a pending card cannot be closed by HR.
+    assert.equal((await t.call('POST', '/internal/feedback-close', { persona: 'hania', channel: 'fb-001', reason: 'x' })).status, 403);
+
+    await t.call('POST', '/api/feedback', { persona: 'kasia', text: 'Late again.' });
+    const close = (persona: string, reason: unknown) => t.call('POST', '/internal/feedback-close', { persona, channel: 'fb-002', reason });
     assert.equal((await close('bartek', 'x')).status, 403);
     assert.equal((await close('hania', '')).status, 400);
     assert.equal((await close('hania', 'maps to no knob')).status, 200);
     assert.equal((await close('hania', 'again')).status, 403);
-    assert.equal((await read('hania', 'dm-bartek')).status, 403);
-    assert.equal((await t.call('POST', '/api/channels/fb-001/messages', { text: 'late' })).status, 409);
-    assert.deepEqual(await (await t.call('GET', '/api/questions?status=open')).json(), []);
+    assert.equal((await read('hania', 'dm-kasia')).status, 403);
+    assert.equal((await t.call('POST', '/api/channels/fb-002/messages', { text: 'late' })).status, 409);
   } finally { await t.close(); }
 });

@@ -3,6 +3,7 @@ import { NotFound } from '../state/agreements.ts';
 import { inImplementation, isActive, nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Message, Persona, Ticket } from '../types.ts';
+import { deliverTeamMessage, openQuestionFor } from './delivery.ts';
 import { splitMention } from './mention.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
 import { isCapCard, isOpenQuestionToYou } from './questions.ts';
@@ -20,6 +21,14 @@ export class Conflict extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'Conflict';
+  }
+}
+
+/** The request itself is malformed (HTTP 400). */
+export class BadRequest extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BadRequest';
   }
 }
 
@@ -139,7 +148,7 @@ export class TicketDesk {
     if (ref?.card === 'gate' && isOpenQuestionToYou(ref, log) && ticket.status === 'ready-for-gate') {
       this.emitTicket(this.d.tickets.setStatus(ticket.id, 'open'));
     }
-    const question = ref && isOpenQuestionToYou(ref, log) && this.persona(ref.author) ? ref : undefined;
+    const question = openQuestionFor(log, replyTo, (id) => this.persona(id) !== undefined);
 
     let to = ticket.members[0]!;
     let body = text;
@@ -192,21 +201,11 @@ export class TicketDesk {
     }
 
     // A root question is stored without `thread`; threadOf() reads it as its own id.
-    const message = this.host.post(v.message);
-    let current = ticket;
-    const target = message.to && message.to !== 'you' ? this.persona(message.to) : undefined;
-    if (target) {
-      current = this.join(current, target.id);
-      const question = message.replyTo ? log.find((m) => m.id === message.replyTo) : undefined;
-      this.host.enqueue(target, channel, renderForInput(message, { personas: this.d.personas, ticket: current, question }));
-    }
-
-    if (message.type === 'question' && message.to === 'you') {
-      if (message.escalatedFrom) {
-        this.system(channel, 'system', `Escalated to you after two rounds between ${persona.name} and ${this.name(message.escalatedFrom)}.`);
-      }
-      this.mirror(current, persona.name, message.text);
-    }
+    const { message, ticket: current } = deliverTeamMessage(this.host, {
+      ticket, author: persona, log, message: v.message,
+      join: (target) => this.join(ticket, target.id),
+      mirror: (t, asker, text) => this.mirror(t, asker, text),
+    });
 
     // Only an open ticket not yet approved goes to the gate; a held or approved one keeps its state.
     if (message.type === 'status' && author === current.members[0] && message.text.startsWith(READY_FOR_GATE)
