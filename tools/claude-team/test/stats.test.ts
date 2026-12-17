@@ -85,14 +85,20 @@ test('the pre-compaction history keeps the newest 50 across compactions', () => 
   assert.equal(s.noteQuestion('bartek', 'c', 'dd19x ee19x ff19x'), true);
 });
 
-test('a corrupt stats file reads as empty, and recording over it works', () => {
+test('a corrupt stats file reads as empty, is logged once and kept aside, and recording over it works', (t) => {
   const f = file();
   fs.writeFileSync(f, '{not json');
+  const err = t.mock.method(console, 'error', () => {});
   const s = new StatsStore(f);
   assert.deepEqual(s.all(), []);
   assert.equal(s.get('bartek').turns, 0);
   s.turn('bartek');
   assert.equal(s.get('bartek').turns, 1);
+  assert.equal(err.mock.callCount(), 1);
+  assert.match(String(err.mock.calls[0]!.arguments[0]), /stats\.json/);
+  const aside = fs.readdirSync(path.dirname(f)).filter((n) => n.startsWith('stats.json.corrupt-'));
+  assert.equal(aside.length, 1);
+  assert.equal(fs.readFileSync(path.join(path.dirname(f), aside[0]!), 'utf8'), '{not json');
 });
 
 test('a failed write never throws: mutators are best-effort and log once', (t) => {
@@ -108,4 +114,22 @@ test('a failed write never throws: mutators are best-effort and log once', (t) =
   assert.equal(s.noteQuestion('bartek', 'gil-001', Q), false);
   assert.equal(err.mock.callCount(), 1);
   assert.deepEqual(s.all(), []);
+});
+
+test('after a successful write a new failure is logged again', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stats-'));
+  const sub = path.join(dir, 'sub');
+  const s = new StatsStore(path.join(sub, 'stats.json'));
+  const err = t.mock.method(console, 'error', () => {});
+  fs.writeFileSync(sub, 'a file, not a folder');
+  s.turn('bartek');
+  s.turn('bartek');
+  assert.equal(err.mock.callCount(), 1);
+  fs.rmSync(sub);
+  s.turn('bartek');
+  assert.equal(s.get('bartek').turns, 1);
+  fs.rmSync(sub, { recursive: true });
+  fs.writeFileSync(sub, 'a file, not a folder');
+  s.turn('bartek');
+  assert.equal(err.mock.callCount(), 2);
 });

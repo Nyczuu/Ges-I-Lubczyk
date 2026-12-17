@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { PersonaStatsRecord } from '../types.ts';
 import { readJson, writeJsonAtomic } from './atomic.ts';
 
@@ -25,12 +26,23 @@ export class StatsStore {
     this.file = file;
   }
 
-  /** The file's records and history; a missing, unreadable or corrupt file reads as empty. */
+  /** Logs one line until the next successful write; stats problems must not flood the console. */
+  private warn(text: string): void {
+    if (!this.warned) console.error(`claude-team: ${text}`);
+    this.warned = true;
+  }
+
+  /**
+   * The file's records and history; a missing, unreadable or corrupt file reads as empty. A file that exists but
+   * cannot be read is logged and moved aside to `<file>.corrupt-<ms>` (best effort) before a write replaces it.
+   */
   private read(): Doc {
     let raw: unknown;
     try {
       raw = readJson<unknown>(this.file, {});
-    } catch {
+    } catch (e) {
+      this.warn(`could not read ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
+      try { fs.renameSync(this.file, `${this.file}.corrupt-${Date.now()}`); } catch { /* best effort */ }
       return { records: [], history: [] };
     }
     const o = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Partial<Doc>;
@@ -39,7 +51,7 @@ export class StatsStore {
   private blank = (persona: string): PersonaStatsRecord =>
     ({ persona, turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0 });
 
-  /** Best effort: stats never stop a turn or a delivery, so a failed write is logged once and dropped. */
+  /** Best effort: stats never stop a turn or a delivery, so a failed write is logged (once per failure run) and dropped. */
   private update(persona: string, fn: (r: PersonaStatsRecord) => void, more?: (d: Doc) => void): boolean {
     try {
       const d = this.read();
@@ -48,10 +60,10 @@ export class StatsStore {
       fn(r);
       more?.(d);
       writeJsonAtomic(this.file, d);
+      this.warned = false;
       return true;
     } catch (e) {
-      if (!this.warned) console.error(`claude-team: could not record stats: ${e instanceof Error ? e.message : String(e)}`);
-      this.warned = true;
+      this.warn(`could not record stats: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
   }
