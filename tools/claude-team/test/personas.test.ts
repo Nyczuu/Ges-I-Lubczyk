@@ -105,15 +105,24 @@ test('WebSearch and WebFetch are for the R&D role only', () => {
   assert.throws(() => parsePersona(qa, 'x.md'), /^Error: x\.md: invalid tools: WebSearch and WebFetch are for the R&D role only$/);
   const pattern = good.replace('tools: [Read]', 'tools: [Read, "WebFetch(domain:github.com)"]');
   assert.throws(() => parsePersona(pattern, 'x.md'), /invalid tools: WebSearch and WebFetch are for the R&D role only/);
-  const rnd = good.replace('role: Dev', 'role: R&D').replace('tools: [Read]', 'tools: [Read, WebSearch, WebFetch]');
-  assert.deepEqual(parsePersona(rnd, 'x.md').tools, ['Read', 'WebSearch', 'WebFetch']);
+  const rnd = good.replace('role: Dev', 'role: R&D').replace('tools: [Read]', 'tools: [WebSearch, WebFetch]');
+  assert.deepEqual(parsePersona(rnd, 'x.md').tools, ['WebSearch', 'WebFetch']);
+});
+
+test('a persona with WebSearch or WebFetch may hold no other tool', () => {
+  for (const tools of ['[Read, WebSearch, WebFetch]', '[WebFetch, Grep]', '["Bash(npm test:*)", WebSearch]']) {
+    const rnd = good.replace('role: Dev', 'role: R&D').replace('tools: [Read]', `tools: ${tools}`);
+    assert.throws(() => parsePersona(rnd, 'x.md'), /^Error: x\.md: invalid tools: a persona with WebSearch or WebFetch may hold no other tool$/, tools);
+  }
+  const one = good.replace('role: Dev', 'role: R&D').replace('tools: [Read]', 'tools: [WebSearch]');
+  assert.deepEqual(parsePersona(one, 'x.md').tools, ['WebSearch']);
 });
 
 test('rafal and marta parse with the scouting setup', () => {
   const ps = loadPersonas('personas');
   const rafal = ps.find((p) => p.id === 'rafal')!;
   assert.deepEqual([rafal.name, rafal.role, rafal.model, rafal.effort], ['Rafał', 'R&D', 'sonnet', 'medium']);
-  assert.deepEqual(rafal.tools, ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']);
+  assert.deepEqual(rafal.tools, ['WebSearch', 'WebFetch']);
   assert.deepEqual(rafal.uses, ['.claude/skills', '.claude/agents', 'Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md']);
   assert.deepEqual(rafal.traits, { plan: 'none', selfReview: 'none', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 20, maxActiveTickets: 3 });
   assert.ok(rafal.duties.includes('Never installs anything'));

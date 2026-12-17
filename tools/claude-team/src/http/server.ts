@@ -221,7 +221,7 @@ export function createServer(deps: ServerDeps): http.Server {
         if (channel !== `dm-${persona.id}` && !ticketOf(channel)?.members.includes(persona.id)) {
           throw new HttpError(403, 'not a member');
         }
-        const bad = validateToolRequest(b.tool);
+        const bad = validateToolRequest(b.tool, { holder: persona });
         if (bad) throw new HttpError(400, bad);
         const tool = b.tool as string;
         const why = field(b.why, 'why');

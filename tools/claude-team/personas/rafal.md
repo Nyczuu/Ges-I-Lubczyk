@@ -4,7 +4,7 @@ name: Rafał
 role: R&D
 model: sonnet
 effort: medium
-tools: [Read, Grep, Glob, WebSearch, WebFetch]
+tools: [WebSearch, WebFetch]
 uses:
   - .claude/skills
   - .claude/agents

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Approval } from '../types.ts';
+import { isWebTool } from '../personas.ts';
 import { readJson, writeJsonAtomic } from './atomic.ts';
 import { AlreadyDecided, NotFound } from './agreements.ts';
 
@@ -28,8 +29,12 @@ const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit']);
 const outsideRepo = (pattern: string): boolean =>
   /^[/~\\]/.test(pattern) || /^[A-Za-z]:/.test(pattern) || pattern.split(/[/\\]/).includes('..');
 
-/** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
-export function validateToolRequest(tool: unknown, opts?: { hiring?: boolean }): string | null {
+/**
+ * The error text for a tool request the developer must never be asked to grant, or null when it may be asked.
+ * `holder` is the persona asking: one that holds a web tool is granted nothing else.
+ */
+export function validateToolRequest(tool: unknown, opts?: { hiring?: boolean; holder?: { name: string; tools: string[] } }): string | null {
+  if (opts?.holder?.tools.some(isWebTool)) return `${opts.holder.name} reads the web and gets no other tools`;
   if (typeof tool !== 'string' || tool.length > MAX_TOOL || !PRINTABLE_ASCII.test(tool) || !TOOL.test(tool)) {
     return 'tool must be a built-in tool name, optionally with a (pattern)';
   }

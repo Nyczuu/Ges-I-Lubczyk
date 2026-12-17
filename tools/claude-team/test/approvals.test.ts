@@ -26,6 +26,14 @@ test('approval store round-trips; granted returns approved tools only', () => {
   assert.throws(() => s.decide('nope', 'approved'), NotFound);
 });
 
+test('a persona holding a web tool is granted nothing', () => {
+  const rafal = { name: 'Rafał', tools: ['WebSearch', 'WebFetch'] };
+  for (const tool of ['Read', 'Grep', 'Bash(npm test:*)', 'Edit(src/**)']) {
+    assert.equal(validateToolRequest(tool, { holder: rafal }), 'Rafał reads the web and gets no other tools', tool);
+  }
+  assert.equal(validateToolRequest('Read', { holder: { name: 'Bartek', tools: ['Read', 'Edit'] } }), null);
+});
+
 test('tool validation', () => {
   for (const ok of ['Bash(npm test:*)', 'Read', 'Edit(src/**)']) assert.equal(validateToolRequest(ok), null, ok);
   for (const bad of ['Bash(x)\nRead', 'mcp__team__open_ticket', 'bash(x)', '', 5, `Bash(${'x'.repeat(220)})`, 'Read(\u202Ex)', 'Read(\u00e9)']) {

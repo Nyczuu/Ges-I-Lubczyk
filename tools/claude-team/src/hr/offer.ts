@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { stringify } from 'yaml';
 import { validateToolRequest } from '../state/approvals.ts';
-import { ASKS_WHEN, EFFORTS, isWebTool, PLAN, SELF_REVIEW, TESTS, WEB_TOOLS_MESSAGE, WEB_TOOLS_ROLE } from '../personas.ts';
+import { ASKS_WHEN, EFFORTS, isWebTool, mixesWebTools, PLAN, SELF_REVIEW, TESTS, WEB_ONLY_MESSAGE, WEB_TOOLS_MESSAGE, WEB_TOOLS_ROLE } from '../personas.ts';
 import type { Candidate, MarketplacePlugin, Persona, PersonaDraft, SkillEntry } from '../types.ts';
 import { marketplaceInstall } from './marketplaces.ts';
 
@@ -69,6 +69,7 @@ function validateDraft(raw: unknown, existingIds: string[], errors: string[]): v
       const why = validateToolRequest(tool, { hiring: true });
       if (why) errors.push(`tool ${String(tool)}: ${why}`);
     }
+    if (mixesWebTools(raw.tools)) errors.push(`tools: ${WEB_ONLY_MESSAGE}`);
   }
 
   if (!list(raw.uses, 1, 12)) errors.push('uses must have 1-12 entries');

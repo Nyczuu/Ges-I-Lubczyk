@@ -205,8 +205,14 @@ test('a not-installed catalog plugin gets an install command', () => {
 test('WebSearch and WebFetch in a draft are for the R&D role only', () => {
   const e = errs({ candidates: [cand(draft({ tools: ['Read', 'WebSearch(x)'] })), two()[1]] });
   assert.ok(e.includes('candidate 1 (qa-two): tool WebSearch(x): WebSearch and WebFetch are for the R&D role only'));
-  const rnd = [cand(draft({ role: 'R&D', tools: ['Read', 'WebSearch', 'WebFetch'] })), cand(draft({ id: 'rnd-two', name: 'Basia', role: 'R&D', uses: ['test-engineer'] }))];
+  const rnd = [cand(draft({ role: 'R&D', tools: ['WebSearch', 'WebFetch'] })), cand(draft({ id: 'rnd-two', name: 'Basia', role: 'R&D', uses: ['test-engineer'] }))];
   assert.equal(validateCandidates({ candidates: rnd }, ctx).ok, true);
+});
+
+test('a draft with WebSearch or WebFetch may hold no other tool', () => {
+  const e = errs({ candidates: [cand(draft({ role: 'R&D', tools: ['Read', 'WebSearch', 'WebFetch'] })), cand(draft({ id: 'rnd-two', name: 'Basia', role: 'R&D', uses: ['test-engineer'] }))] });
+  assert.ok(e.includes('candidate 1 (qa-two): tools: a persona with WebSearch or WebFetch may hold no other tool'), e.join('\n'));
+  assert.equal(e.length, 1, e.join('\n'));
 });
 
 test('an R&D draft gets only the bare web tools; every other tool is still validated', () => {

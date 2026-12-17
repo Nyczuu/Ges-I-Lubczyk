@@ -650,6 +650,16 @@ test('direct-tasks route validates and notes to the PM', async () => {
   } finally { await t.close(); }
 });
 
+test('request_approval refuses every grant to a persona that reads the web', async () => {
+  const t = await setup();
+  try {
+    const r = await t.call('POST', '/internal/approvals', { persona: 'rafal', channel: 'dm-rafal', tool: 'Read', why: 'read the skills' });
+    assert.equal(r.status, 400);
+    assert.deepEqual(await r.json(), { error: 'Rafał reads the web and gets no other tools' });
+    assert.equal(t.approvals.pending().length, 0);
+  } finally { await t.close(); }
+});
+
 test('request_approval accepts a ticket the persona is a member of, refuses one it is not', async () => {
   const t = await setupTeam();
   try {

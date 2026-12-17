@@ -49,6 +49,16 @@ export function isWebTool(tool: string): boolean {
 
 export const WEB_TOOLS_ROLE = 'R&D';
 export const WEB_TOOLS_MESSAGE = 'WebSearch and WebFetch are for the R&D role only';
+export const WEB_ONLY_MESSAGE = 'a persona with WebSearch or WebFetch may hold no other tool';
+
+/**
+ * True when `tools` mixes a web tool with any other tool. A persona that reads the web holds nothing else, so what it
+ * reads can neither change the repo nor carry local files out through a fetched URL. Team MCP tools are not in `tools`.
+ */
+export function mixesWebTools(tools: unknown[]): boolean {
+  const web = tools.filter((t) => typeof t === 'string' && isWebTool(t)).length;
+  return web > 0 && web < tools.length;
+}
 
 export function parsePersona(text: string, file: string): Persona {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
@@ -87,6 +97,7 @@ export function parsePersona(text: string, file: string): Persona {
   const role = str(file, 'role', data.role);
   const tools = strList(file, 'tools', data.tools);
   if (role !== WEB_TOOLS_ROLE && tools.some(isWebTool)) fail(file, 'tools', WEB_TOOLS_MESSAGE);
+  if (mixesWebTools(tools)) fail(file, 'tools', WEB_ONLY_MESSAGE);
 
   const id = str(file, 'id', data.id);
   if (!/^[a-z0-9-]+$/.test(id)) fail(file, 'id', 'must match ^[a-z0-9-]+$');
