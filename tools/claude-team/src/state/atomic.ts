@@ -9,7 +9,7 @@ const blockFor = (ms: number): void => { Atomics.wait(new Int32Array(new SharedA
 /**
  * Write via temp file + rename so a crash never leaves a half-written file. A rename Windows refuses for a moment is
  * retried with a short, growing back-off (under 0.6 s in all); any other error, or the last refusal, is rethrown and
- * the temp file removed. `rename` and `wait` are test seams.
+ * the temp file removed. A failed write of the temp file removes it too. `rename` and `wait` are test seams.
  */
 export function writeTextAtomic(
   file: string, text: string,
@@ -19,7 +19,13 @@ export function writeTextAtomic(
   const wait = o.wait ?? blockFor;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
+  try {
+    fs.writeFileSync(tmp, text);
+  } catch (e) {
+    // A failed write (a full disk) can leave a partial temp file behind.
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
   for (let attempt = 1; ; attempt++) {
     try {
       rename(tmp, file);

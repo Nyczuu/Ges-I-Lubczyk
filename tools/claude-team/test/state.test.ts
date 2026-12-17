@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { repoId } from '../src/state/paths.ts';
 import { ChannelLog } from '../src/state/channels.ts';
-import { readJson, writeJsonAtomic } from '../src/state/atomic.ts';
+import { readJson, writeJsonAtomic, writeTextAtomic } from '../src/state/atomic.ts';
 import { NoteStore } from '../src/state/notes.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore, NotFound, AlreadyDecided } from '../src/state/agreements.ts';
@@ -184,4 +184,16 @@ test('restore puts a promoted agreement back to accepted and clears retiredBy', 
   assert.equal(Object.hasOwn(back, 'retiredBy'), false);
   assert.deepEqual(store.accepted('bartek').map((x) => x.id), [a.id]);
   assert.throws(() => store.restore('bartek', 'nope'), NotFound);
+});
+
+test('writeTextAtomic removes the temp file when the write itself fails', (t) => {
+  const dir = tmp();
+  const file = path.join(dir, 'x.json');
+  const real = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (f: fs.PathOrFileDescriptor, data: string) => {
+    real(f, data.slice(0, 2));
+    throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+  });
+  assert.throws(() => writeTextAtomic(file, 'hello'), /ENOSPC/);
+  assert.deepEqual(fs.readdirSync(dir), []);
 });
