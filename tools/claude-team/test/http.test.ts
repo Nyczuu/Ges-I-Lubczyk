@@ -13,6 +13,7 @@ import { AgreementStore } from '../src/state/agreements.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { createServer } from '../src/http/server.ts';
 import { Router } from '../src/router.ts';
+import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import type { Message } from '../src/types.ts';
@@ -249,7 +250,7 @@ test('static responses forbid framing', async () => {
 
 // ---- tickets and team messages (real Router, stubbed claude runs) ----
 
-async function setupTeam() {
+async function setupTeam(gitOverride?: TicketGit) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-team-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
@@ -257,8 +258,16 @@ async function setupTeam() {
   const agreements = new AgreementStore(p.memoryDir);
   const tickets = new TicketStore(p.ticketsFile);
   const emitter = new EventEmitter();
+  const git: TicketGit = gitOverride ?? {
+    create: (id) => {
+      const worktree = path.join(root, 'worktrees', id);
+      fs.mkdirSync(worktree, { recursive: true });
+      return { worktree, branch: `team/${id}`, base: 'develop' };
+    },
+    openDraftPr: () => Promise.reject(new Error('not used')),
+  };
   const router = new Router({
-    personas, log, sessions: new SessionMap(p.sessionsFile), agreements, tickets,
+    personas, log, sessions: new SessionMap(p.sessionsFile), agreements, tickets, git,
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -431,5 +440,18 @@ test('new routes demand the right token', async () => {
     assert.equal(internal.status, 401);
     const missing = await fetch(`${(await t.call('GET', '/api/tickets')).url}`.replace('/api/tickets', '/internal/tickets'), { method: 'POST' });
     assert.equal(missing.status, 401);
+  } finally { await t.close(); }
+});
+
+test('open ticket returns 409 on a git error', async () => {
+  const t = await setupTeam({
+    create: () => { throw new GitError('fatal: a branch named team/gil-001 already exists'); },
+    openDraftPr: () => Promise.reject(new Error('not used')),
+  });
+  try {
+    const r = await t.call('POST', '/internal/tickets', { persona: 'piotr', title: 'x' });
+    assert.equal(r.status, 409);
+    assert.match(((await r.json()) as { error: string }).error, /already exists/);
+    assert.deepEqual(t.tickets.list(), []);
   } finally { await t.close(); }
 });

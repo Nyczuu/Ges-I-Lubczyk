@@ -11,6 +11,7 @@ import { AgreementStore } from '../src/state/agreements.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
+import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { renderForInput } from '../src/team/messages.ts';
 import type { RunOptions, RunResult } from '../src/claude/runner.ts';
 import type { Message, TeamEvent } from '../src/types.ts';
@@ -20,7 +21,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
 
-function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number } = {}) {
+function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: TicketGit } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
@@ -35,15 +36,23 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number } = {}) 
     const r = await fake(o, calls.length);
     return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0, ...r };
   };
+  const git: TicketGit = opts.git ?? {
+    create: (id) => {
+      const worktree = path.join(root, 'worktrees', id);
+      fs.mkdirSync(worktree, { recursive: true });
+      return { worktree, branch: `team/${id}`, base: 'develop' };
+    },
+    openDraftPr: () => Promise.reject(new Error('not used')),
+  };
   const router = new Router({
-    personas, log, sessions, agreements, tickets,
+    personas, log, sessions, agreements, tickets, git,
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, tickets, events, calls, p };
+  return { router, log, sessions, agreements, tickets, events, calls, p, root, git };
 }
 
 test('queues turns per channel', async () => {
@@ -212,7 +221,7 @@ test('notes survive a router restart', async () => {
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, tickets: first.tickets,
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
-    mcpConfig: () => 'x.json',
+    git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
     bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000, emit: () => {},
   });
@@ -233,7 +242,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements,
     tickets: first.tickets, specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
-    mcpConfig: () => 'x.json',
+    git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
     bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000, emit: () => {},
   });
@@ -807,4 +816,48 @@ test('@mention is case-insensitive and tolerates a trailing comma or colon', asy
   await router.idle();
   assert.deepEqual([a, b, c].map((m) => [m.to, m.text]), [['ola', 'check the scope'], ['tomek', 'refine it'], ['ola', '']]);
   assert.deepEqual(calls.map(who).sort(), ['ola', 'ola', 'tomek']);
+});
+
+test('ticket turns run in the ticket worktree', async () => {
+  const { router, tickets, calls, root } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'Gift wrapping');
+  assert.equal(tickets.get(t.id)!.worktree, path.join(root, 'worktrees', 'gil-001'));
+  router.send(CH, 'go');
+  router.send('dm-bartek', 'hi');
+  await router.idle();
+  assert.equal(calls.find((c) => who(c) === 'piotr')!.cwd, path.join(root, 'worktrees', 'gil-001'));
+  assert.equal(calls.find((c) => who(c) === 'bartek')!.cwd, root);
+});
+
+test('open_ticket stores nothing when the worktree cannot be created', () => {
+  const git: TicketGit = {
+    create: () => { throw new GitError('fatal: a branch named team/gil-001 already exists'); },
+    openDraftPr: () => Promise.reject(new Error('not used')),
+  };
+  const { router, tickets } = setup(() => ({}), { git });
+  assert.throws(() => router.openTicket('piotr', 'Gift wrapping'), GitError);
+  assert.deepEqual(tickets.list(), []);
+});
+
+test('a ticket from before 2b runs in the repo root', async () => {
+  const { router, tickets, calls, root } = setup(() => ({}));
+  tickets.open({ key: 'GIL-001', title: 'Old', openedBy: 'piotr', turnCap: 60 });
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(calls[0].cwd, root);
+});
+
+test('missing worktree drops the turn with a line', async () => {
+  const { router, tickets, log, calls } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'Gift wrapping');
+  const wt = tickets.get(t.id)!.worktree!;
+  fs.rmSync(wt, { recursive: true });
+  router.send(CH, 'go');
+  await router.idle();
+  assert.equal(calls.length, 0);
+  const last = log.list(CH).at(-1)!;
+  assert.equal(last.author, 'system');
+  assert.equal(last.kind, 'system');
+  assert.equal(last.text, `Piotr could not start: the worktree ${wt} is missing.`);
+  assert.equal(tickets.get(t.id)!.turnsUsed, 0);
 });

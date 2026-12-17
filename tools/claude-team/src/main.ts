@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runTurn } from './claude/runner.ts';
+import { createTicketGit, resolveBase } from './git/ticket-git.ts';
 import { createServer } from './http/server.ts';
 import { mcpConfigFor } from './mcp/config.ts';
 import { loadPersonas } from './personas.ts';
@@ -28,6 +29,9 @@ const { values } = parseArgs({
     'turn-timeout-min': { type: 'string', default: '20' },
     'ticket-prefix': { type: 'string' },
     'ticket-turn-cap': { type: 'string', default: '60' },
+    base: { type: 'string' },
+    'push-remote': { type: 'string', default: 'origin' },
+    'pr-repo': { type: 'string' },
   },
 });
 
@@ -84,6 +88,12 @@ if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ticketPrefix === 'DM') {
   process.exit(1);
 }
 
+const base = resolveBase(repoRoot, values.base);
+const git = createTicketGit({
+  repoRoot, root: path.join(stateRoot, 'worktrees'), base,
+  pushRemote: values['push-remote'] ?? 'origin', prRepo: values['pr-repo'], gh: process.env.GH_BIN || 'gh',
+});
+
 // Filled in once the real port is known (port 0 is allowed).
 let api = '';
 
@@ -91,7 +101,7 @@ const router = new Router({
   personas, log, sessions, agreements, tickets, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
-  repoRoot,
+  repoRoot, git,
   mcpConfig: (persona, channel) => {
     fs.mkdirSync(paths.runDir, { recursive: true });
     const file = path.join(paths.runDir, `${persona}-${channel}.mcp.json`);
@@ -115,6 +125,7 @@ server.listen(port, '127.0.0.1', () => {
   const bound = (server.address() as { port: number }).port;
   api = `http://127.0.0.1:${bound}`;
   console.log(`claude-team: ${api}`);
+  console.log(`claude-team: base ${base}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

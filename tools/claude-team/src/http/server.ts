@@ -5,6 +5,7 @@ import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
+import { GitError } from '../git/ticket-git.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import type { ChannelLog } from '../state/channels.ts';
@@ -300,7 +301,7 @@ export function createServer(deps: ServerDeps): http.Server {
     route(req, res).catch((e: unknown) => {
       if (res.headersSent) { res.destroy(); return; }
       if (e instanceof Forbidden) return send(res, 403, { error: e.message });
-      if (e instanceof Conflict) return send(res, 409, { error: e.message });
+      if (e instanceof Conflict || e instanceof GitError) return send(res, 409, { error: e.message });
       if (e instanceof NotFound) return send(res, 404, { error: e.message });
       if (e instanceof HttpError) {
         if (e.status === 413) res.setHeader('connection', 'close');

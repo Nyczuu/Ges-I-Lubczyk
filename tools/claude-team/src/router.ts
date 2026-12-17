@@ -3,6 +3,7 @@ import path from 'node:path';
 import { buildArgs } from './claude/args.ts';
 import type { runTurn } from './claude/runner.ts';
 import { buildSystemPrompt, compactInstruction } from './prompt.ts';
+import type { TicketGit } from './git/ticket-git.ts';
 import type { AgreementStore } from './state/agreements.ts';
 import type { ChannelLog } from './state/channels.ts';
 import { NoteStore } from './state/notes.ts';
@@ -27,6 +28,7 @@ export interface RouterDeps {
   runDir: string;
   notesFile: string;
   repoRoot: string;
+  git: TicketGit;
   mcpConfig: (persona: string, channel: string) => string;
   run: typeof runTurn;
   bin: string;
@@ -146,6 +148,14 @@ export class Router {
     const d = this.deps;
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
+    const cwd = ticket?.worktree ?? d.repoRoot;
+    if (ticket?.worktree && !fs.existsSync(cwd)) {
+      this.post({
+        channel, author: 'system', kind: 'system',
+        text: `${persona.name} could not start: the worktree ${cwd} is missing.`,
+      });
+      return;
+    }
     d.emit({ type: 'status', persona: persona.id, channel, status: 'working' });
     const logStart = ticket ? d.log.list(channel).length : 0;
     const promptFile = path.join(d.runDir, `${persona.id}-${channel}.prompt.md`);
@@ -167,7 +177,7 @@ export class Router {
           persona, sessionId: s.sessionId, started: s.started, promptFile,
           mcpConfigFile: d.mcpConfig(persona.id, channel),
         }),
-        cwd: d.repoRoot,
+        cwd,
         input: text,
         maxTurns: persona.traits.turnsPerTask,
         timeoutMs: d.turnTimeoutMs,
