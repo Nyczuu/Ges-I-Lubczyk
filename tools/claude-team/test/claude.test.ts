@@ -46,7 +46,7 @@ test('first turn uses session-id, later resume', () => {
   const i = first.indexOf('--allowedTools');
   assert.deepEqual(first.slice(i + 1), [
     'Read', 'Grep', 'Bash(dotnet build:*)',
-    'mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel',
+    'mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval',
   ]);
   // --tools limits the built-in tools to the persona's own (patterns stripped, de-duplicated) plus TodoWrite.
   assert.equal(first[first.indexOf('--tools') + 1], 'Read,Grep,Bash,TodoWrite');
@@ -160,7 +160,7 @@ test('a throwing onEvent consumer does not crash the runner', async () => {
 });
 
 test('PM gets open_ticket, others do not', () => {
-  const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel'];
+  const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval'];
   assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket', 'mcp__team__open_draft_pr']);
   assert.deepEqual(teamTools({ ...persona, role: 'PO' }), common);
   assert.deepEqual(teamTools(persona), common);
@@ -187,4 +187,16 @@ test('team tools by role', () => {
   assert.ok(teamTools({ ...persona, role: 'Developer' }).includes('mcp__team__declare_files'));
   assert.ok(!teamTools({ ...persona, role: 'PM' }).includes('mcp__team__declare_files'));
   assert.ok(!teamTools({ ...persona, role: 'QA' }).includes('mcp__team__declare_files'));
+  for (const role of ['PM', 'Developer', 'QA']) assert.ok(teamTools({ ...persona, role }).includes('mcp__team__request_approval'));
+});
+
+test('extraTools join --allowedTools and their stripped names join --tools', () => {
+  const base = { persona, sessionId: 's', started: false, promptFile: 'p', mcpConfigFile: 'm' };
+  const args = buildArgs({ ...base, extraTools: ['Bash(npm test:*)', 'WebFetch'] });
+  assert.ok(args.slice(args.indexOf('--allowedTools') + 1).includes('Bash(npm test:*)'));
+  const tools = args[args.indexOf('--tools') + 1].split(',');
+  assert.ok(tools.includes('WebFetch'));
+  assert.ok(tools.includes('Bash'));
+  assert.equal(new Set(tools).size, tools.length);
+  assert.deepEqual(buildArgs(base), buildArgs({ ...base, extraTools: [] }));
 });

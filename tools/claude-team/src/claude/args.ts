@@ -6,6 +6,8 @@ export interface ArgsInput {
   started: boolean;
   promptFile: string;
   mcpConfigFile: string;
+  /** Tools the developer approved for this persona in this channel. */
+  extraTools?: string[];
 }
 
 /** MCP tools every persona gets; the PM additionally opens tickets and its draft PR, and the Developer declares files. */
@@ -14,6 +16,7 @@ export function teamTools(p: Persona): string[] {
     'mcp__team__propose_agreement',
     'mcp__team__post_message',
     'mcp__team__read_channel',
+    'mcp__team__request_approval',
     ...(p.role === 'PM' ? ['mcp__team__open_ticket', 'mcp__team__open_draft_pr'] : []),
     ...(p.role === 'Developer' ? ['mcp__team__declare_files'] : []),
   ];
@@ -24,8 +27,8 @@ export function teamTools(p: Persona): string[] {
  * de-duplicated, plus TodoWrite. `--allowedTools` only pre-approves; this is what makes the list a real limit.
  * MCP tools are not built-ins and stay in `--allowedTools` only.
  */
-export function builtinTools(p: Persona): string[] {
-  const names = p.tools.map((t) => t.replace(/\(.*\)$/s, '').trim()).filter((t) => !t.startsWith('mcp__'));
+export function builtinTools(p: Persona, extra: string[] = []): string[] {
+  const names = [...p.tools, ...extra].map((t) => t.replace(/\(.*\)$/s, '').trim()).filter((t) => !t.startsWith('mcp__'));
   return [...new Set([...names, 'TodoWrite'])];
 }
 
@@ -38,9 +41,9 @@ export function buildArgs(o: ArgsInput): string[] {
     '--append-system-prompt-file', o.promptFile,
     '--model', o.persona.model, '--effort', o.persona.effort,
     '--permission-mode', 'dontAsk',
-    '--tools', builtinTools(o.persona).join(','),
+    '--tools', builtinTools(o.persona, o.extraTools).join(','),
     '--mcp-config', o.mcpConfigFile, '--strict-mcp-config',
     // Each tool is its own argv entry: tools contain spaces, e.g. "Bash(dotnet build:*)".
-    '--allowedTools', ...o.persona.tools, ...teamTools(o.persona),
+    '--allowedTools', ...o.persona.tools, ...(o.extraTools ?? []), ...teamTools(o.persona),
   ];
 }

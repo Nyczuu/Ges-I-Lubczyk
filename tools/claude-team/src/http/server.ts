@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
+import { TOOL, validWhy, type ApprovalStore } from '../state/approvals.ts';
 import type { ChannelLog } from '../state/channels.ts';
 import type { TicketStore } from '../state/tickets.ts';
 import { isCapCard, isOpenQuestionToYou } from '../team/questions.ts';
@@ -20,6 +21,7 @@ export interface ServerDeps {
   personas: Persona[];
   log: ChannelLog;
   agreements: AgreementStore;
+  approvals: ApprovalStore;
   router: Router;
   tickets: TicketStore;
   uiDir: string | null;
@@ -197,6 +199,24 @@ export function createServer(deps: ServerDeps): http.Server {
         emit({ type: 'agreement', agreement });
         return send(res, 201, agreement);
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'approvals') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const channel = typeof b.channel === 'string' ? b.channel : '';
+        if (channel !== `dm-${persona.id}` && !ticketOf(channel)?.members.includes(persona.id)) {
+          throw new HttpError(403, 'not a member');
+        }
+        if (typeof b.tool !== 'string' || !TOOL.test(b.tool)) throw new HttpError(400, 'tool must be a built-in tool name, optionally with a (pattern)');
+        if (!validWhy(b.why)) throw new HttpError(400, `why must be a non-empty single-line string of at most ${MAX_FIELD} characters`);
+        const approval = deps.approvals.request({ persona: persona.id, channel, tool: b.tool, why: b.why });
+        const message = deps.log.append({
+          channel, author: persona.id, kind: 'approval', text: approval.tool, why: approval.why, approvalId: approval.id,
+        });
+        emit({ type: 'message', message });
+        emit({ type: 'approval', approval });
+        return send(res, 201, approval);
+      }
       if (method === 'POST' && seg.length === 2 && seg[1] === 'messages') {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
@@ -307,6 +327,25 @@ export function createServer(deps: ServerDeps): http.Server {
     if (method === 'GET' && seg.length === 2 && seg[1] === 'agreements') {
       if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
       return send(res, 200, deps.agreements.pending());
+    }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'approvals') {
+      if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.approvals.pending());
+    }
+    if (method === 'POST' && seg.length === 3 && seg[1] === 'approvals') {
+      if (!UUID.test(seg[2]!)) return send(res, 404, { error: 'unknown approval' });
+      const decision = object(await readBody(req)).decision;
+      if (decision !== 'approved' && decision !== 'denied') throw new HttpError(400, 'decision must be approved or denied');
+      try {
+        const approval = deps.approvals.decide(seg[2]!, decision);
+        emit({ type: 'approval', approval });
+        deps.router.noteApproval(approval);
+        return send(res, 200, approval);
+      } catch (e) {
+        if (e instanceof NotFound) throw new HttpError(404, 'unknown approval');
+        if (e instanceof AlreadyDecided) throw new HttpError(409, 'approval already decided');
+        throw e;
+      }
     }
     if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'agreements') {
       if (!personaById(seg[2])) return send(res, 404, { error: 'unknown persona' });

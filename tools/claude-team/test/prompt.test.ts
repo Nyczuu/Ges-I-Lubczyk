@@ -108,7 +108,7 @@ test('renders identity, character, duties and harness pointers in order', () => 
 test('team protocol text is exact', () => {
   const prompt = buildSystemPrompt(persona('kasia'), []);
   assert.ok(prompt.endsWith(
-    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete.',
+    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool.',
   ));
 });
 
@@ -161,4 +161,9 @@ test('team section lists every persona, marks you, and names the ticket members'
   const dmPrompt = buildSystemPrompt(persona('ola'), [], { digest: '- none', team: personas });
   assert.ok(dmPrompt.includes(`## Team\n${roster}\n\n## Agreements in force`));
   assert.ok(!dmPrompt.includes('Members of'));
+});
+
+test('team protocol names request_approval', () => {
+  const prompt = buildSystemPrompt(persona('kasia'), []);
+  assert.ok(prompt.includes('If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool.'));
 });

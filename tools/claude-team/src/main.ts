@@ -13,6 +13,7 @@ import { mcpConfigFor } from './mcp/config.ts';
 import { loadPersonas } from './personas.ts';
 import { Router } from './router.ts';
 import { AgreementStore } from './state/agreements.ts';
+import { ApprovalStore } from './state/approvals.ts';
 import { ChannelLog } from './state/channels.ts';
 import { repoId, statePaths } from './state/paths.ts';
 import { SessionMap } from './state/sessions.ts';
@@ -79,6 +80,7 @@ const emit = (e: TeamEvent): void => { emitter.emit('event', e); };
 const log = new ChannelLog(paths.channelsDir);
 const sessions = new SessionMap(paths.sessionsFile);
 const agreements = new AgreementStore(paths.memoryDir);
+const approvals = new ApprovalStore(paths.approvalsFile);
 const tickets = new TicketStore(paths.ticketsFile);
 const specsDir = path.join(repoRoot, 'Docs', 'Specs');
 // `DM` is reserved: a ticket channel id such as `dm-001` would collide with the `dm-<persona>` direct channels.
@@ -98,7 +100,7 @@ const git = createTicketGit({
 let api = '';
 
 const router = new Router({
-  personas, log, sessions, agreements, tickets, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,
@@ -116,7 +118,7 @@ const router = new Router({
   emit,
 });
 
-const server = createServer({ token, internalToken, personas, log, agreements, router, tickets, uiDir, emitter });
+const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, uiDir, emitter });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);

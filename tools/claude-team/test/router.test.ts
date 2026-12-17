@@ -8,6 +8,7 @@ import { loadPersonas } from '../src/personas.ts';
 import { ChannelLog } from '../src/state/channels.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
+import { ApprovalStore } from '../src/state/approvals.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
@@ -28,6 +29,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const log = new ChannelLog(p.channelsDir);
   const sessions = new SessionMap(p.sessionsFile);
   const agreements = new AgreementStore(p.memoryDir);
+  const approvals = new ApprovalStore(p.approvalsFile);
   const tickets = new TicketStore(p.ticketsFile);
   const events: TeamEvent[] = [];
   const calls: RunOptions[] = [];
@@ -45,14 +47,14 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     openDraftPr: () => Promise.reject(new Error('not used')),
   };
   const router = new Router({
-    personas, log, sessions, agreements, tickets, git,
+    personas, log, sessions, agreements, approvals, tickets, git,
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, tickets, events, calls, p, root, git };
+  return { router, log, sessions, agreements, approvals, tickets, events, calls, p, root, git };
 }
 
 test('queues turns per channel', async () => {
@@ -218,7 +220,7 @@ test('notes survive a router restart', async () => {
   first.router.noteAgreement(propose(first.agreements, 'accepted'));
   const calls: RunOptions[] = [];
   const second = new Router({
-    personas, log: first.log, sessions: first.sessions, agreements: first.agreements, tickets: first.tickets,
+    personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -239,7 +241,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   await sleep(50);
   const calls: RunOptions[] = [];
   const second = new Router({
-    personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements,
+    personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
     tickets: first.tickets, specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -1349,4 +1351,48 @@ test('held ticket is released when its blocker opens a PR', async () => {
   assert.equal(s.calls.length, before + 1);
   assert.equal(who(s.calls[before]), 'bartek');
   assert.ok(s.calls[before].input.includes('GIL-001 is done or stopped; GIL-002 is released. Continue.'));
+});
+
+test("approved tools reach the next turn's args", async () => {
+  const { router, approvals, calls } = setup(() => ({}));
+  const a = approvals.request({ persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(npm test:*)', why: 'run tests' });
+  approvals.decide(a.id, 'approved');
+  router.send('dm-bartek', 'hi');
+  await router.idle();
+  const args = calls[0].args;
+  assert.ok(args.slice(args.indexOf('--allowedTools') + 1).includes('Bash(npm test:*)'));
+  assert.ok(args[args.indexOf('--tools') + 1].split(',').includes('Bash'));
+});
+
+test('a grant in one channel does not reach another', async () => {
+  const { router, approvals, calls } = setup(() => ({}));
+  approvals.decide(approvals.request({ persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(zzz:*)', why: 'w' }).id, 'approved');
+  router.send('dm-kasia', 'hi');
+  await router.idle();
+  assert.ok(!calls[0].args.includes('Bash(zzz:*)'));
+});
+
+test('deciding enqueues a note to the persona in that channel', async () => {
+  const { router, approvals, calls } = setup(() => ({}));
+  const a = approvals.request({ persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(npm test:*)', why: 'w' });
+  router.noteApproval(approvals.decide(a.id, 'approved'));
+  const b = approvals.request({ persona: 'bartek', channel: 'dm-bartek', tool: 'WebFetch', why: 'w' });
+  router.noteApproval(approvals.decide(b.id, 'denied'));
+  await router.idle();
+  assert.equal(calls[0].input, '[team note] The developer approved Bash(npm test:*) for this channel. Retry what needed it.');
+  assert.equal(calls[1].input, '[team note] The developer denied WebFetch. Continue without it or ask why.');
+});
+
+test('a note for a ticket channel carries the ticket key; an unknown persona is skipped', async () => {
+  const { router, approvals, calls } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'A ticket');
+  const a = approvals.request({ persona: 'piotr', channel: t.id, tool: 'Read', why: 'w' });
+  router.noteApproval(approvals.decide(a.id, 'approved'));
+  const ghost = approvals.request({ persona: 'ghost', channel: 'dm-ghost', tool: 'Read', why: 'w' });
+  router.noteApproval(approvals.decide(ghost.id, 'denied'));
+  await router.idle();
+  const note = calls.find((c) => c.input.includes('approved Read'));
+  assert.ok(note);
+  assert.ok(note.input.startsWith(`[${t.key} · team note] The developer approved Read`));
+  assert.ok(!calls.some((c) => c.input.includes('ghost')));
 });

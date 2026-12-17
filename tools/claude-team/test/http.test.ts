@@ -10,6 +10,7 @@ import { WebSocket } from 'ws';
 import { loadPersonas } from '../src/personas.ts';
 import { ChannelLog } from '../src/state/channels.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
+import { ApprovalStore } from '../src/state/approvals.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { createServer } from '../src/http/server.ts';
 import { Router } from '../src/router.ts';
@@ -28,18 +29,21 @@ async function setup(uiDir: string | null = null) {
   const p = statePaths(root);
   const log = new ChannelLog(p.channelsDir);
   const agreements = new AgreementStore(p.memoryDir);
+  const approvals = new ApprovalStore(p.approvalsFile);
   const tickets = new TicketStore(p.ticketsFile);
   const emitter = new EventEmitter();
   const sent: [string, string][] = [];
   const noted: { status: string; rule: string }[] = [];
+  const notedApprovals: { status: string; tool: string }[] = [];
   const router = {
     send: (channel: string, text: string) => {
       sent.push([channel, text]);
       return log.append({ channel, author: 'you', kind: 'text', text });
     },
     noteAgreement: (a: { status: string; rule: string }) => { noted.push({ status: a.status, rule: a.rule }); },
+    noteApproval: (a: { status: string; tool: string }) => { notedApprovals.push({ status: a.status, tool: a.tool }); },
   } as unknown as Router;
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, tickets, uiDir, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, uiDir, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
@@ -49,7 +53,7 @@ async function setup(uiDir: string | null = null) {
       headers: { 'x-team-token': url.startsWith('/internal/') ? INTERNAL : TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
-  return { server, port, base, call, sent, noted, log, emitter, agreements, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
+  return { server, port, base, call, sent, noted, notedApprovals, log, emitter, agreements, approvals, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('refuses missing token', async () => {
@@ -256,6 +260,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   fs.mkdirSync(p.runDir, { recursive: true });
   const log = new ChannelLog(p.channelsDir);
   const agreements = new AgreementStore(p.memoryDir);
+  const approvals = new ApprovalStore(p.approvalsFile);
   const tickets = new TicketStore(p.ticketsFile);
   const emitter = new EventEmitter();
   const git: TicketGit = gitOverride ?? {
@@ -267,7 +272,7 @@ async function setupTeam(gitOverride?: TicketGit) {
     openDraftPr: () => Promise.reject(new Error('not used')),
   };
   const router = new Router({
-    personas, log, sessions: new SessionMap(p.sessionsFile), agreements, tickets, git,
+    personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -275,7 +280,7 @@ async function setupTeam(gitOverride?: TicketGit) {
     bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
     emit: (e) => emitter.emit('event', e),
   });
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, router, tickets, uiDir: null, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, uiDir: null, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -285,7 +290,7 @@ async function setupTeam(gitOverride?: TicketGit) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   const open = async (persona = 'piotr', title = 'A ticket') => (await (await call('POST', '/internal/tickets', { persona, title })).json()) as { id: string; key: string };
-  return { call, log, tickets, router, emitter, open, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
+  return { call, log, tickets, approvals, router, emitter, open, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('lists tickets', async () => {
@@ -541,5 +546,65 @@ test('internal pr: status mapping and success', async () => {
     assert.equal(t.tickets.get(a.id)!.pr, 'https://github.com/o/r/pull/7');
     assert.equal((await pr('piotr', a.id, 'again')).status, 409);
     assert.deepEqual(worktrees, [`/w/${a.id}`, `/w/${a.id}`]);
+  } finally { await t.close(); }
+});
+
+test('approvals API lists pending, decides once', async () => {
+  const t = await setup();
+  try {
+    const events: TeamEvent[] = [];
+    t.emitter.on('event', (e: TeamEvent) => events.push(e));
+    const ask = { persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(npm test:*)', why: 'run tests' };
+    const r = await t.call('POST', '/internal/approvals', ask);
+    assert.equal(r.status, 201);
+    assert.deepEqual(events.map((e) => e.type).sort(), ['approval', 'message']);
+    const msgs = await (await t.call('GET', '/api/channels/dm-bartek/messages')).json() as Message[];
+    const card = msgs.find((m) => m.kind === 'approval')!;
+    assert.equal(card.text, 'Bash(npm test:*)');
+    assert.equal(card.why, 'run tests');
+    assert.equal(card.author, 'bartek');
+    const pending = await (await t.call('GET', '/api/approvals?status=pending')).json() as { id: string }[];
+    assert.equal(pending.length, 1);
+    assert.equal(card.approvalId, pending[0].id);
+    assert.equal((await t.call('GET', '/api/approvals?status=all')).status, 400);
+    assert.equal((await t.call('GET', '/api/approvals')).status, 400);
+
+    const id = pending[0].id;
+    assert.equal((await t.call('POST', `/api/approvals/${id}`, { decision: 'maybe' })).status, 400);
+    const ok = await t.call('POST', `/api/approvals/${id}`, { decision: 'approved' });
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as { status: string }).status, 'approved');
+    assert.deepEqual(t.notedApprovals, [{ status: 'approved', tool: 'Bash(npm test:*)' }]);
+    assert.ok(events.some((e) => e.type === 'approval' && e.approval.status === 'approved'));
+    assert.equal((await t.call('POST', `/api/approvals/${id}`, { decision: 'denied' })).status, 409);
+    assert.equal((await t.call('POST', `/api/approvals/${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`, { decision: 'approved' })).status, 404);
+    assert.equal((await t.call('POST', '/api/approvals/not-a-uuid', { decision: 'approved' })).status, 404);
+    assert.deepEqual(await (await t.call('GET', '/api/approvals?status=pending')).json(), []);
+  } finally { await t.close(); }
+});
+
+test('request_approval rejects malformed tool strings and foreign channels', async () => {
+  const t = await setup();
+  try {
+    for (const tool of ['Bash(x)\nRead', 'mcp__team__open_ticket', 'bash(x)', '', 5]) {
+      const r = await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-bartek', tool, why: 'w' });
+      assert.equal(r.status, 400, String(tool));
+    }
+    assert.equal((await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-bartek', tool: 'Read', why: 'a\nb' })).status, 400);
+    assert.equal((await t.call('POST', '/internal/approvals', { persona: 'nobody', channel: 'dm-bartek', tool: 'Read', why: 'w' })).status, 400);
+    assert.equal((await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-kasia', tool: 'Read', why: 'w' })).status, 403);
+    assert.equal((await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'gil-099', tool: 'Read', why: 'w' })).status, 403);
+    assert.deepEqual(t.approvals.pending(), []);
+  } finally { await t.close(); }
+});
+
+test('request_approval accepts a ticket the persona is a member of, refuses one it is not', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open('piotr');
+    const ask = (persona: string) => t.call('POST', '/internal/approvals', { persona, channel: ticket.id, tool: 'Read', why: 'w' });
+    assert.equal((await ask('piotr')).status, 201);
+    assert.equal((await ask('bartek')).status, 403);
+    assert.equal(t.approvals.pending().length, 1);
   } finally { await t.close(); }
 });

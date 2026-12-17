@@ -13,6 +13,7 @@ export interface StatePaths {
   channelsDir: string;
   sessionsFile: string;
   notesFile: string;
+  approvalsFile: string;
   ticketsFile: string;
   memoryDir: string;
   runDir: string;
@@ -24,6 +25,7 @@ export function statePaths(root?: string): StatePaths {
     channelsDir: path.join(base, 'channels'),
     sessionsFile: path.join(base, 'sessions.json'),
     notesFile: path.join(base, 'notes.json'),
+    approvalsFile: path.join(base, 'approvals.json'),
     ticketsFile: path.join(base, 'tickets.json'),
     memoryDir: path.join(base, 'memory'),
     runDir: path.join(base, 'run'),

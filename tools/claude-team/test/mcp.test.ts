@@ -273,3 +273,21 @@ test('open_draft_pr outlasts the default backend timeout', async () => {
     assert.equal(r.content[0].text, 'Draft PR opened: https://x/pull/1');
   }, undefined, { url: 'https://x/pull/1' }, slow);
 });
+
+test('request_approval posts to /internal/approvals', async () => {
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'request_approval', arguments: { tool: 'Bash(npm test:*)', why: 'run the tests' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Asked the developer for Bash(npm test:*); wait for the answer.');
+    assert.equal(seen.url, '/internal/approvals');
+    assert.equal(seen.token, 'tok');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(npm test:*)', why: 'run the tests' });
+  });
+});
+
+test('request_approval surfaces a backend rejection', async () => {
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'request_approval', arguments: { tool: 'bash(x)', why: 'w' } });
+    assert.equal(r.isError, true);
+  }, undefined, { error: 'tool must look like Bash or Bash(pattern)' });
+});

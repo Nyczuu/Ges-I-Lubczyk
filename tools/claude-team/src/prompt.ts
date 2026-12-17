@@ -25,7 +25,8 @@ const TEAM_PROTOCOL =
   'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. '
   + 'When you and the developer settle how something should be done from now on, call the propose_agreement tool '
   + 'with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. '
-  + 'Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete.';
+  + 'Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. '
+  + 'If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool.';
 
 function howYouWork(p: Persona): string {
   const t = p.traits;

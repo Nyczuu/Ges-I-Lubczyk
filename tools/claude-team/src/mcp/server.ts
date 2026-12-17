@@ -173,4 +173,17 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  'request_approval',
+  {
+    description: 'Ask the developer to allow a tool you need but are not allowed to use. Give the exact tool pattern (e.g. Bash(npm test:*)) and why. The grant applies to this channel once approved.',
+    inputSchema: { tool: z.string().min(1).max(220), why: field },
+  },
+  async ({ tool, why }) => {
+    const r = await callBackend('/internal/approvals', { method: 'POST', body: { persona, channel, tool, why } });
+    if (!r.ok) return r.result;
+    return text(`Asked the developer for ${tool}; wait for the answer.`);
+  },
+);
+
 await server.connect(new StdioServerTransport());

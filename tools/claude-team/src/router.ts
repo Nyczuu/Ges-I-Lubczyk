@@ -5,13 +5,14 @@ import type { runTurn } from './claude/runner.ts';
 import { buildSystemPrompt, compactInstruction } from './prompt.ts';
 import type { TicketGit } from './git/ticket-git.ts';
 import type { AgreementStore } from './state/agreements.ts';
+import type { ApprovalStore } from './state/approvals.ts';
 import type { ChannelLog } from './state/channels.ts';
 import { NoteStore } from './state/notes.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildDigest } from './team/digest.ts';
 import { TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
-import type { Agreement, Message, Persona, TeamEvent, Ticket } from './types.ts';
+import type { Agreement, Approval, Message, Persona, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
 
@@ -20,6 +21,7 @@ export interface RouterDeps {
   log: ChannelLog;
   sessions: SessionMap;
   agreements: AgreementStore;
+  approvals: ApprovalStore;
   tickets: TicketStore;
   /** `<repo>/Docs/Specs`, read for ticket key allocation. */
   specsDir: string;
@@ -125,6 +127,22 @@ export class Router {
     this.notes.add(key, line);
   }
 
+  /** Tells the persona the developer's decision on its tool request, as a turn in the channel it asked from. */
+  noteApproval(a: Approval): void {
+    const persona = this.deps.personas.find((p) => p.id === a.persona);
+    if (!persona) return;
+    let prefix = '[team note]';
+    if (!a.channel.startsWith('dm-')) {
+      const ticket = this.deps.tickets.get(a.channel);
+      if (!ticket) return;
+      prefix = `[${ticket.key} · team note]`;
+    }
+    const text = a.status === 'approved'
+      ? `${prefix} The developer approved ${a.tool} for this channel. Retry what needed it.`
+      : `${prefix} The developer denied ${a.tool}. Continue without it or ask why.`;
+    this.enqueue(persona, a.channel, text);
+  }
+
   /** Resolves when every queue is empty. */
   async idle(): Promise<void> {
     for (;;) {
@@ -201,6 +219,7 @@ export class Router {
         args: buildArgs({
           persona, sessionId: s.sessionId, started: s.started, promptFile,
           mcpConfigFile: d.mcpConfig(persona.id, channel),
+          extraTools: d.approvals.granted(persona.id, channel),
         }),
         cwd,
         input: text,
