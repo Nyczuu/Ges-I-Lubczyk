@@ -6,7 +6,7 @@ import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
-import { applyPersonaEdit, validatePersonaEdit } from '../personas-edit.ts';
+import { applyPersonaEdit, UnsupportedLayout, validatePersonaEdit } from '../personas-edit.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import { validateToolRequest, type ApprovalStore } from '../state/approvals.ts';
@@ -300,7 +300,13 @@ export function createServer(deps: ServerDeps): http.Server {
       if (!persona) return send(res, 404, { error: 'unknown persona' });
       const v = validatePersonaEdit(persona, await readBody(req));
       if (!v.ok) throw new HttpError(400, v.error);
-      const changes = applyPersonaEdit(path.join(deps.personasDir, persona.file), persona, v.edit);
+      let changes;
+      try {
+        changes = applyPersonaEdit(path.join(deps.personasDir, persona.file), persona, v.edit);
+      } catch (e) {
+        if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
+        throw e;
+      }
       const view = personaView(persona);
       if (changes.length > 0) {
         deps.changes.append(changes);

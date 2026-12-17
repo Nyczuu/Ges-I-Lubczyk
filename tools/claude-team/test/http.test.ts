@@ -756,3 +756,22 @@ test('invalid edit changes nothing', async () => {
     assert.equal(events.length, 0);
   } finally { await t.close(); }
 });
+
+test('PATCH persona: unknown prototype key is 400, an unsupported file layout is 422', async () => {
+  const own = personaCopy();
+  const file = path.join(own.personasDir, 'ada.md');
+  const t = await setup(null, own);
+  try {
+    const r = await t.call('PATCH', '/api/personas/ada', { traits: { constructor: 'x' } });
+    assert.equal(r.status, 400);
+    assert.deepEqual(await r.json(), { error: 'unknown field: traits.constructor' });
+    const flow = fs.readFileSync(file, 'utf8').replace(/traits:\r?\n(  .*\r?\n)+/, 'traits: { plan: none, selfReview: none, tests: gates, asksWhen: blocked, turnsPerTask: 20, maxActiveTickets: 5 }\n');
+    fs.writeFileSync(file, flow);
+    const own2 = own.personas.find((p) => p.id === 'ada')!;
+    assert.equal(own2.traits.plan, 'none');
+    const bad = await t.call('PATCH', '/api/personas/ada', { traits: { plan: 'per-unit' } });
+    assert.equal(bad.status, 422);
+    assert.match(((await bad.json()) as { error: string }).error, /cannot edit traits\.plan: the persona file uses a layout this editor does not support/);
+    assert.equal(fs.readFileSync(file, 'utf8'), flow);
+  } finally { await t.close(); }
+});

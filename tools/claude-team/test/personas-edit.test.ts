@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyPersonaEdit, validatePersonaEdit } from '../src/personas-edit.ts';
+import { applyPersonaEdit, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
 import { parsePersona } from '../src/personas.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import type { Change } from '../src/types.ts';
@@ -123,4 +123,41 @@ test('change log lists newest first', () => {
   log.append([c('model', '2026-01-02T00:00:00.000Z'), c('traits.plan', '2026-01-02T00:00:00.000Z')]);
   assert.deepEqual(log.list('zed').map((x) => x.field), ['traits.plan', 'model', 'effort']);
   assert.deepEqual(log.list('other'), []);
+});
+
+test('a column-0 comment inside the traits block does not end the block', () => {
+  const text = FIXTURE.replace('  tests: gates\n', '# a note at column 0\n  tests: gates\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pedit-'));
+  const file = path.join(dir, 'zed.md');
+  fs.writeFileSync(file, text);
+  const p = parsePersona(text, 'zed.md');
+  applyPersonaEdit(file, p, { traits: { asksWhen: 'any-ambiguity' } });
+  assert.equal(parsePersona(fs.readFileSync(file, 'utf8'), 'zed.md').traits.asksWhen, 'any-ambiguity');
+});
+
+test('prototype keys are unknown fields, not crashes', () => {
+  const { p } = setup('\n');
+  for (const k of ['constructor', '__proto__', 'toString']) {
+    const r = validatePersonaEdit(p, JSON.parse(`{"traits":{"${k}":"x"}}`));
+    assert.deepEqual(r, { ok: false, error: `unknown field: traits.${k}` });
+  }
+});
+
+test('a layout the editor cannot edit throws UnsupportedLayout and writes nothing', () => {
+  const text = FIXTURE.replace(/traits:\n(  .*\n)+/, 'traits: { plan: per-unit, selfReview: checklist, tests: gates, asksWhen: blocked, turnsPerTask: 40, maxActiveTickets: 5 }\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pedit-'));
+  const file = path.join(dir, 'zed.md');
+  fs.writeFileSync(file, text);
+  const p = parsePersona(text, 'zed.md');
+  assert.throws(() => applyPersonaEdit(file, p, { traits: { plan: 'none' } }), (e: unknown) => e instanceof UnsupportedLayout && /cannot edit traits\.plan: the persona file uses a layout this editor does not support/.test(e.message));
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+});
+
+test('a failed rename removes the temporary file', (t) => {
+  const { dir, file, text, p } = setup('\n');
+  t.mock.method(fs, 'renameSync', () => { throw new Error('boom'); });
+  assert.throws(() => applyPersonaEdit(file, p, { effort: 'low' }), /boom/);
+  t.mock.restoreAll();
+  assert.deepEqual(fs.readdirSync(dir), ['zed.md']);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
 });

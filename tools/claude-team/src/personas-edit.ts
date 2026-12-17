@@ -8,6 +8,9 @@ const TRAIT_ENUMS: Record<string, readonly string[]> = {
 };
 const TRAIT_RANGES: Record<string, [number, number]> = { turnsPerTask: [1, 500], maxActiveTickets: [1, 20] };
 
+/** The persona file is valid but laid out in a way the line editor cannot change (flow-style traits, a missing key). */
+export class UnsupportedLayout extends Error {}
+
 type Result = { ok: true; edit: PersonaEdit } | { ok: false; error: string };
 const bad = (error: string): Result => ({ ok: false, error });
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -34,9 +37,9 @@ export function validatePersonaEdit(p: Persona, edit: unknown): Result {
     if (!isObject(edit.traits)) return bad('traits must be an object');
     const traits: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(edit.traits)) {
-      if (k in TRAIT_ENUMS) {
+      if (Object.hasOwn(TRAIT_ENUMS, k)) {
         if (typeof v !== 'string' || !TRAIT_ENUMS[k]!.includes(v)) return bad(`traits.${k} must be one of ${TRAIT_ENUMS[k]!.join(', ')}`);
-      } else if (k in TRAIT_RANGES) {
+      } else if (Object.hasOwn(TRAIT_RANGES, k)) {
         const [lo, hi] = TRAIT_RANGES[k]!;
         if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) return bad(`traits.${k} must be an integer from ${lo} to ${hi}`);
       } else {
@@ -64,7 +67,7 @@ function setLine(lines: string[], field: string, value: string, file: string): v
     if (start < 0) throw new Error(`${file}: cannot find the traits block`);
     from = start + 1;
     to = from;
-    while (to < lines.length && (lines[to] === '' || /^[ \t]/.test(lines[to]!))) to++;
+    while (to < lines.length && (lines[to] === '' || /^[ \t]/.test(lines[to]!) || /^\s*#/.test(lines[to]!))) to++;
   }
   const key = sub ?? top;
   const re = new RegExp(`^(${sub !== undefined ? '[ \\t]+' : ''}${key}:[ \\t]+)[^\\s#][^#]*?([ \\t]+#.*)?$`);
@@ -94,15 +97,31 @@ export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit): C
   if (!m) throw new Error(`${p.file}: missing YAML frontmatter`);
   const eol = m[1]!;
   const lines = m[2]!.split(/\r?\n/);
-  for (const [field, , to] of changed) setLine(lines, field, String(to), p.file);
+  for (const [field, , to] of changed) {
+    try {
+      setLine(lines, field, String(to), p.file);
+    } catch {
+      throw new UnsupportedLayout(`cannot edit ${field}: the persona file uses a layout this editor does not support`);
+    }
+  }
   const next = `---${eol}${lines.join(eol)}${m[3]}---${text.slice(m[0].length)}`;
 
   // Never write a file the loader would reject.
-  const parsed = parsePersona(next, p.file);
+  let parsed: Persona;
+  try {
+    parsed = parsePersona(next, p.file);
+  } catch {
+    throw new UnsupportedLayout(`cannot edit ${changed.map(([f]) => f).join(', ')}: the persona file uses a layout this editor does not support`);
+  }
 
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, next);
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, next);
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
 
   const at = new Date().toISOString();
   p.model = parsed.model;
