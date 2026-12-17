@@ -18,7 +18,7 @@ import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
 import { buildMarketplaceCatalog } from './hr/marketplaces.ts';
-import { parsePersona } from './personas.ts';
+import { isWebTool, parsePersona } from './personas.ts';
 import { personaEvent, repoRelative } from './personas-edit.ts';
 import type { ChangeLog } from './state/changes.ts';
 import { buildDigest } from './team/digest.ts';
@@ -518,7 +518,8 @@ export class Router {
         args: buildArgs({
           persona, sessionId: s.sessionId, started: s.started, promptFile,
           mcpConfigFile: d.mcpConfig(persona.id, channel),
-          extraTools: d.approvals.granted(persona.id, channel),
+          // R-F1: a persona that reads the web gets no other tool, not even one approved before the rule.
+          extraTools: persona.tools.some(isWebTool) ? [] : d.approvals.granted(persona.id, channel),
         }),
         cwd,
         input: text,

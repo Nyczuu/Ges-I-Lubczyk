@@ -560,3 +560,25 @@ test('--scout-max-kb must be a positive integer', () => {
     assert.match(r.stderr, /claude-team: --scout-max-kb must be a positive integer/, bad);
   }
 });
+
+test('a grant approved earlier never reaches a persona that holds a web tool', async () => {
+  const s = setup();
+  const rafal = s.personas.find((x) => x.id === 'rafal')!;
+  rafal.tools = ['WebSearch', 'WebFetch'];
+  start(s);
+  await s.router.idle();
+  const approvals = (s.router as unknown as { deps: { approvals: ApprovalStore } }).deps.approvals;
+  for (const persona of ['rafal', 'hania']) {
+    const a = approvals.request({ persona, channel: 'sc-001', tool: 'Read(Docs/**)', why: 'old grant' });
+    approvals.decide(a.id, 'approved');
+  }
+  const runs = s.calls.length;
+  s.router.send('sc-001', '@rafal look wider');
+  s.router.send('sc-001', 'and you, Hania');
+  await s.router.idle();
+  const argsOf = (id: string) => s.calls.slice(runs).find((c) => c.args.some((x) => x.endsWith(`${id}-sc-001.prompt.md`)))!.args;
+  const byRafal = argsOf('rafal');
+  const byHania = argsOf('hania');
+  assert.ok(!byRafal.includes('Read(Docs/**)'), byRafal.join(' '));
+  assert.ok(byHania.includes('Read(Docs/**)'), byHania.join(' '));
+});
