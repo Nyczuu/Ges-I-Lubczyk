@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { realRunner, ScoutError, type Runner } from '../src/scout/run.ts';
-import { fetchSource } from '../src/scout/source.ts';
+import { cloneRelative, fetchSource } from '../src/scout/source.ts';
 import { BadRequest } from '../src/team/ticket-router.ts';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -164,6 +164,57 @@ test('fetchSource reads links from git ls-files: a source at or under one is ext
   assert.deepEqual(ls.args, ['ls-files', '-s', '-z']);
 });
 
+test('cloneRelative strips only the leading ./ and trailing slashes', () => {
+  assert.equal(cloneRelative('./.x'), '.x');
+  assert.equal(cloneRelative('./.plugins/x'), '.plugins/x');
+  assert.equal(cloneRelative('./a//b/'), 'a/b');
+  assert.equal(cloneRelative('./a/./b'), 'a/b');
+  assert.equal(cloneRelative('./'), '');
+  assert.equal(cloneRelative('./..x'), '..x');
+});
+
+test('a dot-prefixed source under a link, and a plugin holding a link, are external', async () => {
+  const r = await fetchSource({
+    run: fakeRunner({
+      lsFiles: `120000 ${SHA} 0\t.plugins\x00120000 ${SHA} 0\tplugins/ok/skills\x00100644 ${SHA} 0\tplugins/fine/plugin.json\x00`,
+      clone: (t) => {
+        write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'm', plugins: [
+          { name: 'dotted', source: './.plugins/x' },
+          { name: 'holder', source: './plugins/ok' },
+          { name: 'fine', source: './plugins/fine' },
+          { name: 'root', source: './' },
+        ] }));
+        // Where a wrong normalisation would look: a real directory.
+        write(t, 'plugins/x/plugin.json', '{}');
+        write(t, '.plugins', '../elsewhere');
+        write(t, 'plugins/ok/plugin.json', '{}');
+        write(t, 'plugins/ok/skills', '/etc');
+        write(t, 'plugins/fine/plugin.json', '{}');
+      },
+    }).run,
+    cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
+  });
+  assert.deepEqual(r.marketplace, { name: 'm', plugins: ['fine'] });
+  assert.deepEqual(r.external, ['dotted', 'holder', 'root']);
+});
+
+test('risky keeps links and .gitmodules within the 200 cap', async () => {
+  const links = Array.from({ length: 5 }, (_, i) => `link-${i}`);
+  const r = await fetchSource({
+    run: fakeRunner({
+      lsFiles: links.map((l) => `120000 ${SHA} 0\t${l}\x00`).join(''),
+      clone: (t) => {
+        for (let i = 0; i < 250; i++) write(t, `scripts/s${String(i).padStart(3, '0')}.sh`, '');
+        write(t, '.gitmodules', '');
+      },
+    }).run,
+    cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
+  });
+  assert.equal(r.risky.length, 200);
+  assert.deepEqual(r.risky.slice(0, 6), ['.gitmodules', ...links]);
+  assert.equal(new Set(r.risky).size, 200);
+});
+
 test('a clone with .gitmodules vouches for nothing: every plugin is external', async () => {
   const r = await fetchSource({
     run: fakeRunner({ clone: (t) => {
@@ -270,7 +321,7 @@ test('real git: a symlink in the source is checked out as a plain file, hooksPat
   assert.deepEqual(r.marketplace, { name: 'local-market', plugins: ['p1'] });
   assert.deepEqual(r.external, ['linked', 'under-link', 'sub']);
   assert.deepEqual(r.links, ['evil-link', 'vendor']);
-  assert.deepEqual(r.risky, ['hooks/hooks.json', 'evil-link', 'vendor']);
+  assert.deepEqual(r.risky, ['evil-link', 'vendor', 'hooks/hooks.json']);
   const clone = calls.find((c) => c.args.includes('clone'))!;
   assert.ok(clone.args.includes(`core.hooksPath=${path.join(cacheDir, 'no-hooks')}`));
   assert.ok(clone.args.includes('core.symlinks=false'));

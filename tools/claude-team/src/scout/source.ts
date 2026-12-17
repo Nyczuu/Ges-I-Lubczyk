@@ -56,11 +56,21 @@ function readJsonObject(file: string): Record<string, unknown> | null {
  * at or under a git symlink or gitlink (the review clone has them as plain files; a real install follows them), and
  * a real directory in the clone. Compared case-insensitively, so a case-folding filesystem cannot slip one past.
  */
+/** A `./` plugin source as a clone-relative path: normalised, only the leading `./` and trailing slashes removed; `''` is the root. */
+export function cloneRelative(source: string): string {
+  return path.posix.normalize(source).replace(/^\.(\/|$)/, '').replace(/\/+$/, '');
+}
+
 function insideClone(root: string, source: unknown, links: string[]): boolean {
   if (typeof source !== 'string' || !source.startsWith('./') || source.includes('\\') || source.split('/').includes('..')) return false;
-  const rel = path.posix.normalize(source).replace(/^\.\/?/, '').replace(/\/+$/, '');
+  const rel = cloneRelative(source);
   const lower = rel.toLowerCase();
-  if (rel !== '' && links.some((l) => { const link = l.toLowerCase(); return lower === link || lower.startsWith(`${link}/`); })) return false;
+  // Fail closed: a link at the plugin's path, on the way to it, or anywhere inside it makes the plugin external.
+  const touches = (l: string): boolean => {
+    const link = l.toLowerCase();
+    return lower === '' || lower === link || lower.startsWith(`${link}/`) || link.startsWith(`${lower}/`);
+  };
+  if (links.some(touches)) return false;
   try {
     return lstatSync(path.join(root, rel === '' ? '.' : rel)).isDirectory();
   } catch {
@@ -183,8 +193,8 @@ export async function fetchSource(o: {
   }
 
   const submodules = existsSync(path.join(dest, '.gitmodules'));
-  const risky = scanRisky(dest);
-  for (const extra of [...links, ...(submodules ? ['.gitmodules'] : [])]) if (!risky.includes(extra)) risky.push(extra);
+  // Links and .gitmodules first, so the cap can never drop them; the whole list stays within MAX_RISKY.
+  const risky = [...new Set([...(submodules ? ['.gitmodules'] : []), ...links, ...scanRisky(dest)])].slice(0, MAX_RISKY);
   return {
     repo: o.repo, sha, path: dest, ...readMarketplace(dest, links, submodules), ...(links.length > 0 ? { links } : {}),
     risky, by: o.by, at: new Date().toISOString(),
