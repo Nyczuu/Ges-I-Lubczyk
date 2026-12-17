@@ -147,3 +147,41 @@ test('retire refuses a pending agreement and an unknown id', () => {
   assert.throws(() => store.retire('bartek', 'nope', 'promote', 'promoted'), NotFound);
   assert.deepEqual(store.pending().map((x) => x.id), [p.id]);
 });
+
+test('merge appends the merged agreement and retires the old ones in one write', (t) => {
+  const store = new AgreementStore(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-')));
+  const a = store.addAccepted({ persona: 'bartek', rule: 'A', why: 'w', withWhom: 'you', channel: 'c' });
+  const b = store.addAccepted({ persona: 'bartek', rule: 'B', why: 'w', withWhom: 'you', channel: 'c' });
+  const keep = store.addAccepted({ persona: 'bartek', rule: 'K', why: 'w', withWhom: 'you', channel: 'c' });
+  const rename = t.mock.method(fs, 'renameSync');
+  const { merged, retired } = store.merge('bartek', [a.id, b.id], { rule: 'AB', why: 'both', withWhom: 'you', channel: 'dm-marta' }, 'card-1');
+  assert.equal(rename.mock.callCount(), 1);
+  assert.deepEqual([merged.rule, merged.why, merged.status, merged.withWhom, merged.channel, merged.persona], ['AB', 'both', 'accepted', 'you', 'dm-marta', 'bartek']);
+  assert.deepEqual(retired.map((x) => [x.id, x.status, x.retiredBy]), [[a.id, 'retired', 'card-1'], [b.id, 'retired', 'card-1']]);
+  assert.deepEqual(store.accepted('bartek').map((x) => x.rule), ['K', 'AB']);
+  assert.equal(store.all('bartek').find((x) => x.id === keep.id)!.status, 'accepted');
+});
+
+test('merge refuses an id that is no longer accepted with Conflict and writes nothing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-'));
+  const store = new AgreementStore(dir);
+  const a = store.addAccepted({ persona: 'bartek', rule: 'A', why: 'w', withWhom: 'you', channel: 'c' });
+  const b = store.addAccepted({ persona: 'bartek', rule: 'B', why: 'w', withWhom: 'you', channel: 'c' });
+  store.retire('bartek', b.id, 'x', 'retired');
+  const before = fs.readFileSync(path.join(dir, 'bartek', 'agreements.json'), 'utf8');
+  assert.throws(() => store.merge('bartek', [a.id, b.id], { rule: 'AB', why: 'w', withWhom: 'you', channel: 'c' }, 'card'),
+    (e) => e instanceof Error && e.name === 'Conflict' && e.message === `agreement ${b.id} changed; ask for a new card`);
+  assert.throws(() => store.merge('bartek', [a.id, 'nope'], { rule: 'AB', why: 'w', withWhom: 'you', channel: 'c' }, 'card'), /agreement nope changed/);
+  assert.equal(fs.readFileSync(path.join(dir, 'bartek', 'agreements.json'), 'utf8'), before);
+});
+
+test('restore puts a promoted agreement back to accepted and clears retiredBy', () => {
+  const store = new AgreementStore(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-')));
+  const a = store.addAccepted({ persona: 'bartek', rule: 'r', why: 'w', withWhom: 'you', channel: 'c' });
+  store.retire('bartek', a.id, 'promote', 'promoted');
+  const back = store.restore('bartek', a.id);
+  assert.equal(back.status, 'accepted');
+  assert.equal(Object.hasOwn(back, 'retiredBy'), false);
+  assert.deepEqual(store.accepted('bartek').map((x) => x.id), [a.id]);
+  assert.throws(() => store.restore('bartek', 'nope'), NotFound);
+});

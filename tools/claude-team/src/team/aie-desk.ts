@@ -199,18 +199,27 @@ export class AieDesk {
       return;
     }
     const old = this.stillAccepted(persona, item.agreements);
-    const merged = d.agreements.addAccepted({ persona, rule: item.rule, why: item.why, withWhom: 'you', channel: card.channel });
+    // One write: the merged agreement and the retired ones land together, or not at all.
+    const { merged, retired } = d.agreements.merge(persona, item.agreements, { rule: item.rule, why: item.why, withWhom: 'you', channel: card.channel }, card.id);
     d.emit({ type: 'agreement', agreement: merged });
-    for (const a of old) d.emit({ type: 'agreement', agreement: d.agreements.retire(persona, a.id, card.id, 'retired') });
+    for (const a of retired) d.emit({ type: 'agreement', agreement: a });
     d.changes.append([{ persona, field: 'agreements', from: old.map((a) => a.rule).join(' | '), to: item.rule, by: card.key, at }]);
     this.status(card.channel, `Merged ${old.length} agreements of ${this.persona(persona)?.name ?? persona} into one.`);
   }
 
-  /** Appends the agreement's rule to the knowledge-base file, then marks it promoted; `by` credits the change log. */
+  /**
+   * Marks the agreement promoted, then appends its rule to the knowledge-base file; when the append fails the
+   * agreement is accepted again and the error rethrown. `by` credits the change log.
+   */
   private promote(a: Agreement, file: string, by: string): Agreement {
     const d = this.d;
-    promoteRule({ repoRoot: d.repoRoot, file, rule: a.rule, why: a.why, persona: this.persona(a.persona)?.name ?? a.persona, at: new Date().toISOString() });
     const promoted = d.agreements.retire(a.persona, a.id, 'promote', 'promoted');
+    try {
+      promoteRule({ repoRoot: d.repoRoot, file, rule: a.rule, why: a.why, persona: this.persona(a.persona)?.name ?? a.persona, at: new Date().toISOString() });
+    } catch (e) {
+      d.agreements.restore(a.persona, a.id);
+      throw e;
+    }
     d.emit({ type: 'agreement', agreement: promoted });
     d.changes.append([{ persona: a.persona, field: 'agreements', from: a.rule, to: `promoted to ${file}`, by, at: new Date().toISOString() }]);
     return promoted;

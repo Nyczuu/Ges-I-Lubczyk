@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agreement } from '../types.ts';
+import { Conflict } from '../team/ticket-router.ts';
 import { readJson, writeJsonAtomic } from './atomic.ts';
 
 /** An agreement or ticket id that does not exist (HTTP 404). */
@@ -86,6 +87,37 @@ export class AgreementStore {
     if (found.status !== 'accepted') throw new AlreadyDecided(id);
     found.status = status;
     found.retiredBy = by;
+    writeJsonAtomic(this.file(persona), all);
+    return { ...found };
+  }
+
+  /**
+   * An AI Engineer merge in one write: re-reads the file, checks every id is still accepted (`Conflict` naming the
+   * first that is not), appends the merged agreement as accepted and retires the old ones with `retiredBy = by`.
+   */
+  merge(persona: string, ids: string[], o: { rule: string; why: string; withWhom: string; channel: string }, by: string): { merged: Agreement; retired: Agreement[] } {
+    const all = this.read(persona);
+    const old = ids.map((id) => {
+      const found = all.find((x) => x.id === id);
+      if (!found || found.status !== 'accepted') throw new Conflict(`agreement ${id} changed; ask for a new card`);
+      return found;
+    });
+    for (const a of old) {
+      a.status = 'retired';
+      a.retiredBy = by;
+    }
+    const merged: Agreement = { persona, ...o, id: randomUUID(), at: new Date().toISOString(), status: 'accepted' };
+    writeJsonAtomic(this.file(persona), [...all, merged]);
+    return { merged: { ...merged }, retired: old.map((a) => ({ ...a })) };
+  }
+
+  /** Undo a `retire`: the agreement is accepted again and `retiredBy` is cleared (a promote whose file write failed). */
+  restore(persona: string, id: string): Agreement {
+    const all = this.read(persona);
+    const found = all.find((x) => x.id === id);
+    if (!found) throw new NotFound(id);
+    found.status = 'accepted';
+    delete found.retiredBy;
     writeJsonAtomic(this.file(persona), all);
     return { ...found };
   }

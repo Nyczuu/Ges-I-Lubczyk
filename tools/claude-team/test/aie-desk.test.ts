@@ -321,3 +321,77 @@ test('promoteOne promotes a single accepted agreement from the profile, credited
   assert.throws(() => s.router.promoteAgreement(s.accept('Rule B').id, 'bartek', 'Docs/knowledge-base/99-nope.md'), BadRequest);
   assert.deepEqual(s.router.knowledgeFiles(), [KB_FILE]);
 });
+
+const agreementsFile = (root: string, persona = 'bartek'): string => path.join(statePaths(root).memoryDir, persona, 'agreements.json');
+const errno = (code: string): Error => Object.assign(new Error(`${code}: injected`), { code });
+
+test('merge apply writes the agreements file once', (t) => {
+  const s = setup();
+  const [a, b] = [s.accept('Rule A'), s.accept('Rule B')];
+  const c = card(s.router.proposeMemory('marta', 'dm-marta', {
+    persona: 'bartek', evidence: 'dupes', items: [{ action: 'merge', agreements: [a.id, b.id], rule: 'Rule AB', why: 'they say the same' }],
+  }));
+  const rename = t.mock.method(fs, 'renameSync');
+  s.router.decideAieItem(c.id, 'i1', 'apply');
+  const toAgreements = rename.mock.calls.filter((x) => String(x.arguments[1]) === agreementsFile(s.root));
+  assert.equal(toAgreements.length, 1);
+});
+
+test('a merge whose write fails leaves the agreements file unchanged and the item pending', (t) => {
+  const s = setup();
+  const [a, b] = [s.accept('Rule A'), s.accept('Rule B')];
+  const c = card(s.router.proposeMemory('marta', 'dm-marta', {
+    persona: 'bartek', evidence: 'dupes', items: [{ action: 'merge', agreements: [a.id, b.id], rule: 'Rule AB', why: 'they say the same' }],
+  }));
+  const before = fs.readFileSync(agreementsFile(s.root), 'utf8');
+  const real = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === agreementsFile(s.root)) throw errno('EIO');
+    real(from, to);
+  });
+  assert.throws(() => s.router.decideAieItem(c.id, 'i1', 'apply'), /EIO/);
+  assert.equal(fs.readFileSync(agreementsFile(s.root), 'utf8'), before);
+  assert.equal(s.aieCards.get(c.id)!.items[0]!.status, 'pending');
+  assert.deepEqual(s.changes.list('bartek'), []);
+});
+
+test('promote marks the agreement first: a failed mark leaves the knowledge-base file untouched', (t) => {
+  const s = setup();
+  const a = s.accept('Rule A');
+  const c = card(s.router.proposeMemory('marta', 'dm-marta', {
+    persona: 'bartek', evidence: 'x', items: [{ action: 'promote', agreement: a.id, file: KB_FILE, why: 'team' }],
+  }));
+  const real = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === agreementsFile(s.root)) throw errno('EIO');
+    real(from, to);
+  });
+  assert.throws(() => s.router.decideAieItem(c.id, 'i1', 'apply'), /EIO/);
+  assert.equal(fs.readFileSync(path.join(s.root, KB_FILE), 'utf8'), '# Testing\n\nIntro.\n');
+  assert.equal(s.aieCards.get(c.id)!.items[0]!.status, 'pending');
+});
+
+test('a promote whose file write fails restores the agreement to accepted, without retiredBy', (t) => {
+  const s = setup();
+  const a = s.accept('Rule A');
+  const c = card(s.router.proposeMemory('marta', 'dm-marta', {
+    persona: 'bartek', evidence: 'x', items: [{ action: 'promote', agreement: a.id, file: KB_FILE, why: 'team' }],
+  }));
+  const kb = path.join(s.root, KB_FILE);
+  const real = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === kb) throw errno('EIO');
+    real(from, to);
+  });
+  s.events.length = 0;
+  assert.throws(() => s.router.decideAieItem(c.id, 'i1', 'apply'), /EIO/);
+  const all = JSON.parse(fs.readFileSync(agreementsFile(s.root), 'utf8')) as { id: string; status: string; retiredBy?: string }[];
+  assert.deepEqual(all.map((x) => [x.id, x.status, Object.hasOwn(x, 'retiredBy')]), [[a.id, 'accepted', false]]);
+  assert.equal(s.aieCards.get(c.id)!.items[0]!.status, 'pending');
+  assert.equal(s.events.some((e) => e.type === 'agreement'), false);
+  assert.deepEqual(s.changes.list('bartek'), []);
+  // The profile path restores the same way.
+  assert.throws(() => s.router.promoteAgreement(a.id, 'bartek', KB_FILE), /EIO/);
+  assert.equal(s.agreements.accepted('bartek').length, 1);
+  assert.equal(fs.readFileSync(kb, 'utf8'), '# Testing\n\nIntro.\n');
+});
