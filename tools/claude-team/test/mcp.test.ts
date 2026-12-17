@@ -16,6 +16,7 @@ async function withServer(
   fn: (client: Client, seen: Seen) => Promise<void>,
   apiOverride?: string,
   resBody: unknown = {},
+  extra: { env?: Record<string, string>; delayMs?: number } = {},
 ): Promise<void> {
   const seen: Seen = {};
   const stub = http.createServer((req, res) => {
@@ -25,8 +26,10 @@ async function withServer(
       seen.url = req.url;
       seen.token = req.headers['x-team-token'];
       seen.body = raw ? JSON.parse(raw) : undefined;
-      res.writeHead(status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(resBody));
+      setTimeout(() => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(resBody));
+      }, extra.delayMs ?? 0);
     });
   });
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
@@ -34,7 +37,7 @@ async function withServer(
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [SERVER],
-    env: { ...(process.env as Record<string, string>), TEAM_API: api, TEAM_TOKEN: 'tok', TEAM_PERSONA: 'bartek', TEAM_CHANNEL: 'dm-bartek' },
+    env: { ...(process.env as Record<string, string>), TEAM_API: api, TEAM_TOKEN: 'tok', TEAM_PERSONA: 'bartek', TEAM_CHANNEL: 'dm-bartek', ...extra.env },
     stderr: 'pipe',
   });
   const client = new Client({ name: 'test', version: '0' });
@@ -253,4 +256,20 @@ test('open_draft_pr posts to /internal/pr and reports the url', async () => {
     assert.equal(r.isError, true);
     assert.equal(seen.url, undefined);
   });
+});
+
+test('open_draft_pr outlasts the default backend timeout', async () => {
+  const slow = { env: { TEAM_TIMEOUT_MS: '100' }, delayMs: 600 };
+  // Other tools keep the default timeout.
+  await withServer(200, async (client) => {
+    const r: any = await client.callTool({ name: 'declare_files', arguments: { files: ['x'] } });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /Could not reach the backend/);
+  }, undefined, { ok: true, held: false, overlap: [] }, slow);
+  // The PR call has its own, longer one.
+  await withServer(200, async (client) => {
+    const r: any = await client.callTool({ name: 'open_draft_pr', arguments: { body: 'x' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Draft PR opened: https://x/pull/1');
+  }, undefined, { url: 'https://x/pull/1' }, slow);
 });

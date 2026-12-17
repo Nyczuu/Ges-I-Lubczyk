@@ -19,7 +19,10 @@ const channel = need('TEAM_CHANNEL');
 // Single line: these values are interpolated into the persona's system prompt.
 const field = z.string().min(1).max(300).refine((s) => !/[\r\n]/.test(s), 'must be a single line');
 
-const TIMEOUT_MS = 10_000;
+// TEAM_TIMEOUT_MS only exists so tests can shrink the default without waiting 10 s.
+const TIMEOUT_MS = Number(process.env.TEAM_TIMEOUT_MS) || 10_000;
+// The backend runs git status, push and `gh pr create` (up to 120 s each) before answering.
+const PR_TIMEOUT_MS = 480_000;
 const MESSAGE_TYPES = ['question', 'answer', 'handoff', 'proposal', 'decision', 'status'] as const;
 const short = z.string().min(1).max(300);
 
@@ -28,13 +31,13 @@ const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] 
 const fail = (t: string): ToolResult => ({ isError: true, content: [{ type: 'text', text: t }] });
 
 // Calls the backend; returns the parsed body on 2xx, or a tool error carrying the backend's `error` text.
-async function callBackend(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<{ ok: true; status: number; json: any } | { ok: false; result: ToolResult }> {
+async function callBackend(path: string, init: { method: 'GET' | 'POST'; body?: unknown; timeoutMs?: number }): Promise<{ ok: true; status: number; json: any } | { ok: false; result: ToolResult }> {
   try {
     const res = await fetch(`${api}${path}`, {
       method: init.method,
       headers: { 'content-type': 'application/json', 'x-team-token': token },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
     });
     let json: any;
     try { json = await res.json(); } catch { json = undefined; }
@@ -164,7 +167,7 @@ server.registerTool(
     inputSchema: { body: z.string().min(1).max(2000) },
   },
   async ({ body }) => {
-    const r = await callBackend('/internal/pr', { method: 'POST', body: { persona, channel, body } });
+    const r = await callBackend('/internal/pr', { method: 'POST', body: { persona, channel, body }, timeoutMs: PR_TIMEOUT_MS });
     if (!r.ok) return r.result;
     return text(`Draft PR opened: ${r.json?.url}`);
   },

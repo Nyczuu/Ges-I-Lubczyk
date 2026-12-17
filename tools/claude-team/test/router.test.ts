@@ -1317,6 +1317,7 @@ test('a non-git error from the draft PR propagates', async () => {
   s.tickets.approveGate(CH);
   await assert.rejects(() => s.router.openDraftPr('piotr', CH, 'Body.'), /boom/);
   assert.equal(s.tickets.get(CH)!.pr, undefined);
+  assert.ok(!s.log.list(CH).some((m) => m.text.startsWith('Draft PR failed:') || m.text.startsWith('Draft PR opened:')));
   // The in-flight guard is cleared.
   await assert.rejects(() => s.router.openDraftPr('piotr', CH, 'Body.'), /boom/);
 });
