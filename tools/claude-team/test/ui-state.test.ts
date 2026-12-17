@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardCards, cardOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { boardCards, cardOutcome, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -548,16 +548,17 @@ test('scouting events upsert sessions and cards; a card with a pending item coun
   assert.equal(s.cards.c1.status, 'decided');
 });
 
-test('a card of a closed session does not count, and a reload drops a pending card the server no longer lists', () => {
+test('a card of a closed session does not count; a reload keeps it and takes the server\'s copy', () => {
   let s = reduce(loaded(), { type: 'scouting', session: scSession(1, 'proposed'), card: scCard('c1', 'sc-001') });
   s = reduce(s, { type: 'scouting', session: scSession(1, 'closed') });
   assert.deepEqual(pendingCards(s), []);
   s = reduce(loaded(), { type: 'scouting', session: scSession(2, 'proposed'), card: scCard('c2', 'sc-002') });
   s = reduce(s, {
     type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [],
-    scouting: [scSession(2, 'closed')], cards: [],
+    scouting: [scSession(2, 'closed')], cards: [scCard('c2', 'sc-002', ['skipped'])],
   });
-  assert.equal(s.cards.c2, undefined);
+  assert.equal(s.cards.c2!.status, 'decided');
+  assert.deepEqual(pendingCards(s), []);
   assert.equal(s.scouting['sc-002'].status, 'closed');
   s = reduce(s, { type: 'scouting', session: scSession(3, 'proposed'), card: scCard('c3', 'sc-003') });
   s = reduce(s, {
@@ -592,4 +593,31 @@ test('cardOutcome maps a closed session to closed and says nothing for a live on
 test('the scouting outcome label mapping lives only in state.ts', () => {
   const chat = fs.readFileSync(new URL('../ui/src/components/Chat.tsx', import.meta.url), 'utf8');
   assert.ok(chat.includes('cardOutcome('));
+});
+
+test('a reload loads every card: decided and superseded ones stay in state, only pending ones count', () => {
+  const decided = scCard('d1', 'sc-001', ['added', 'skipped']);
+  const superseded: SuggestionCard = { ...scCard('s1', 'sc-001'), status: 'superseded' };
+  const live = scCard('p1', 'sc-001', ['pending', 'added']);
+  const s = reduce(loaded(), {
+    type: 'loaded', personas: [], messages: {}, pending: [], accepted: [], tickets: [], questions: [],
+    scouting: [scSession(1, 'proposed')], cards: [decided, superseded, live],
+  });
+  assert.deepEqual(Object.keys(s.cards).sort(), ['d1', 'p1', 's1']);
+  assert.deepEqual(pendingCards(s).map((c) => c.id), ['p1']);
+});
+
+test('itemOutcome: a decided row keeps its status; a pending row of a superseded card shows none', () => {
+  const card = scCard('c1', 'sc-001', ['added', 'skipped', 'pending']);
+  const superseded: SuggestionCard = { ...card, status: 'superseded' };
+  assert.deepEqual(superseded.items.map((i) => itemOutcome(i)), ['added', 'skipped', undefined]);
+  assert.deepEqual(card.items.map((i) => itemOutcome(i)), ['added', 'skipped', undefined]);
+});
+
+test('the UI loads every suggestion card, not only pending ones', () => {
+  const api = fs.readFileSync(new URL('../ui/src/api.ts', import.meta.url), 'utf8');
+  assert.ok(api.includes("'/api/scouting/cards')"));
+  assert.ok(!api.includes('/api/scouting/cards?status=pending'));
+  const row = fs.readFileSync(new URL('../ui/src/components/SuggestionCard.tsx', import.meta.url), 'utf8');
+  assert.ok(!row.includes("item.status === 'pending' ? 'superseded'"));
 });

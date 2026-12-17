@@ -114,7 +114,8 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   other than a trailing `:*`, quotes, shell operators and `NAME=value` tokens; for `gh`, `curl`, `wget`, shells,
   wrappers (`env`, `xargs`, `timeout`, ...), `find`, `awk` and `git-*` helpers anywhere in the command; and for any
   `git` subcommand outside a local allowlist (`status diff log show add commit restore switch branch stash rev-parse
-  ls-files blame mv rm`). Widen anything else by editing the persona file.
+  ls-files blame mv rm`). A persona that holds `WebSearch` or `WebFetch` is granted nothing at all
+  (`<name> reads the web and gets no other tools`). Widen anything else by editing the persona file.
 - **The validator is not a sandbox.** It limits what you can be asked to approve. A granted command that runs repo
   code (an `npm test` script, a git hook) can still do anything that code does, network included, and the validator
   cannot see the global git aliases or config already on your machine.
@@ -170,8 +171,8 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   not block a hire: a `uses` entry that is not installed, duties over 800 characters, duties without a
   `Handoff contract:` line, a bare `Edit`, `Write` or `NotebookEdit` on a role other than `Developer`.
   **Hiring tool allowlist:** the [tool approval](#gate-worktree-and-draft-pr-slice-2b) rules plus `Skill`, `Agent` and
-  `TodoWrite`; never `git push`, `gh` or network tools, except bare `WebSearch` and `WebFetch` for an R&D hire (see
-  [Skill scouting](#skill-scouting-slice-4c)). File-tool patterns must be repo-relative (no leading `/`, `~`,
+  `TodoWrite`; never `git push`, `gh` or network tools, except bare `WebSearch` and `WebFetch` for an R&D hire, who
+  then holds no other tool (see [Skill scouting](#skill-scouting-slice-4c)). File-tool patterns must be repo-relative (no leading `/`, `~`,
   `\` or drive letter, no `..` segment), for hires and approvals alike.
 - **The file.** A hire writes `<personas-dir>/<id>.md` (never overwriting an existing file), adds the persona live
   with its `dm-<id>` channel, and posts which candidates were not hired. Nothing is written for the others. The backend
@@ -257,7 +258,8 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   `owner/name` of two such names); anything else is refused, never escaped. The team never installs: you run the
   command.
 - **Add, skip.** Decide each item on the card, or `POST /api/scouting/cards/<card>/items/<item>
-  {"action":"add"|"skip"}` (`GET /api/scouting/cards?status=pending`, `GET /api/scouting`). `add` appends the entry to
+  {"action":"add"|"skip"}` (`GET /api/scouting/cards` for every card, decided and superseded ones included, or
+  `?status=pending`; `GET /api/scouting`). `add` appends the entry to
   `uses` in `<personas-dir>/<id>.md` (once), logs it in the profile's change log credited to `scouting SC-<NNN>`, and
   posts `<file> changed; commit it.`; **commit the changed persona file**. `skip` is remembered per persona: later cards
   for that persona cannot suggest it unless the session was started with `include skipped`.
@@ -272,8 +274,10 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
 - **The network rule.** Personas never run `gh` or `git` against remotes; the backend does, from fixed argument
   lists with no shell and no prompts. The one exception: the R&D role, and only it, may hold `WebSearch` and
   `WebFetch`, because the subscription has no other web search. A persona file giving them to another role fails to
-  load, and Hania may give them, bare, only to an R&D hire. R&D has no write or shell tools; what it reads is untrusted
-  and can only name candidates, which still go through the AI Engineer's review and your card.
+  load, and Hania may give them, bare, only to an R&D hire. A persona holding either holds no other tool (its file
+  fails to load otherwise, a hire is refused, and no approval is granted to it), so R&D (`tools: [WebSearch,
+  WebFetch]`) can neither write, run a shell, nor read local files to send out through a URL. What it reads is
+  untrusted and can only name candidates, which still go through the AI Engineer's review and your card.
 
 ## Limits
 
@@ -319,7 +323,8 @@ compact_focus:
 `tools` is a real limit, not only a pre-approval. Each entry is an `--allowedTools` value (a `(pattern)` such as
 `Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
-subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
+subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona that holds either holds no other
+built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
 `make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills` and `close_scouting` for HR,
 `search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review` and

@@ -38,7 +38,7 @@ function App() {
   const load = useCallback(async () => {
     try {
       const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards] = await Promise.all([
-        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.pendingCards(),
+        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.cards(),
       ]);
       const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id)];
       const [lists, accepted] = await Promise.all([

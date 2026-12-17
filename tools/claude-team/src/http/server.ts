@@ -437,7 +437,10 @@ export function createServer(deps: ServerDeps): http.Server {
       }));
     }
     if (method === 'GET' && seg.length === 3 && seg[1] === 'scouting' && seg[2] === 'cards') {
-      if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      // No status: every card, decided and superseded ones included, so a reload can still show them.
+      const status = url.searchParams.get('status');
+      if (status === null) return send(res, 200, deps.router.scoutingCards());
+      if (status !== 'pending') throw new HttpError(400, 'only status=pending is supported');
       return send(res, 200, deps.router.pendingCards());
     }
     if (method === 'POST' && seg.length === 6 && seg[1] === 'scouting' && seg[2] === 'cards' && seg[4] === 'items') {

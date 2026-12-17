@@ -1050,7 +1050,8 @@ test('scouting API starts, lists and rejects sessions', async () => {
     assert.equal((await t.call('POST', '/api/channels/sc-001/messages', { text: '@rafal look wider' })).status, 202);
     assert.equal((await t.call('GET', '/api/channels/sc-999/messages')).status, 404);
     assert.equal((await t.call('GET', '/api/scouting/cards?status=all')).status, 400);
-    assert.equal((await t.call('GET', '/api/scouting/cards')).status, 400);
+    assert.equal((await t.call('GET', '/api/scouting/cards?status=')).status, 400);
+    assert.deepEqual(await (await t.call('GET', '/api/scouting/cards')).json(), []);
     assert.deepEqual(await (await t.call('GET', '/api/scouting/cards?status=pending')).json(), []);
   } finally { await t.close(); }
 });
@@ -1157,6 +1158,9 @@ test('scouting card API adds and skips items, 404s, 409s and 422s', async () => 
     const skipped = await act(card.id, 'i2', { action: 'skip' });
     assert.equal(((await skipped.json()) as { status: string }).status, 'decided');
     assert.deepEqual(await (await t.call('GET', '/api/scouting/cards?status=pending')).json(), []);
+    // Without a status every card comes back, the decided one included.
+    const all = (await (await t.call('GET', '/api/scouting/cards')).json()) as { id: string; status: string }[];
+    assert.deepEqual(all.map((c) => [c.id, c.status]), [[card.id, 'decided']]);
     const changes = await (await t.call('GET', '/api/personas/bartek/changes')).json() as Change[];
     assert.deepEqual(changes.map((c) => [c.field, c.to, c.by]), [['uses', 'alpha-check', 'scouting SC-001']]);
 

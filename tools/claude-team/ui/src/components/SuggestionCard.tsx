@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { SkillSuggestion, SuggestionCard as Card, Trust } from '../../../src/types.ts';
+import { itemOutcome } from '../state.ts';
 import { Icon } from './icons.tsx';
 
 export type ItemAction = 'add' | 'skip';
@@ -79,7 +80,7 @@ function Row({ item, live, busy, onDecide }: { item: SkillSuggestion; live: bool
           <button type="button" class="b" disabled={busy} onClick={() => onDecide('skip')}><Icon name="x" />skip</button>
         </div>
       ) : (
-        <div class="mono outcome">{item.status === 'pending' ? 'superseded' : item.status}</div>
+        itemOutcome(item) !== undefined && <div class="mono outcome">{itemOutcome(item)}</div>
       )}
     </li>
   );

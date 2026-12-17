@@ -65,8 +65,8 @@ export const api = {
   /** Applies or drops a change card; the WS `feedback` and `persona` events update state. 409 when it was decided already. */
   decideProposal: (id: string, action: 'apply' | 'drop') => call<ChangeProposal>('POST', `/api/feedback/proposals/${enc(id)}`, { action }),
   scoutingSessions: () => call<ScoutingSession[]>('GET', '/api/scouting'),
-  /** Suggestion cards with a pending item. */
-  pendingCards: () => call<SuggestionCard[]>('GET', '/api/scouting/cards?status=pending'),
+  /** Every suggestion card, decided and superseded ones included. */
+  cards: () => call<SuggestionCard[]>('GET', '/api/scouting/cards'),
   /** Starts a scouting session for the given personas; rejects with the server's reason (409 when HR, R&D or the AI Engineer is missing, 404 for an unknown persona). */
   startScouting: (personas: string[], request: string, includeSkipped?: boolean) =>
     call<ScoutingSession>('POST', '/api/scouting', includeSkipped ? { personas, request, includeSkipped } : { personas, request }),

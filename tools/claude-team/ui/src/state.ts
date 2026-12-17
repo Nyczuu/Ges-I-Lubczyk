@@ -34,7 +34,7 @@ export interface UiState {
   proposals: Record<string, ChangeProposal>;
   /** Every scouting session the UI has seen, by channel id (`sc-001`). */
   scouting: Record<string, ScoutingSession>;
-  /** Every suggestion card the UI has seen, by id; cards with a pending item are listed in Needs you. */
+  /** Every suggestion card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
   cards: Record<string, SuggestionCard>;
   /** True once the first `loaded` action has been applied, so a group missing from `offers` is known to be closed. */
   loaded: boolean;
@@ -255,11 +255,12 @@ export function pendingCards(s: Pick<UiState, 'cards' | 'scouting'>): Suggestion
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 
-/** The fetched list is every card with a pending item: a known one missing from it was decided meanwhile. */
-function withPendingCards(known: Record<string, SuggestionCard>, fetched: SuggestionCard[]): Record<string, SuggestionCard> {
-  const now = byId(fetched);
-  const kept = Object.fromEntries(Object.entries(known).filter(([id, c]) => !hasPendingItem(c) || id in now));
-  return { ...kept, ...now };
+/**
+ * What a card row shows once it has no buttons: `added` or `skipped`, or nothing for an item left pending, since its
+ * card was superseded and says so once.
+ */
+export function itemOutcome(item: SuggestionCard['items'][number]): string | undefined {
+  return item.status === 'pending' ? undefined : item.status;
 }
 
 /** Scouting sessions, newest first, for the channel list. */
@@ -299,7 +300,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         feedback: { ...s.feedback, ...byId(e.feedback ?? []) },
         proposals: withPendingProposals(s.proposals, e.proposals ?? []),
         scouting: { ...s.scouting, ...byId(e.scouting ?? []) },
-        cards: withPendingCards(s.cards, e.cards ?? []),
+        // The fetched list is every card; one that arrived over the socket during the fetch stays.
+        cards: { ...s.cards, ...byId(e.cards ?? []) },
         loaded: true,
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
