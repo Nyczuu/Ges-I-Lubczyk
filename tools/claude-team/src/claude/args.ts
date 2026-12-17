@@ -17,7 +17,7 @@ export function teamTools(p: Persona): string[] {
     'mcp__team__post_message',
     'mcp__team__read_channel',
     'mcp__team__request_approval',
-    ...(p.role === 'PM' ? ['mcp__team__open_ticket', 'mcp__team__open_draft_pr'] : []),
+    ...(p.role === 'PM' ? ['mcp__team__open_ticket', 'mcp__team__open_draft_pr'] : ['mcp__team__note_direct_task']),
     ...(p.role === 'Developer' ? ['mcp__team__declare_files'] : []),
   ];
 }

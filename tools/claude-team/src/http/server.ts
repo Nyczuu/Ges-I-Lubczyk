@@ -221,6 +221,14 @@ export function createServer(deps: ServerDeps): http.Server {
         emit({ type: 'approval', approval });
         return send(res, 201, approval);
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'direct-tasks') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        if (b.channel !== `dm-${persona.id}`) throw new HttpError(403, 'not the persona\'s own channel');
+        const summary = field(b.summary, 'summary');
+        return send(res, 200, { noted: deps.router.noteDirectTask(persona.id, summary) });
+      }
       if (method === 'POST' && seg.length === 2 && seg[1] === 'messages') {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;

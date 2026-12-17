@@ -11,7 +11,7 @@ import { NoteStore } from './state/notes.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildDigest } from './team/digest.ts';
-import { TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
+import { Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type { Agreement, Approval, Message, Persona, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -125,6 +125,24 @@ export class Router {
       : `[team note] The developer rejected the proposed agreement: ${a.rule}.`;
     const key = `${a.persona}::dm-${a.persona}`;
     this.notes.add(key, line);
+  }
+
+  /**
+   * A non-PM persona took a task from the developer in its direct channel: tell the PM (status line plus a note for
+   * its next direct turn). Returns false when no PM is loaded. Throws `Forbidden` for the PM itself.
+   */
+  noteDirectTask(personaId: string, summary: string): boolean {
+    const persona = this.deps.personas.find((p) => p.id === personaId);
+    if (!persona) throw new Error(`unknown persona: ${personaId}`);
+    if (persona.role === 'PM') throw new Forbidden('the PM does not note direct tasks to itself');
+    const pm = this.deps.personas.find((p) => p.role === 'PM');
+    if (!pm) return false;
+    this.post({
+      channel: `dm-${pm.id}`, author: 'system', kind: 'status',
+      text: `${persona.name} took a direct task from you: ${summary}`,
+    });
+    this.notes.add(`${pm.id}::dm-${pm.id}`, `[team note] ${persona.name} took a direct task from the developer: ${summary}.`);
+    return true;
   }
 
   /** Tells the persona the developer's decision on its tool request, as a turn in the channel it asked from. */

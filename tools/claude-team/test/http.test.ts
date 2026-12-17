@@ -598,6 +598,23 @@ test('request_approval rejects malformed tool strings and foreign channels', asy
   } finally { await t.close(); }
 });
 
+test('direct-tasks route validates and notes to the PM', async () => {
+  const t = await setupTeam();
+  try {
+    const ask = (b: object) => t.call('POST', '/internal/direct-tasks', b);
+    const ok = await ask({ persona: 'bartek', channel: 'dm-bartek', summary: 'fix it' });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { noted: true });
+    const msgs = await (await t.call('GET', '/api/channels/dm-piotr/messages')).json() as Message[];
+    assert.ok(msgs.some((m) => m.kind === 'status' && m.text === 'Bartek took a direct task from you: fix it'));
+    assert.equal((await ask({ persona: 'nobody', channel: 'dm-bartek', summary: 'x' })).status, 400);
+    assert.equal((await ask({ persona: 'bartek', channel: 'dm-kasia', summary: 'x' })).status, 403);
+    assert.equal((await ask({ persona: 'bartek', channel: 'dm-bartek', summary: 'a\nb' })).status, 400);
+    assert.equal((await ask({ persona: 'bartek', channel: 'dm-bartek', summary: '' })).status, 400);
+    assert.equal((await ask({ persona: 'piotr', channel: 'dm-piotr', summary: 'x' })).status, 403);
+  } finally { await t.close(); }
+});
+
 test('request_approval accepts a ticket the persona is a member of, refuses one it is not', async () => {
   const t = await setupTeam();
   try {

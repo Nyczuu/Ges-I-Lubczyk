@@ -285,6 +285,23 @@ test('request_approval posts to /internal/approvals', async () => {
   });
 });
 
+test('note_direct_task posts to /internal/direct-tasks', async () => {
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'note_direct_task', arguments: { summary: 'fix the login test' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Noted to the PM.');
+    assert.equal(seen.url, '/internal/direct-tasks');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', summary: 'fix the login test' });
+  }, undefined, { noted: true });
+});
+
+test('note_direct_task says so when there is no PM', async () => {
+  await withServer(200, async (client) => {
+    const r: any = await client.callTool({ name: 'note_direct_task', arguments: { summary: 'x' } });
+    assert.equal(r.content[0].text, 'No PM to note it to.');
+  }, undefined, { noted: false });
+});
+
 test('request_approval surfaces a backend rejection', async () => {
   await withServer(400, async (client) => {
     const r: any = await client.callTool({ name: 'request_approval', arguments: { tool: 'bash(x)', why: 'w' } });

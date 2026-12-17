@@ -22,7 +22,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
 
-function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: TicketGit } = {}) {
+function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: TicketGit; personas?: typeof personas } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
@@ -47,7 +47,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     openDraftPr: () => Promise.reject(new Error('not used')),
   };
   const router = new Router({
-    personas, log, sessions, agreements, approvals, tickets, git,
+    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git,
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -191,6 +191,32 @@ test('announces an accepted agreement in the next turn input, once', async () =>
   await router.idle();
   assert.equal(calls[0].input, '[team note] The developer accepted this agreement; it is now in force: Rule X (because reason Y).\n\nhi');
   assert.equal(calls[1].input, 'again');
+});
+
+test('a direct task is noted to the PM', async () => {
+  const { router, log, events, calls } = setup(() => ({}));
+  assert.equal(router.noteDirectTask('bartek', 'fix the login test'), true);
+  const msg = log.list('dm-piotr').at(-1)!;
+  assert.equal(msg.author, 'system');
+  assert.equal(msg.kind, 'status');
+  assert.equal(msg.text, 'Bartek took a direct task from you: fix the login test');
+  assert.ok(events.some((e) => e.type === 'message' && e.message.id === msg.id));
+  router.send('dm-piotr', 'hi');
+  await router.idle();
+  assert.ok(calls[0].input.startsWith('[team note] Bartek took a direct task from the developer: fix the login test.'));
+  assert.ok(calls[0].input.endsWith('hi'));
+});
+
+test('the PM cannot note a direct task to itself', () => {
+  const { router, log } = setup(() => ({}));
+  assert.throws(() => router.noteDirectTask('piotr', 'x'), Forbidden);
+  assert.equal(log.list('dm-piotr').length, 0);
+});
+
+test('a direct task with no PM loaded is a no-op', () => {
+  const { router, log } = setup(() => ({}), { personas: personas.filter((p) => p.role !== 'PM') });
+  assert.equal(router.noteDirectTask('bartek', 'x'), false);
+  assert.equal(log.list('dm-piotr').length, 0);
 });
 
 test('announces a rejected agreement', async () => {

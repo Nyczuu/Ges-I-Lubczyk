@@ -186,4 +186,17 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  'note_direct_task',
+  {
+    description: 'When the developer gives you a task directly in your own channel and you accept it, note it to the PM so the team stays informed. Give a one-line summary. Not for the PM.',
+    inputSchema: { summary: field },
+  },
+  async ({ summary }) => {
+    const r = await callBackend('/internal/direct-tasks', { method: 'POST', body: { persona, channel, summary } });
+    if (!r.ok) return r.result;
+    return text(r.json?.noted === false ? 'No PM to note it to.' : 'Noted to the PM.');
+  },
+);
+
 await server.connect(new StdioServerTransport());
