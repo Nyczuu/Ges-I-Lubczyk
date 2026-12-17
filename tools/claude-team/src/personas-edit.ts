@@ -230,6 +230,48 @@ export function appendPersonaUse(file: string, entry: string): { changed: boolea
   return { changed: true };
 }
 
+/**
+ * Replaces the block-style `compact_focus:` mapping (its `keep` and `drop` lists) in the frontmatter; the
+ * file's line ending and every other line stay as they are. A flow-style or missing block is an
+ * UnsupportedLayout. Idempotent.
+ */
+export function applyCompactFocus(file: string, focus: { keep: string[]; drop: string[] }): { changed: boolean } {
+  const text = fs.readFileSync(file, 'utf8');
+  const name = path.basename(file);
+  const unsupported = () => new UnsupportedLayout('cannot edit compact_focus: the persona file uses a layout this editor does not support');
+  const m = /^---(\r?\n)([\s\S]*?)(\r?\n)---/.exec(text);
+  if (!m) throw new UnsupportedLayout(`${name}: missing YAML frontmatter`);
+  const eol = m[1]!;
+  const lines = m[2]!.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^compact_focus:[ \t]*(#.*)?$/.test(l));
+  if (at < 0) throw unsupported();
+  let end = at + 1;
+  while (end < lines.length && /^[ \t]+\S/.test(lines[end]!)) end++;
+  let current: Persona;
+  try {
+    current = parsePersona(text, name);
+  } catch {
+    throw unsupported();
+  }
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+  if (same(current.compactFocus.keep, focus.keep) && same(current.compactFocus.drop, focus.drop)) return { changed: false };
+
+  const list = (key: string, items: string[]) => (items.length === 0
+    ? [`  ${key}: []`]
+    : [`  ${key}:`, ...items.map((e) => `    - ${needsQuotes(e) ? JSON.stringify(e) : e}`)]);
+  lines.splice(at + 1, end - at - 1, ...list('keep', focus.keep), ...list('drop', focus.drop));
+  const next = `---${eol}${lines.join(eol)}${m[3]}---${text.slice(m[0].length)}`;
+  let parsed: Persona;
+  try {
+    parsed = parsePersona(next, name);
+  } catch {
+    throw unsupported();
+  }
+  if (!same(parsed.compactFocus.keep, focus.keep) || !same(parsed.compactFocus.drop, focus.drop)) throw unsupported();
+  writeFileAtomic(file, next);
+  return { changed: true };
+}
+
 /** A persona as the UI and events see it: no file name, plus its direct channel. */
 export const personaView = ({ file: _file, ...p }: Persona) => ({ ...p, channel: `dm-${p.id}` });
 /** `personaView` typed as the event payload the UI expects. */

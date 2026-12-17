@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { appendPersonaUse, applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
+import { appendPersonaUse, applyCompactFocus, applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
 import { parsePersona } from '../src/personas.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import type { Change } from '../src/types.ts';
@@ -270,4 +270,31 @@ test('appendPersonaUse appends after a quoted last item when uses is not the las
   const after = fs.readFileSync(f, 'utf8');
   assert.ok(after.includes('  - "a:b"\n  - "c:d"\ntraits:'));
   assert.deepEqual(parsePersona(after, 'zed.md').uses, ['unit-implementer', 'a:b', 'c:d']);
+});
+
+for (const eol of ['\n', '\r\n'] as const) {
+  test(`applyCompactFocus replaces the block, round-trips and is idempotent (${eol === '\n' ? 'LF' : 'CRLF'})`, () => {
+    const { file } = setup(eol);
+    const focus = { keep: ['decisions', 'open questions'], drop: ['raw tool output', 'true'] };
+    assert.deepEqual(applyCompactFocus(file, focus), { changed: true });
+    const after = fs.readFileSync(file, 'utf8');
+    assert.deepEqual(parsePersona(after, 'zed.md').compactFocus, focus);
+    assert.ok(after.includes(`  keep:${eol}    - decisions${eol}    - "open questions"${eol}  drop:`));
+    assert.ok(after.includes(`${eol}---${eol}${eol}## Character`));
+    if (eol === '\r\n') assert.equal(/[^\r]\n/.test(after), false);
+    assert.deepEqual(applyCompactFocus(file, focus), { changed: false });
+    assert.equal(fs.readFileSync(file, 'utf8'), after);
+  });
+}
+
+test('applyCompactFocus refuses a flow-style or missing block and leaves the file alone', () => {
+  const { dir } = setup('\n');
+  const flow = path.join(dir, 'flow.md');
+  fs.writeFileSync(flow, FIXTURE.replace(/compact_focus:[\s\S]*?\n---/, 'compact_focus: { keep: [a], drop: [b] }\n---'));
+  const before = fs.readFileSync(flow, 'utf8');
+  assert.throws(() => applyCompactFocus(flow, { keep: ['x'], drop: [] }), UnsupportedLayout);
+  assert.equal(fs.readFileSync(flow, 'utf8'), before);
+  const none = path.join(dir, 'none.md');
+  fs.writeFileSync(none, FIXTURE.replace(/compact_focus:[\s\S]*?\n---/, '---'));
+  assert.throws(() => applyCompactFocus(none, { keep: ['x'], drop: [] }), UnsupportedLayout);
 });
