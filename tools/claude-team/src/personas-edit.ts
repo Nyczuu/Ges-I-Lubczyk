@@ -134,7 +134,7 @@ export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit, by
   return changed.map(([field, from, to]) => ({ persona: p.id, field, from: String(from), to: String(to), by, at }));
 }
 
-const SECTION_LIMITS = { character: 600, duties: 1500 } as const;
+export const SECTION_LIMITS = { character: 600, duties: 1500 } as const;
 const SECTION_HEADINGS = { character: 'Character', duties: 'Duties' } as const;
 
 /**
