@@ -58,6 +58,12 @@ test('tool validation', () => {
   assert.equal(validateToolRequest('Bash(git log:*)'), null);
 });
 
+test('git grep and generic program launchers cannot be granted (R11)', () => {
+  for (const bad of ['Bash(git grep:*)', 'Bash(git grep -Ogh x)', 'Bash(find:*)', 'Bash(awk:*)']) assert.ok(validateToolRequest(bad), bad);
+  assert.equal(validateToolRequest('Bash(git grep:*)'), 'this git command cannot be granted');
+  assert.equal(validateToolRequest('Bash(find:*)'), 'this command cannot be granted');
+});
+
 test('tool validation closes env, git-helper and git-subcommand bypasses (R10)', () => {
   for (const bad of [
     'Bash(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.st GIT_CONFIG_VALUE_0=push git st:*)', 'Bash(FOO=1 npm test)', 'Bash(npm test FOO=1)',

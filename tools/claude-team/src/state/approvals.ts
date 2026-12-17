@@ -12,10 +12,11 @@ const REFUSED_COMMANDS = new Set([
   'gh', 'curl', 'wget', 'sh', 'bash', 'zsh', 'env', 'command', 'exec', 'xargs', 'nohup', 'pwsh', 'powershell', 'cmd',
   'timeout', 'time', 'nice', 'sudo', 'eval', 'builtin', 'stdbuf', 'source', '.', 'ssh', 'scp', 'rsync', 'nc', 'ncat', 'telnet', 'ftp',
   'sftp', 'openssl', 'socat', 'busybox', 'certutil', 'bitsadmin', 'tftp',
+  'find', 'awk', 'gawk', 'watch', 'setsid', 'flock', 'winpty', 'script', 'unbuffer',
 ]);
 /** The only subcommands a granted `git` may run: local, no network transport. */
 const ALLOWED_GIT = new Set([
-  'status', 'diff', 'log', 'show', 'add', 'commit', 'restore', 'switch', 'branch', 'stash', 'rev-parse', 'ls-files', 'blame', 'grep', 'mv', 'rm',
+  'status', 'diff', 'log', 'show', 'add', 'commit', 'restore', 'switch', 'branch', 'stash', 'rev-parse', 'ls-files', 'blame', 'mv', 'rm',
 ]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const baseName = (t: string): string => t.split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
