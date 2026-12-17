@@ -10,7 +10,7 @@ import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import type { ChannelLog } from '../state/channels.ts';
 import type { TicketStore } from '../state/tickets.ts';
-import { isOpenQuestionToYou } from '../team/questions.ts';
+import { isCapCard, isOpenQuestionToYou } from '../team/questions.ts';
 import type { Message, Persona, TeamEvent, Ticket } from '../types.ts';
 
 export interface ServerDeps {
@@ -249,6 +249,11 @@ export function createServer(deps: ServerDeps): http.Server {
       if (action !== 'continue' && action !== 'stop') throw new HttpError(400, 'action must be continue or stop');
       return send(res, 200, action === 'continue' ? deps.router.continueTicket(seg[2]!) : deps.router.stopTicket(seg[2]!));
     }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'tickets' && seg[3] === 'gate') {
+      if (!ticketOf(seg[2]!)) return send(res, 404, { error: 'unknown ticket' });
+      if (object(await readBody(req)).action !== 'approve') throw new HttpError(400, 'action must be approve');
+      return send(res, 200, deps.router.approveGate(seg[2]!));
+    }
     if (seg.length === 4 && seg[1] === 'channels' && seg[3] === 'messages') {
       const channel = seg[2]!;
       if (!channelExists(channel)) return send(res, 404, { error: 'unknown channel' });
@@ -261,7 +266,7 @@ export function createServer(deps: ServerDeps): http.Server {
           if (typeof b.replyTo !== 'string' || !UUID.test(b.replyTo)) throw new HttpError(400, 'replyTo must be a message id');
           const ref = deps.log.list(channel).find((m) => m.id === b.replyTo);
           if (!ref) throw new HttpError(400, 'replyTo must be a message in this channel');
-          if (ref.author === 'system' && ref.kind === 'team' && ref.type === 'question') {
+          if (isCapCard(ref)) {
             throw new HttpError(400, 'use continue or stop for the turn cap');
           }
           replyTo = b.replyTo;

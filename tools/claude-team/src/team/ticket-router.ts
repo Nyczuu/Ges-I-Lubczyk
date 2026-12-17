@@ -33,6 +33,9 @@ export interface DeskHost {
 }
 
 const CAP_EXTENSION = 30;
+/** Roles that only join a ticket once the developer has approved its spec. */
+const GATED_ROLES = ['Developer', 'QA'];
+const SPEC_DIR = 'Docs/Specs/';
 const READY_FOR_GATE = 'Ready for the spec gate';
 // `@ola`, `@Ola,` or `@ola:` at the start; the id is matched case-insensitively.
 const MENTION = /^@([a-z0-9][a-z0-9-]*)[,:]?(?:\s+|$)/i;
@@ -97,6 +100,10 @@ export class TicketDesk {
   developerMessage(ticket: Ticket, text: string, replyTo?: string): Message {
     const log = this.d.log.list(ticket.id);
     const ref = replyTo ? log.find((m) => m.id === replyTo) : undefined;
+    // A reply to the open gate card (asking for changes) goes to the PM and takes the ticket out of the gate.
+    if (ref?.card === 'gate' && isOpenQuestionToYou(ref, log) && ticket.status === 'ready-for-gate') {
+      this.emitTicket(this.d.tickets.setStatus(ticket.id, 'open'));
+    }
     const question = ref && isOpenQuestionToYou(ref, log) && this.persona(ref.author) ? ref : undefined;
 
     let to = ticket.members[0]!;
@@ -135,6 +142,11 @@ export class TicketDesk {
     const v = validateTeamMessage(input, { author: persona, ticket, personas: this.d.personas, channelLog: log });
     if (!v.ok) return { ok: false, status: 400, error: v.error };
 
+    const to = v.message.to && v.message.to !== 'you' ? this.persona(v.message.to) : undefined;
+    if (to && GATED_ROLES.includes(to.role) && ticket.gate !== 'approved') {
+      return { ok: false, status: 403, error: `the spec gate of ${ticket.key} is not approved yet` };
+    }
+
     // A root question is stored without `thread`; threadOf() reads it as its own id.
     const message = this.host.post(v.message);
     let current = ticket;
@@ -154,9 +166,39 @@ export class TicketDesk {
 
     if (message.type === 'status' && author === current.members[0] && message.text.startsWith(READY_FOR_GATE)
       && current.status !== 'ready-for-gate') {
-      this.emitTicket(this.d.tickets.setStatus(channel, 'ready-for-gate'));
+      this.gateCard(current, log);
     }
     return { ok: true, message, escalated: message.escalatedFrom !== undefined };
+  }
+
+  /** Moves the ticket to the gate: records the newest spec handoff and asks the developer to approve it. */
+  private gateCard(ticket: Ticket, log: Message[]): void {
+    const spec = log.findLast((m) => m.type === 'handoff' && m.ref?.startsWith(SPEC_DIR))?.ref;
+    if (spec) this.d.tickets.setSpec(ticket.id, spec);
+    const updated = this.d.tickets.setStatus(ticket.id, 'ready-for-gate');
+    const base = `${ticket.key} is ready for the spec gate. Approve the spec, or reply with what to change.`;
+    const card = this.host.post({
+      channel: ticket.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true, card: 'gate',
+      ...(spec ? { ref: spec } : {}), options: ['approve'], text: spec ? base : `${base} (no spec handoff found)`,
+    });
+    this.mirror(updated, 'Spec gate', card.text);
+    this.emitTicket(updated);
+  }
+
+  /** Approves the spec gate; throws `Conflict` unless the ticket waits at the gate with its card open. */
+  approveGate(id: string): Ticket {
+    const t = this.existing(id);
+    const log = this.d.log.list(id);
+    const card = log.findLast((m) => m.card === 'gate' && isOpenQuestionToYou(m, log));
+    if (t.status !== 'ready-for-gate' || !card) throw new Conflict(`${t.key} is not waiting at the spec gate`);
+    const updated = this.d.tickets.approveGate(id);
+    this.system(id, 'status', 'Spec approved by the developer.', card.id);
+    this.emitTicket(updated);
+    const pm = this.persona(updated.members[0]!);
+    if (pm) {
+      this.host.enqueue(pm, id, `[${updated.key} · team note] The developer approved the spec (${updated.spec ?? 'no spec path recorded'}). Assign a Developer with a decision, then hand the work on.`);
+    }
+    return updated;
   }
 
   /**
@@ -171,7 +213,7 @@ export class TicketDesk {
       const card = this.host.post({
         channel: t.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true,
         text: `${t.key} reached its turn cap (${t.turnCap}). Continue with ${CAP_EXTENSION} more turns, or stop the ticket?`,
-        options: ['continue', 'stop'],
+        card: 'cap', options: ['continue', 'stop'],
       });
       this.mirror(t, 'Turn cap', card.text);
       this.emitTicket(stopped);

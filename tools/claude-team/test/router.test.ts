@@ -519,6 +519,112 @@ test('ready-for-gate status updates the ticket', async () => {
   await router.idle();
 });
 
+test('ready status posts a gate card with the spec ref', async () => {
+  const { router, tickets, log } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  tickets.addMember(CH, 'ola');
+  posted(router.postTeam('ola', CH, { type: 'handoff', to: 'piotr', text: 'Spec written.', ref: 'Docs/Specs/GIL-001-x/spec.md' }));
+  posted(router.postTeam('piotr', CH, { type: 'status', text: 'Ready for the spec gate.' }));
+  const card = log.list(CH).find((m) => m.card === 'gate')!;
+  assert.ok(card);
+  assert.equal(card.author, 'system');
+  assert.equal(card.type, 'question');
+  assert.equal(card.to, 'you');
+  assert.equal(card.blocking, true);
+  assert.equal(card.ref, 'Docs/Specs/GIL-001-x/spec.md');
+  assert.deepEqual(card.options, ['approve']);
+  assert.equal(card.text, 'GIL-001 is ready for the spec gate. Approve the spec, or reply with what to change.');
+  assert.equal(tickets.get(CH)!.spec, 'Docs/Specs/GIL-001-x/spec.md');
+  assert.ok(log.list('dm-piotr').some((m) => m.text.includes('GIL-001') && m.text.includes('asks you')));
+  await router.idle();
+});
+
+test('a gate card without a spec handoff says so', async () => {
+  const { router, log } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  posted(router.postTeam('piotr', CH, { type: 'status', text: 'Ready for the spec gate.' }));
+  const card = log.list(CH).find((m) => m.card === 'gate')!;
+  assert.equal(card.ref, undefined);
+  assert.ok(card.text.endsWith('(no spec handoff found)'));
+  await router.idle();
+});
+
+function readyTicket(s: ReturnType<typeof setup>) {
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'ola');
+  posted(s.router.postTeam('ola', CH, { type: 'handoff', to: 'piotr', text: 'Spec written.', ref: 'Docs/Specs/GIL-001-x/spec.md' }));
+  posted(s.router.postTeam('piotr', CH, { type: 'status', text: 'Ready for the spec gate.' }));
+  return s.log.list(CH).find((m) => m.card === 'gate')!;
+}
+
+test('approving the gate reopens the ticket and wakes the PM', async () => {
+  const s = setup(() => ({}));
+  const card = readyTicket(s);
+  await s.router.idle();
+  const before = s.calls.length;
+  const t = s.router.approveGate(CH);
+  assert.equal(t.gate, 'approved');
+  assert.equal(t.status, 'open');
+  const line = s.log.list(CH).find((m) => m.text === 'Spec approved by the developer.')!;
+  assert.equal(line.kind, 'status');
+  assert.equal(line.replyTo, card.id);
+  assert.ok(s.events.some((e) => e.type === 'ticket' && e.ticket.gate === 'approved'));
+  await s.router.idle();
+  assert.equal(s.calls.length, before + 1);
+  assert.equal(who(s.calls[before]), 'piotr');
+  assert.ok(s.calls[before].input.startsWith('[GIL-001 · team note] The developer approved the spec'));
+  assert.ok(s.calls[before].input.includes('Docs/Specs/GIL-001-x/spec.md'));
+});
+
+test('approve without an open gate card is a conflict', async () => {
+  const s = setup(() => ({}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  assert.throws(() => s.router.approveGate(CH), Conflict);
+  const card = readyTicket(s);
+  s.router.approveGate(CH);
+  assert.throws(() => s.router.approveGate(CH), Conflict);
+  assert.ok(card);
+  await s.router.idle();
+});
+
+test('replying to the gate card goes to the PM and reopens the ticket', async () => {
+  const s = setup(() => ({}));
+  const card = readyTicket(s);
+  await s.router.idle();
+  const before = s.calls.length;
+  const m = s.router.send(CH, 'Add the gift message limit.', card.id);
+  await s.router.idle();
+  assert.equal(m.to, 'piotr');
+  assert.equal(s.tickets.get(CH)!.status, 'open');
+  assert.equal(s.tickets.get(CH)!.gate, undefined);
+  assert.equal(who(s.calls[before]), 'piotr');
+  assert.ok(s.events.some((e) => e.type === 'ticket' && e.ticket.status === 'open'));
+});
+
+test('developer and QA cannot join before the gate is approved', async () => {
+  const s = setup(() => ({}));
+  readyTicket(s);
+  await s.router.idle();
+  const before = s.calls.length;
+  const stored = s.log.list(CH).length;
+  const r = s.router.postTeam('piotr', CH, { type: 'handoff', to: 'bartek', text: 'Please build it.', ref: 'Docs/Specs/GIL-001-x/spec.md' });
+  assert.deepEqual(r, { ok: false, status: 403, error: 'the spec gate of GIL-001 is not approved yet' });
+  const q = s.router.postTeam('piotr', CH, { type: 'handoff', to: 'kasia', text: 'Please test it.', ref: 'Docs/Specs/GIL-001-x/spec.md' });
+  assert.equal(q.ok, false);
+  await s.router.idle();
+  assert.equal(s.calls.length, before);
+  assert.equal(s.log.list(CH).length, stored);
+  // The developer may override with an @mention.
+  s.router.send(CH, '@bartek take a look');
+  await s.router.idle();
+  assert.equal(who(s.calls[before]), 'bartek');
+  s.router.approveGate(CH);
+  const ok = s.router.postTeam('piotr', CH, { type: 'handoff', to: 'kasia', text: 'Please test it.', ref: 'Docs/Specs/GIL-001-x/spec.md' });
+  assert.equal(ok.ok, true);
+  await s.router.idle();
+  assert.ok(s.calls.some((c) => who(c) === 'kasia'));
+});
+
 test('every ticket run counts a turn, compaction included', async () => {
   const { router, tickets } = setup((_o, n) => (n === 1 ? { contextTokens: 150000 } : {}));
   router.openTicket('piotr', 'Gift wrapping');

@@ -414,6 +414,31 @@ test('cap: stop from open or stopped-by-cap, continue only when stopped', async 
   } finally { await t.close(); }
 });
 
+test('gate API approves, rejects bad actions, 404s unknown tickets', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    const gate = (id: string, action: unknown) => t.call('POST', `/api/tickets/${id}/gate`, { action });
+    assert.equal((await gate('gil-999', 'approve')).status, 404);
+    assert.equal((await gate(ticket.id, 'later')).status, 400);
+    assert.equal((await gate(ticket.id, 'approve')).status, 409);
+    const ready = await t.call('POST', '/internal/messages', { persona: 'piotr', channel: ticket.id, message: { type: 'status', text: 'Ready for the spec gate.' } });
+    assert.equal(ready.status, 201);
+    const card = t.log.list(ticket.id).find((m) => m.card === 'gate')!;
+    // A reply to the gate card is accepted; a reply to a cap card is still refused.
+    const reply = await t.call('POST', `/api/channels/${ticket.id}/messages`, { text: 'change it', replyTo: card.id });
+    assert.equal(reply.status, 202);
+    assert.equal(t.tickets.get(ticket.id)!.status, 'open');
+    assert.equal((await gate(ticket.id, 'approve')).status, 409);
+    await t.call('POST', '/internal/messages', { persona: 'piotr', channel: ticket.id, message: { type: 'status', text: 'Ready for the spec gate again.' } });
+    const r = await gate(ticket.id, 'approve');
+    assert.equal(r.status, 200);
+    const body = await r.json() as { gate: string; status: string };
+    assert.equal(body.gate, 'approved');
+    assert.equal(body.status, 'open');
+  } finally { await t.close(); }
+});
+
 test('internal tickets is PM only', async () => {
   const t = await setupTeam();
   try {

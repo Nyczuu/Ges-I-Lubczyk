@@ -43,3 +43,12 @@ test('isCapCard ignores gate and overlap cards', () => {
   assert.equal(isCapCard(m('c', { author: 'system', type: 'question', to: 'you', card: 'cap' })), true);
   assert.equal(isCapCard(m('n', { author: 'system', type: 'question', to: 'you' })), true);
 });
+
+test('a system line closes any system card, but not a persona\'s question', () => {
+  const gate = m('gate', { author: 'system', type: 'question', to: 'you', card: 'gate' });
+  const line = m('s', { author: 'system', kind: 'status', replyTo: 'gate' });
+  assert.equal(closesQuestion(line, gate), true);
+  assert.equal(isOpenQuestionToYou(gate, [gate, line]), false);
+  const own = m('q2', { type: 'question', to: 'you' });
+  assert.equal(closesQuestion(m('s2', { author: 'system', kind: 'status', replyTo: 'q2' }), own), false);
+});

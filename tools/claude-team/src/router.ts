@@ -91,6 +91,11 @@ export class Router {
     return this.desk.stopTicket(id);
   }
 
+  /** Approves the spec gate. Throws `Conflict` unless the ticket is ready for the gate with its gate card open. */
+  approveGate(id: string): Ticket {
+    return this.desk.approveGate(id);
+  }
+
   /** Queues a one-line note about a decided agreement, prefixed to that persona's next direct-channel turn (persisted in the state dir). */
   noteAgreement(a: Agreement): void {
     const line = a.status === 'accepted'
