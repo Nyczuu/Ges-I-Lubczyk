@@ -124,7 +124,7 @@ export class TicketDesk {
 
   open(author: string, title: string): Ticket {
     if (this.persona(author)?.role !== 'PM') throw new Forbidden('only the PM can open a ticket');
-    const key = nextTicketKey(this.d.ticketPrefix, this.d.specsDir, this.d.tickets.list());
+    const key = nextTicketKey(this.d.ticketPrefix, this.d.specsDir, this.d.tickets.list(), this.d.git.knownKeys());
     // A GitError propagates before anything is stored.
     const git = this.d.git.create(key.toLowerCase());
     const ticket = this.d.tickets.open({ key, title, openedBy: author, turnCap: this.d.ticketTurnCap, ...git });

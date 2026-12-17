@@ -30,6 +30,16 @@ test('next key is one past the highest folder or ticket', () => {
   assert.equal(nextTicketKey('GIL', tmp(), []), 'GIL-001');
 });
 
+test('next key counts names known only to git: origin folders and team branches', () => {
+  const dir = specs(['GIL-001-a']);
+  // A folder that exists only on origin/<base>.
+  assert.equal(nextTicketKey('GIL', dir, [], ['GIL-006-origin-only']), 'GIL-007');
+  // A leftover team/<id> branch, mapped back to its key.
+  assert.equal(nextTicketKey('GIL', dir, [], ['GIL-009']), 'GIL-010');
+  // Other prefixes and unrelated names are ignored.
+  assert.equal(nextTicketKey('GIL', dir, [], ['ABC-050-x', 'README.md', 'TEMPLATE-task.md']), 'GIL-002');
+});
+
 test('ticket store round-trips and counts turns', () => {
   const file = path.join(tmp(), 'tickets.json');
   const s = new TicketStore(file);

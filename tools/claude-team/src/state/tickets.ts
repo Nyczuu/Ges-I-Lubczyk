@@ -28,11 +28,21 @@ export function inferPrefix(specsDir: string): string | null {
   return best;
 }
 
-/** `<PREFIX>-<NNN>`: one past the highest number among spec folders and existing tickets. */
-export function nextTicketKey(prefix: string, specsDir: string, existing: Ticket[]): string {
+// A spec folder (`GIL-006-x`) or a bare key (`GIL-006`).
+const KNOWN = /^([A-Z][A-Z0-9]*)-(\d{3,})(?:-|$)/;
+
+/**
+ * `<PREFIX>-<NNN>`: one past the highest number among spec folders, existing tickets and `known` names (spec
+ * folders on the base branch and keys of `team/` branches, from TicketGit.knownKeys).
+ */
+export function nextTicketKey(prefix: string, specsDir: string, existing: Ticket[], known: string[] = []): string {
   let max = 0;
   for (const name of folderNames(specsDir)) {
     const m = FOLDER.exec(name);
+    if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
+  }
+  for (const name of known) {
+    const m = KNOWN.exec(name);
     if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
   }
   for (const t of existing) {

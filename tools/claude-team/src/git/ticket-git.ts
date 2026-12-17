@@ -16,9 +16,15 @@ export interface TicketGit {
   create(ticketId: string): { worktree: string; branch: string; base: string };
   /** Checks clean + ahead of origin/<base>, pushes, runs `gh pr create --draft`; resolves to the PR url. */
   openDraftPr(o: { worktree: string; branch: string; base: string; title: string; body: string }): Promise<string>;
+  /**
+   * Names that already claim a ticket key: folder names under `Docs/Specs/` on origin/<base>, and keys of local
+   * `team/<id>` branches (`team/gil-006` gives `GIL-006`). Synchronous; never throws, returns what it can read.
+   */
+  knownKeys(): string[];
 }
 
 const TICKET_ID = /^[a-z][a-z0-9]*-\d{3,}$/;
+const SPECS = 'Docs/Specs/';
 
 // First non-empty stderr line; a `fatal:`/`error:` line wins over git's progress chatter.
 const firstLine = (s: string): string => {
@@ -58,7 +64,25 @@ export function createTicketGit(o: {
     return r.stdout;
   }
 
+  // stdout lines of a git command, or [] when it fails (missing ref, folder or repo).
+  function lines(args: string[]): string[] {
+    try {
+      return execFileSync('git', args, { cwd: o.repoRoot, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+    } catch {
+      return [];
+    }
+  }
+
   return {
+    knownKeys() {
+      const folders = lines(['ls-tree', '--name-only', `origin/${o.base}`, '--', SPECS])
+        .map((l) => (l.startsWith(SPECS) ? l.slice(SPECS.length) : l)).filter((l) => l !== '');
+      const branches = lines(['for-each-ref', '--format=%(refname:short)', 'refs/heads/team/'])
+        .map((b) => b.slice('team/'.length)).filter((id) => TICKET_ID.test(id)).map((id) => id.toUpperCase());
+      return [...folders, ...branches];
+    },
+
     create(ticketId) {
       if (!TICKET_ID.test(ticketId)) throw new GitError(`invalid ticket id: ${ticketId}`);
       const branch = `team/${ticketId}`;

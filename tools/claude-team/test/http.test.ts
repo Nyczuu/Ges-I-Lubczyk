@@ -270,6 +270,7 @@ async function setupTeam(gitOverride?: TicketGit) {
       return { worktree, branch: `team/${id}`, base: 'develop' };
     },
     openDraftPr: () => Promise.reject(new Error('not used')),
+    knownKeys: () => [],
   };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
@@ -477,6 +478,7 @@ test('open ticket returns 409 on a git error', async () => {
   const t = await setupTeam({
     create: () => { throw new GitError('fatal: a branch named team/gil-001 already exists'); },
     openDraftPr: () => Promise.reject(new Error('not used')),
+    knownKeys: () => [],
   });
   try {
     const r = await t.call('POST', '/internal/tickets', { persona: 'piotr', title: 'x' });
@@ -522,6 +524,7 @@ test('internal pr: status mapping and success', async () => {
   const worktrees: string[] = [];
   const t = await setupTeam({
     create: (id) => ({ worktree: `/w/${id}`, branch: `team/${id}`, base: 'develop' }),
+    knownKeys: () => [],
     openDraftPr: async (o) => {
       worktrees.push(o.worktree);
       if (o.body.startsWith('fail')) throw new GitError('gh: not logged in');

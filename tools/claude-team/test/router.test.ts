@@ -45,6 +45,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
       return { worktree, branch: `team/${id}`, base: 'develop' };
     },
     openDraftPr: () => Promise.reject(new Error('not used')),
+    knownKeys: () => [],
   };
   const router = new Router({
     personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git,
@@ -967,10 +968,23 @@ test('open_ticket stores nothing when the worktree cannot be created', () => {
   const git: TicketGit = {
     create: () => { throw new GitError('fatal: a branch named team/gil-001 already exists'); },
     openDraftPr: () => Promise.reject(new Error('not used')),
+    knownKeys: () => [],
   };
   const { router, tickets } = setup(() => ({}), { git });
   assert.throws(() => router.openTicket('piotr', 'Gift wrapping'), GitError);
   assert.deepEqual(tickets.list(), []);
+});
+
+test('open_ticket skips keys known only to git (origin spec folders, leftover team branches)', () => {
+  const created: string[] = [];
+  const git: TicketGit = {
+    create: (id) => { created.push(id); return { worktree: `/w/${id}`, branch: `team/${id}`, base: 'develop' }; },
+    openDraftPr: () => Promise.reject(new Error('not used')),
+    knownKeys: () => ['GIL-006-origin-only', 'GIL-009'],
+  };
+  const { router } = setup(() => ({}), { git });
+  assert.equal(router.openTicket('piotr', 'Gift wrapping').key, 'GIL-010');
+  assert.deepEqual(created, ['gil-010']);
 });
 
 test('a ticket from before 2b runs in the repo root', async () => {
@@ -1241,6 +1255,7 @@ function prGit(root: string, impl: (o: Parameters<TicketGit['openDraftPr']>[0]) 
       return { worktree, branch: `team/${id}`, base: 'develop' };
     },
     openDraftPr: (o) => { calls.push(o); return impl(o); },
+    knownKeys: () => [],
   };
   return { git, calls };
 }

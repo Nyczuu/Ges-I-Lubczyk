@@ -83,6 +83,31 @@ test('create rejects an unsafe ticket id', () => {
   assert.equal(fs.existsSync(s.root), false);
 });
 
+test('knownKeys lists origin spec folders and team branches', () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.repo, 'Docs', 'Specs', 'GIL-006-origin-only'), { recursive: true });
+  fs.writeFileSync(path.join(s.repo, 'Docs', 'Specs', 'GIL-006-origin-only', 'spec.md'), 'x');
+  fs.writeFileSync(path.join(s.repo, 'Docs', 'Specs', 'README.md'), 'x');
+  git(s.repo, 'add', '.');
+  git(s.repo, 'commit', '-m', 'spec');
+  git(s.repo, 'push', 'origin', 'develop');
+  // The working tree loses the folder; origin/develop still has it.
+  git(s.repo, 'reset', '--hard', 'HEAD~1');
+  git(s.repo, 'branch', 'team/gil-009');
+  git(s.repo, 'branch', 'feature/gil-010');
+  assert.deepEqual(s.tg.knownKeys().sort(), ['GIL-006-origin-only', 'GIL-009', 'README.md']);
+});
+
+test('knownKeys does not throw without the base ref or the folder', () => {
+  const s = setup();
+  assert.deepEqual(s.tg.knownKeys(), []);
+  git(s.repo, 'branch', 'team/gil-004');
+  const noBase = createTicketGit({ repoRoot: s.repo, root: s.root, base: 'no-such-base', pushRemote: s.remote, gh: 'gh' });
+  assert.deepEqual(noBase.knownKeys(), ['GIL-004']);
+  const noRepo = createTicketGit({ repoRoot: path.join(s.dir, 'missing'), root: s.root, base: 'develop', pushRemote: s.remote, gh: 'gh' });
+  assert.deepEqual(noRepo.knownKeys(), []);
+});
+
 test('refuses a dirty worktree', async () => {
   const s = setup();
   const r = s.tg.create('gil-009');
