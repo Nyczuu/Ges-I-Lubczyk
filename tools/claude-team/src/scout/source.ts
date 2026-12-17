@@ -11,6 +11,12 @@ const MAX_JSON_BYTES = 1024 * 1024;
 const SIZE_TIMEOUT_MS = 30_000;
 const RISKY_FILES = new Set(['hooks.json', '.mcp.json']);
 const RISKY_EXT = new Set(['.sh', '.ps1', '.py', '.js', '.ts']);
+/** Plugin manifests: they name hooks, MCP servers and commands. Under `.claude-plugin/` anywhere in the tree. */
+const MANIFESTS = new Set(['plugin.json', 'marketplace.json']);
+/** The root manifests, listed ahead of the scan so the cap can never drop them. */
+const ROOT_MANIFESTS = ['.claude-plugin/marketplace.json', '.claude-plugin/plugin.json'];
+/** A skill or command line that runs a shell command when the file is loaded. */
+const SHELL_INJECTION = '!`';
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
 const STALE_TMP_MS = 3_600_000;
@@ -51,16 +57,16 @@ function readJsonObject(file: string): Record<string, unknown> | null {
   }
 }
 
-/**
- * Whether a plugin `source` is code inside the reviewed tree: `./...` with no `..` segment and no backslash, not
- * at or under a git symlink or gitlink (the review clone has them as plain files; a real install follows them), and
- * a real directory in the clone. Compared case-insensitively, so a case-folding filesystem cannot slip one past.
- */
 /** A `./` plugin source as a clone-relative path: normalised, only the leading `./` and trailing slashes removed; `''` is the root. */
 export function cloneRelative(source: string): string {
   return path.posix.normalize(source).replace(/^\.(\/|$)/, '').replace(/\/+$/, '');
 }
 
+/**
+ * Whether a plugin `source` is code inside the reviewed tree: `./...` with no `..` segment and no backslash, not
+ * at or under a git symlink or gitlink (the review clone has them as plain files; a real install follows them), and
+ * a real directory in the clone. Compared case-insensitively, so a case-folding filesystem cannot slip one past.
+ */
 function insideClone(root: string, source: unknown, links: string[]): boolean {
   if (typeof source !== 'string' || !source.startsWith('./') || source.includes('\\') || source.split('/').includes('..')) return false;
   const rel = cloneRelative(source);
@@ -109,7 +115,20 @@ function readMarketplace(root: string, links: string[], submodules: boolean): Pi
   return { marketplace: { name: m.name, plugins }, ...(external.length > 0 ? { external } : {}) };
 }
 
-/** Repo-relative (forward-slash) paths a reviewer must look at: hooks, MCP config, npm scripts, scripts. Capped. */
+/** Whether a regular `.md` file of at most 1 MB holds a `!` + backtick shell command. Never follows a link. */
+function runsShell(file: string): boolean {
+  try {
+    const st = lstatSync(file);
+    return st.isFile() && st.size <= MAX_JSON_BYTES && readFileSync(file, 'utf8').includes(SHELL_INJECTION);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Repo-relative (forward-slash) paths a reviewer must look at: hooks, MCP config, plugin manifests, npm scripts,
+ * scripts, and markdown that runs a shell command. Capped.
+ */
 function scanRisky(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string, rel: string, underHooks: boolean) => {
@@ -121,13 +140,24 @@ function scanRisky(root: string): string[] {
         walk(path.join(dir, d.name), r, underHooks || d.name === 'hooks');
       } else if (d.isFile()) {
         const isPackageWithScripts = d.name === 'package.json' && readJsonObject(path.join(dir, d.name))?.scripts !== undefined;
-        if (underHooks || RISKY_FILES.has(d.name) || isPackageWithScripts || RISKY_EXT.has(path.extname(d.name))) out.push(r);
+        const isManifest = MANIFESTS.has(d.name) && path.basename(dir) === '.claude-plugin';
+        const isShellMd = path.extname(d.name).toLowerCase() === '.md' && runsShell(path.join(dir, d.name));
+        if (underHooks || RISKY_FILES.has(d.name) || isPackageWithScripts || isManifest || isShellMd || RISKY_EXT.has(path.extname(d.name))) out.push(r);
       }
       // Anything else (a link git made anyway, a socket) is neither followed nor listed.
     }
   };
   walk(root, '', false);
   return out;
+}
+
+/** Whether `git rev-parse HEAD` in `dir` is `sha`; false when git cannot tell. */
+async function headIs(run: Runner, dir: string, sha: string): Promise<boolean> {
+  try {
+    return (await run('git', ['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: SIZE_TIMEOUT_MS })).trim() === sha;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -176,7 +206,9 @@ export async function fetchSource(o: {
     // `repos/`, so an owner named `no-hooks` or `tmp-x` never lands among the fetcher's own dirs.
     const ownerDir = path.join(cacheDir, 'repos', owner);
     mkdirSync(ownerDir, { recursive: true });
-    dest = path.join(ownerDir, `${name}@${sha.slice(0, 7)}`);
+    dest = path.join(ownerDir, `${name}@${sha}`);
+    // A cached folder is reused only when git there still says it is this sha; otherwise the fresh clone replaces it.
+    if (existsSync(dest) && !(await headIs(o.run, dest, sha))) remove(dest);
     if (existsSync(dest)) {
       tryRemove(remove, tmp);
     } else {
@@ -193,8 +225,9 @@ export async function fetchSource(o: {
   }
 
   const submodules = existsSync(path.join(dest, '.gitmodules'));
-  // Links and .gitmodules first, so the cap can never drop them; the whole list stays within MAX_RISKY.
-  const risky = [...new Set([...(submodules ? ['.gitmodules'] : []), ...links, ...scanRisky(dest)])].slice(0, MAX_RISKY);
+  // Links, .gitmodules and the root manifests first, so the cap can never drop them; the whole list stays within MAX_RISKY.
+  const manifests = ROOT_MANIFESTS.filter((m) => lstatSync(path.join(dest, m), { throwIfNoEntry: false })?.isFile() === true);
+  const risky = [...new Set([...(submodules ? ['.gitmodules'] : []), ...links, ...manifests, ...scanRisky(dest)])].slice(0, MAX_RISKY);
   return {
     repo: o.repo, sha, path: dest, ...readMarketplace(dest, links, submodules), ...(links.length > 0 ? { links } : {}),
     risky, by: o.by, at: new Date().toISOString(),

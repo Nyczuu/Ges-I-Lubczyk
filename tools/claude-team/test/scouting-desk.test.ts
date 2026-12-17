@@ -222,7 +222,7 @@ test('fetch_source clones through the runner, notes the fetch and is the AI Engi
   if (!r.ok) return;
   assert.equal(r.sha, SHA);
   assert.deepEqual(r.marketplace, { name: 'acme', plugins: ['lint-pack'] });
-  assert.deepEqual(r.risky, ['install.sh']);
+  assert.deepEqual(r.risky, ['.claude-plugin/marketplace.json', 'install.sh']);
   assert.ok(r.path.startsWith(path.join(s.root, 'cache')));
   assert.equal(s.scouting.latestFetch('acme/skills')!.by, 'marta');
   const bad = await s.router.fetchSource('marta', 'sc-001', 'acme/skills;rm');

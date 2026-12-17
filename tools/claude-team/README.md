@@ -232,8 +232,9 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   - AI Engineer: `list_skills` for the overlap check, `fetch_source` and `record_review`. `fetch_source` makes a
     shallow clone into the scout cache: at most 20,000 KB by GitHub's size, hooks off, symlinks checked out as plain
     files, the `ext` transport and LFS off, and nothing from it is run. It returns the clone's path and sha, the
-    marketplace it carries, and the files a reviewer must read (hooks, `.mcp.json`, `package.json` with scripts,
-    scripts, links, `.gitmodules`). `record_review` stores `ok` or `reject` with notes for exactly the latest fetched
+    marketplace it carries, and the files a reviewer must read (hooks, `.mcp.json`, `.claude-plugin/plugin.json` and
+    `marketplace.json`, `package.json` with scripts, scripts, markdown with a `` !` `` shell command, links,
+    `.gitmodules`). `record_review` stores `ok` or `reject` with notes for exactly the latest fetched
     sha.
   - HR: `propose_skills` (one card per persona; a new card supersedes the previous one) and `close_scouting`
     (`No suggestions: <reason>`).
@@ -263,7 +264,9 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   scouts each of `--scout-topics` (comma-separated GitHub topics, default
   `claude-code-plugin,claude-code-skills,claude-skills`) at start and every `n` hours.
 - **Scout cache.** `--scout-cache <dir>` (default `~/.claude-team/<repo-id>/scout-cache`) must be outside the repo, or
-  the server refuses to start. Clones land in `repos/<owner>/<name>@<sha7>` and are not cleaned up.
+  the server refuses to start. Clones land in `repos/<owner>/<name>@<sha>` (the full 40-character sha) and are not
+  cleaned up. A cached folder is reused only when `git rev-parse HEAD` there is that sha; otherwise a fresh clone
+  replaces it.
 - **The network rule.** Personas never run `gh` or `git` against remotes; the backend does, from fixed argument
   lists with no shell and no prompts. The one exception: the R&D role, and only it, may hold `WebSearch` and
   `WebFetch`, because the subscription has no other web search. A persona file giving them to another role fails to
