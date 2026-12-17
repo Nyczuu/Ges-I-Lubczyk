@@ -7,7 +7,13 @@ import { AlreadyDecided, NotFound } from './agreements.ts';
 const TOOL = /^[A-Z][A-Za-z]*(\([^\r\n()]{1,200}\))?$/;
 const MAX_TOOL = 220;
 const PRINTABLE_ASCII = /^[\x20-\x7E]*$/;
-const REFUSED_COMMANDS = new Set(['gh', 'curl', 'wget', 'sh', 'bash', 'zsh', 'env', 'command', 'exec', 'xargs', 'nohup', 'pwsh', 'powershell', 'cmd']);
+const GRANTABLE = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash']);
+const REFUSED_COMMANDS = new Set([
+  'gh', 'curl', 'wget', 'sh', 'bash', 'zsh', 'env', 'command', 'exec', 'xargs', 'nohup', 'pwsh', 'powershell', 'cmd',
+  'timeout', 'time', 'nice', 'sudo', 'eval', 'builtin', 'stdbuf', 'source', '.', 'ssh', 'scp', 'rsync', 'nc', 'ncat', 'telnet', 'ftp',
+]);
+const REFUSED_GIT = new Set(['push', 'send-pack', 'http-push', 'fetch', 'pull', 'clone', 'ls-remote', 'remote', 'submodule', 'config']);
+const baseName = (t: string): string => t.split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
 
 /** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
 export function validateToolRequest(tool: unknown): string | null {
@@ -16,18 +22,23 @@ export function validateToolRequest(tool: unknown): string | null {
   }
   const name = tool.replace(/\(.*$/s, '');
   if (name === 'WebFetch' || name === 'WebSearch') return 'network tools cannot be granted';
+  if (!GRANTABLE.has(name)) return 'this tool cannot be granted';
   if (name === 'Bash') {
     if (!tool.includes('(')) return 'Bash needs a command pattern, e.g. Bash(npm test:*)';
     const inner = tool.slice(tool.indexOf('(') + 1, -1).trim();
     const command = (inner.endsWith(':*') ? inner.slice(0, -2) : inner).trim();
     if (command === '' || command.includes('*')) return 'wildcards are only allowed as a trailing :*';
     if (/["'\\]/.test(command)) return 'this command cannot be granted';
+    if (/[;&|`$<>]/.test(command)) return 'shell operators cannot be granted';
     const tokens = command.split(/\s+/);
     while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0]!)) tokens.shift();
-    const first = (tokens[0] ?? '').split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
-    if (first === '' || REFUSED_COMMANDS.has(first)) return 'this command cannot be granted';
-    if (first === 'git' && (tokens[1] === undefined || tokens[1].startsWith('-') || tokens.some((t) => t.toLowerCase() === 'push'))) {
-      return 'this git command cannot be granted';
+    if (tokens.length === 0 || tokens.some((t) => REFUSED_COMMANDS.has(baseName(t)))) return 'this command cannot be granted';
+    for (let i = 0; i < tokens.length; i++) {
+      if (baseName(tokens[i]!) !== 'git') continue;
+      const next = tokens[i + 1];
+      if (next === undefined || next.startsWith('-') || tokens.slice(i + 1).some((t) => REFUSED_GIT.has(t.toLowerCase()))) {
+        return 'this git command cannot be granted';
+      }
     }
   }
   return null;

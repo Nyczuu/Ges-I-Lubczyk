@@ -41,6 +41,17 @@ test('tool validation', () => {
   ]) {
     assert.ok(validateToolRequest(`Bash(${c})`), c);
   }
+  for (const bad of [
+    'PowerShell', 'PowerShell(gh pr create:*)', 'Monitor', 'Agent', 'Bash(npm test; git push)', 'Bash(npm test && gh pr create)',
+    'Bash(npm test | sh)', 'Bash(echo `gh x`)', 'Bash(echo $(gh x))', 'Bash(cat < x)', 'Bash(timeout 5 gh pr create)', 'Bash(time git push)',
+    'Bash(sudo gh x)', 'Bash(eval gh x)', 'Bash(git send-pack:*)', 'Bash(git fetch:*)', 'Bash(git config:*)', 'Bash(ssh:*)',
+    'Bash(nice git pull)', 'Bash(. ./x)', 'Bash(npm x git clone y)',
+  ]) {
+    assert.ok(validateToolRequest(bad), bad);
+  }
+  assert.equal(validateToolRequest('PowerShell'), 'this tool cannot be granted');
+  assert.equal(validateToolRequest('Bash(npm test; git push)'), 'shell operators cannot be granted');
+  for (const ok of ['Bash(git diff:*)', 'Edit', 'Write', 'Glob', 'Grep', 'NotebookEdit']) assert.equal(validateToolRequest(ok), null, ok);
   for (const ok of ['Bash(npm test:*)', 'Bash(git status:*)', 'Bash(git commit:*)', 'Bash(ghc --version)', 'Read', 'Bash(git log:*)']) {
     assert.equal(validateToolRequest(ok), null, ok);
   }
