@@ -58,18 +58,19 @@ function ticketProtocol(t: Ticket): string {
 function feedbackProtocol(p: Persona, f: FeedbackSession, roster: Persona[]): string | undefined {
   const nameOf = (id: string) => roster.find((x) => x.id === id)?.name ?? id;
   const subject = nameOf(f.persona);
+  const noOtherTools = " Here, do not call propose_agreement, request_approval or note_direct_task; an agreement goes on HR's change card.";
   if (p.id === f.hr) {
     return `You are running feedback session ${f.key} about ${subject}. `
       + `Use SBI: ask the developer for one concrete situation, or offer one you found with read_channel in ${subject}'s channels; then the behaviour and its impact. `
       + `Ask ${subject} for their view with post_message; ${subject} may push back. `
       + 'After at most two rounds, call propose_change with a change that lands on a concrete knob (model, effort, traits), '
       + 'a rewritten Character or Duties section, or one agreement, giving situation, behaviour and impact as the reason. '
-      + 'If the feedback maps to nothing concrete, call close_feedback and say why. Never write adjectives into the persona.';
+      + 'If the feedback maps to nothing concrete, call close_feedback and say why. Never write adjectives into the persona.' + noOtherTools;
   }
   if (p.id === f.persona) {
     return `You are the subject of feedback session ${f.key}, run by ${nameOf(f.hr)}. `
       + 'Answer in character: say what you did and why, accept a better argument, and push back with reasons when you disagree. '
-      + 'You have at most two replies; keep each short.';
+      + 'You have at most two replies; keep each short.' + noOtherTools;
   }
   return undefined;
 }

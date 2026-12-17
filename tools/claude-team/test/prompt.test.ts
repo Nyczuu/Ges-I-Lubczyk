@@ -186,14 +186,14 @@ const fbCtx = {
 
 test('HR gets the feedback protocol in a session', () => {
   const prompt = buildSystemPrompt(persona('hania'), [], fbCtx);
-  const text = 'You are running feedback session FB-001 about Bartek. Use SBI: ask the developer for one concrete situation, or offer one you found with read_channel in Bartek\'s channels; then the behaviour and its impact. Ask Bartek for their view with post_message; Bartek may push back. After at most two rounds, call propose_change with a change that lands on a concrete knob (model, effort, traits), a rewritten Character or Duties section, or one agreement, giving situation, behaviour and impact as the reason. If the feedback maps to nothing concrete, call close_feedback and say why. Never write adjectives into the persona.';
+  const text = 'You are running feedback session FB-001 about Bartek. Use SBI: ask the developer for one concrete situation, or offer one you found with read_channel in Bartek\'s channels; then the behaviour and its impact. Ask Bartek for their view with post_message; Bartek may push back. After at most two rounds, call propose_change with a change that lands on a concrete knob (model, effort, traits), a rewritten Character or Duties section, or one agreement, giving situation, behaviour and impact as the reason. If the feedback maps to nothing concrete, call close_feedback and say why. Never write adjectives into the persona. Here, do not call propose_agreement, request_approval or note_direct_task; an agreement goes on HR\'s change card.';
   assert.ok(prompt.endsWith(`## Feedback session\n${text}`));
   assert.ok(prompt.includes('Members of FB-001: hania, bartek'));
 });
 
 test('the subject gets the subject protocol', () => {
   const prompt = buildSystemPrompt(bartek, [], fbCtx);
-  const text = 'You are the subject of feedback session FB-001, run by Hania. Answer in character: say what you did and why, accept a better argument, and push back with reasons when you disagree. You have at most two replies; keep each short.';
+  const text = 'You are the subject of feedback session FB-001, run by Hania. Answer in character: say what you did and why, accept a better argument, and push back with reasons when you disagree. You have at most two replies; keep each short. Here, do not call propose_agreement, request_approval or note_direct_task; an agreement goes on HR\'s change card.';
   assert.ok(prompt.endsWith(`## Feedback session\n${text}`));
 });
 
