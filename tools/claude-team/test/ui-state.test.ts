@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardCards, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { Agreement, Approval, Message, Ticket } from '../src/types.ts';
+import { boardCards, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { Agreement, Approval, Message, OfferGroup, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -248,6 +248,49 @@ test('a decided approval leaves Needs you', () => {
   assert.equal(s.approvals.a1.status, 'approved');
   s = reduce(s, { type: 'approvals', approvals: [] });
   assert.deepEqual(pendingApprovals(s), []);
+});
+
+const offerGroup = (id: string, status: OfferGroup['status'] = 'pending'): OfferGroup => ({
+  id, by: 'hania', channel: 'dm-hania', request: 'a second developer', candidates: [], status, at: '2026-12-17T10:00:00.000Z',
+});
+
+test('offer events upsert and pending groups count in Needs you', () => {
+  let s = reduce(loaded(), { type: 'offer', group: offerGroup('o1') });
+  s = reduce(s, { type: 'offer', group: offerGroup('o2') });
+  s = reduce(s, { type: 'offer', group: offerGroup('o1') });
+  assert.deepEqual(pendingOffers(s).map((g) => g.id), ['o1', 'o2']);
+  assert.equal(Object.keys(s.offers).length, 2);
+
+  // A reload takes the fetched pending list: o1 and o2 were decided while disconnected.
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [], offers: [offerGroup('o3')],
+  });
+  assert.deepEqual(pendingOffers(s).map((g) => g.id), ['o3']);
+});
+
+test('a decided group leaves Needs you', () => {
+  let s = reduce(loaded(), { type: 'offer', group: offerGroup('o1') });
+  s = reduce(s, { type: 'offer', group: { ...offerGroup('o1', 'hired'), hired: 'ada-2' } });
+  assert.deepEqual(pendingOffers(s), []);
+  // It stays known so its inline card shows the outcome.
+  assert.equal(s.offers.o1.status, 'hired');
+  s = reduce(s, { type: 'offer', group: offerGroup('o2') });
+  s = reduce(s, { type: 'offer', group: offerGroup('o2', 'superseded') });
+  assert.deepEqual(pendingOffers(s), []);
+});
+
+test('a persona event for a new id adds the persona and its channel', () => {
+  const { channel: _c, ...view } = persona('hania', 'Hania');
+  let s = reduce(loaded(), { type: 'persona', persona: { ...view, file: '' } });
+  assert.equal(s.personas.length, 3);
+  assert.equal(s.personas[2].channel, 'dm-hania');
+  assert.deepEqual(s.messages['dm-hania'], []);
+  // A known id is replaced in place, keeping its channel and messages.
+  s = reduce(s, { type: 'message', message: msg('m1', 'dm-hania', 'hania') });
+  s = reduce(s, { type: 'persona', persona: { ...view, name: 'Hania K', file: '' } });
+  assert.equal(s.personas.length, 3);
+  assert.equal(s.personas[2].name, 'Hania K');
+  assert.equal(s.messages['dm-hania'].length, 1);
 });
 
 test('gate and overlap cards count as waiting until answered', () => {

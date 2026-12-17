@@ -1,4 +1,4 @@
-import type { Agreement, Approval, Change, Message, PersonaEdit, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Change, Message, OfferGroup, PersonaEdit, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -53,6 +53,10 @@ export const api = {
   approvals: () => call<Approval[]>('GET', '/api/approvals?status=pending'),
   decideApproval: (id: string, decision: 'approved' | 'denied') =>
     call<Approval>('POST', `/api/approvals/${enc(id)}`, { decision }),
+  offers: () => call<OfferGroup[]>('GET', '/api/offers?status=pending'),
+  /** Hires one candidate of a group; the WS `persona` and `offer` events update state. */
+  hire: (groupId: string, draftId: string) => call<PersonaView>('POST', `/api/offers/${enc(groupId)}`, { action: 'hire', candidate: draftId }),
+  discardOffer: (groupId: string) => call<OfferGroup>('POST', `/api/offers/${enc(groupId)}`, { action: 'discard' }),
   /** Observer runs recorded for a ticket key. */
   runs: (key: string) => call<RunSummary[]>('GET', `/api/runs?ticket=${enc(key)}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${enc(id)}`),

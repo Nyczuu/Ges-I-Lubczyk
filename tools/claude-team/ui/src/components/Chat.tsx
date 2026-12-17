@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Approval, Message, Ticket } from '../../../src/types.ts';
+import type { Agreement, Approval, Message, OfferGroup, Ticket } from '../../../src/types.ts';
 import { mirrorTicket, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { Composer } from './Composer.tsx';
+import { OfferGroupCard } from './OfferGroupCard.tsx';
 import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
 
@@ -22,6 +23,7 @@ interface Props {
   activity: string | undefined;
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
+  offers: Record<string, OfferGroup>;
   /** Ids of the open questions to the developer. */
   openQuestions: ReadonlySet<string>;
   /** A message to scroll to once, e.g. a question opened from the inbox. */
@@ -29,6 +31,8 @@ interface Props {
   onDecide: (id: string, decision: Decision) => void;
   onSend: (text: string, replyTo?: string) => Promise<void>;
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
+  onHire: (groupId: string, draftId: string) => void;
+  onDiscardOffer: (groupId: string) => void;
   onCap: (action: CapAction) => void;
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
@@ -55,12 +59,16 @@ interface ItemProps {
   tickets: Record<string, Ticket>;
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
+  offers: Record<string, OfferGroup>;
   onDecide: Props['onDecide'];
   onDecideApproval: Props['onDecideApproval'];
+  onHire: Props['onHire'];
+  onDiscardOffer: Props['onDiscardOffer'];
+  onEdit: () => void;
   onOpenTicket: Props['onOpenTicket'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, onDecide, onDecideApproval, onOpenTicket }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, onDecide, onDecideApproval, onHire, onDiscardOffer, onEdit, onOpenTicket }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -81,6 +89,8 @@ function Item({ m, personas, tickets, agreements, approvals, onDecide, onDecideA
         <AgreementCard agreement={m.agreementId ? agreements[m.agreementId] : undefined} fallbackRule={m.text} onDecide={onDecide} />
       ) : m.kind === 'approval' ? (
         <ApprovalCard approval={m.approvalId ? approvals[m.approvalId] : undefined} fallbackText={m.text} onDecide={onDecideApproval} />
+      ) : m.kind === 'offer' ? (
+        <OfferGroupCard group={m.offerGroup ? offers[m.offerGroup] : undefined} onHire={onHire} onDiscard={onDiscardOffer} onEdit={onEdit} />
       ) : (
         <div class="body">{m.text}</div>
       )}
@@ -91,6 +101,7 @@ function Item({ m, personas, tickets, agreements, approvals, onDecide, onDecideA
 export function Chat(props: Props) {
   const { persona, ticket, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
   const feed = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const channel = ticket?.id ?? persona?.channel ?? '';
   const shown = ticket ? visibleMessages(messages, mode) : messages;
@@ -111,6 +122,9 @@ export function Chat(props: Props) {
     }
   }, [focusId, channel]);
 
+  // The group's card sits in HR's channel, so its composer is the one on screen.
+  const focusComposer = (): void => root.current?.querySelector<HTMLTextAreaElement>('.cmp textarea')?.focus();
+
   const send = async (text: string): Promise<void> => {
     await props.onSend(text, replyTo?.id);
     setReplyTo(null);
@@ -120,7 +134,7 @@ export function Chat(props: Props) {
   const label = ticket ? `ticket ${ticket.key}` : `chat with ${persona?.name ?? ''}`;
 
   return (
-    <main class="chat" aria-label={label}>
+    <main class="chat" aria-label={label} ref={root}>
       {ticket ? (
         <TicketHeader ticket={ticket} tickets={tickets} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} runs={props.runs} onRuns={props.onRuns} />
       ) : (
@@ -146,7 +160,7 @@ export function Chat(props: Props) {
               onOverlap={props.onOverlap}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onOpenTicket={props.onOpenTicket} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
           ))}
         </ol>
         {shown.length === 0 && (

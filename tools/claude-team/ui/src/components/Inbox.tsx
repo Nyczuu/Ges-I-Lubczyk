@@ -1,26 +1,32 @@
-import type { Agreement, Approval, Message, Ticket } from '../../../src/types.ts';
+import type { Agreement, Approval, Message, OfferGroup, Ticket } from '../../../src/types.ts';
 import { isCapCard, time, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
+import { OfferGroupCard } from './OfferGroupCard.tsx';
 import { Icon } from './icons.tsx';
 
 interface Props {
   pending: Agreement[];
   approvals: Approval[];
+  offers: OfferGroup[];
   questions: Message[];
   tickets: Record<string, Ticket>;
   personas: PersonaView[];
   onDecide: (id: string, decision: Decision) => void;
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
+  onHire: (groupId: string, draftId: string) => void;
+  onDiscardOffer: (groupId: string) => void;
+  /** Opens the channel of HR's group, where its composer is. */
+  onEditOffer: (g: OfferGroup) => void;
   onOpenQuestion: (q: Message) => void;
 }
 
 /** Needs you: pending agreements, then open questions grouped by ticket. */
-export function Inbox({ pending, approvals, questions, tickets, personas, onDecide, onDecideApproval, onOpenQuestion }: Props) {
+export function Inbox({ pending, approvals, offers, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onOpenQuestion }: Props) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const groups = new Map<string, Message[]>();
   for (const q of questions) groups.set(q.channel, [...(groups.get(q.channel) ?? []), q]);
-  const empty = pending.length === 0 && approvals.length === 0 && questions.length === 0;
+  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && questions.length === 0;
 
   return (
     <main class="chat inbox" aria-label="inbox">
@@ -46,6 +52,19 @@ export function Inbox({ pending, approvals, questions, tickets, personas, onDeci
               {approvals.map((a) => (
                 <li key={a.id}>
                   <ApprovalCard approval={a} fallbackText={a.tool} source={`${nameOf(a.persona)} · ${tickets[a.channel]?.key ?? a.channel}`} onDecide={onDecideApproval} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {offers.length > 0 && (
+          <section aria-label="candidates">
+            <h2 class="h">candidates</h2>
+            <ol class="col" aria-live="polite">
+              {offers.map((g) => (
+                <li key={g.id}>
+                  <div class="mono">{nameOf(g.by)} · {g.channel}</div>
+                  <OfferGroupCard group={g} onHire={onHire} onDiscard={onDiscardOffer} onEdit={() => onEditOffer(g)} />
                 </li>
               ))}
             </ol>

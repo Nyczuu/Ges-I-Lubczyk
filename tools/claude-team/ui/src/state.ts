@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Approval, Message, Persona, Stage, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Message, OfferGroup, Persona, Stage, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -26,6 +26,8 @@ export interface UiState {
   agreements: Record<string, Agreement>;
   /** Every approval the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
   approvals: Record<string, Approval>;
+  /** Every candidate group the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
+  offers: Record<string, OfferGroup>;
   unread: Record<string, boolean>;
   /** The channel on screen, or '' when no chat is on screen. */
   open: string;
@@ -42,7 +44,7 @@ export type UiAction =
   | TeamEvent
   | {
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
-    tickets: Ticket[]; questions: Message[]; approvals?: Approval[];
+    tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[];
   }
   | { type: 'pending'; pending: Agreement[] }
   | { type: 'approvals'; approvals: Approval[] }
@@ -51,7 +53,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -165,6 +167,18 @@ function withPending(known: Record<string, Approval>, fetched: Approval[]): Reco
   return { ...kept, ...now };
 }
 
+/** Candidate groups still waiting on the developer, oldest first. */
+export function pendingOffers(s: UiState): OfferGroup[] {
+  return Object.values(s.offers).filter((g) => g.status === 'pending').sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** The fetched list is every pending group: a known pending one missing from it was decided meanwhile. */
+function withPendingOffers(known: Record<string, OfferGroup>, fetched: OfferGroup[]): Record<string, OfferGroup> {
+  const now = byId(fetched);
+  const kept = Object.fromEntries(Object.entries(known).filter(([id, g]) => g.status !== 'pending' || id in now));
+  return { ...kept, ...now };
+}
+
 function byId<T extends { id: string }>(list: T[]): Record<string, T> {
   return Object.fromEntries(list.map((a) => [a.id, a]));
 }
@@ -188,6 +202,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
         pending: e.pending,
         agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
         approvals: withPending(s.approvals, e.approvals ?? []),
+        offers: withPendingOffers(s.offers, e.offers ?? []),
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
       };
@@ -226,11 +241,15 @@ export function reduce(s: UiState, e: UiAction): UiState {
     case 'approval':
       return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
     case 'offer':
-      return s; // handled by the hiring UI in a later task
+      return { ...s, offers: { ...s.offers, [e.group.id]: e.group } };
     case 'persona': {
-      // Replace the persona by id; the event may carry no channel, so the known one stays.
+      // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;
-      return { ...s, personas: s.personas.map((p) => (p.id === rest.id ? { ...rest, channel: p.channel } : p)) };
+      if (s.personas.some((p) => p.id === rest.id)) {
+        return { ...s, personas: s.personas.map((p) => (p.id === rest.id ? { ...rest, channel: p.channel } : p)) };
+      }
+      const channel = `dm-${rest.id}`;
+      return { ...s, personas: [...s.personas, { ...rest, channel }], messages: { ...s.messages, [channel]: s.messages[channel] ?? [] } };
     }
     case 'approvals':
       return { ...s, approvals: withPending(s.approvals, e.approvals) };

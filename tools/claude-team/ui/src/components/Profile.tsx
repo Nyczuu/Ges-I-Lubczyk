@@ -9,6 +9,8 @@ interface Props {
   stats: PersonaStats;
   /** Opens the persona's direct chat. */
   onMessage: () => void;
+  /** Asks HR for a clone of this persona; undefined when there is no HR persona or this is HR. */
+  onClone?: () => void;
   /** Hands the persona the server returned after an edit to the UI state. */
   onEdited: (p: PersonaView) => void;
 }
@@ -30,7 +32,7 @@ function day(at: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toLowerCase();
 }
 
-export function Profile({ persona, agreements, stats, onMessage, onEdited }: Props) {
+export function Profile({ persona, agreements, stats, onMessage, onClone, onEdited }: Props) {
   const [changes, setChanges] = useState<Change[]>([]);
   const [error, setError] = useState('');
   /** Bumped after a rejected edit so uncontrolled inputs remount showing the persona's real value. */
@@ -100,7 +102,7 @@ export function Profile({ persona, agreements, stats, onMessage, onEdited }: Pro
           {persona.name}<span>{persona.role}</span>
         </h1>
         <p class="character">{persona.character}</p>
-        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button></div>
+        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button>{onClone && <button type="button" class="b" onClick={onClone}>clone</button>}</div>
         <h2>stats</h2>
         <div class="stats">
           <span><b>{stats.active}</b> active</span>

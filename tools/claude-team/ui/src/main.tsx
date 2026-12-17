@@ -1,8 +1,8 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import type { Message } from '../../src/types.ts';
+import type { Message, OfferGroup } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, initialState, pendingApprovals, personaStats, reduce, waitsOnYou } from './state.ts';
+import { feedMode, initialState, pendingApprovals, pendingOffers, personaStats, reduce, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -35,8 +35,8 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals] = await Promise.all([
-        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(),
+      const [personas, tickets, questions, pending, approvals, offers] = await Promise.all([
+        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(),
       ]);
       const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id)];
       const [lists, accepted] = await Promise.all([
@@ -44,7 +44,7 @@ function App() {
         Promise.all(personas.map((p) => api.accepted(p.id))),
       ]);
       const messages = Object.fromEntries(channels.map((c, i) => [c, lists[i]]));
-      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals });
+      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals, offers });
       setError('');
     } catch (e) {
       setError(`could not load: ${(e as Error).message}`);
@@ -72,6 +72,8 @@ function App() {
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
+  const offers = useMemo(() => pendingOffers(s), [s.offers]);
+  const hr = s.personas.find((p) => p.role === 'HR');
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
   const ticketKey = ticket?.key;
@@ -160,6 +162,35 @@ function App() {
     }
   }, []);
 
+  const decideOffer = useCallback(async (call: () => Promise<unknown>, what: string) => {
+    try {
+      // The WS `offer` and `persona` events update state; nothing to apply here.
+      await call();
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Decided elsewhere or replaced by a newer group: reload so the card drops its buttons.
+        setError(e.message);
+        void load();
+      } else {
+        setError(`could not ${what}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+  const hire = useCallback((groupId: string, draftId: string) => decideOffer(() => api.hire(groupId, draftId), 'hire'), [decideOffer]);
+  const discardOffer = useCallback((groupId: string) => decideOffer(() => api.discardOffer(groupId), 'discard'), [decideOffer]);
+
+  const clone = useCallback(async (name: string, role: string) => {
+    if (!hr) return;
+    try {
+      await api.send(hr.channel, `Clone ${name} (${role}): same role and duties, a new name and different traits. Ask me only what you cannot infer.`);
+      setError('');
+      openChat(hr.channel);
+    } catch (e) {
+      setError(`could not send: ${(e as Error).message}`);
+    }
+  }, [hr, openChat]);
+
   const send = useCallback(async (text: string, replyTo?: string) => {
     if (!openChannel) return;
     try {
@@ -208,7 +239,7 @@ function App() {
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && view !== 'board' && view !== 'runs' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
@@ -227,11 +258,15 @@ function App() {
         <Inbox
           pending={s.pending}
           approvals={approvals}
+          offers={offers}
           questions={s.questions}
           tickets={s.tickets}
           personas={s.personas}
           onDecide={decide}
           onDecideApproval={decideApproval}
+          onHire={hire}
+          onDiscardOffer={discardOffer}
+          onEditOffer={(g: OfferGroup) => openChat(g.channel)}
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
@@ -253,11 +288,14 @@ function App() {
           activity={s.activity[channel]}
           agreements={s.agreements}
           approvals={s.approvals}
+          offers={s.offers}
           openQuestions={openQuestions}
           focusId={focusId}
           onDecide={decide}
           onSend={send}
           onDecideApproval={decideApproval}
+          onHire={hire}
+          onDiscardOffer={discardOffer}
           onCap={cap}
           onGate={gate}
           onOverlap={overlap}
@@ -272,6 +310,7 @@ function App() {
           agreements={Object.values(s.agreements).filter((a) => a.persona === profile.id && a.status === 'accepted')}
           stats={personaStats(s, profile.id)}
           onMessage={() => openChat(profile.channel)}
+          onClone={hr && hr.id !== profile.id ? () => void clone(profile.name, profile.role) : undefined}
           onEdited={(p) => dispatch({ type: 'persona', persona: { ...p, file: '' } })}
         />
       )}

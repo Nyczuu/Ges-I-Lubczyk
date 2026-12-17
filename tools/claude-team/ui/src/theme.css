@@ -203,3 +203,10 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .bc .flags { display: flex; gap: 6px; }
 .bc .flag { font-family: var(--mono); font-size: 11px; color: var(--sub); }
 .bc.waits .flag { color: var(--main); }
+.offer .cands { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.offer .cand { padding: 8px 10px; background: var(--alt); border-radius: 8px; overflow-wrap: anywhere; }
+.offer .cand.hired { box-shadow: inset 0 0 0 2px var(--main); }
+.offer .cand ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.offer .cand .pitch, .offer .cand .character { margin: 4px 0 0; }
+.offer .cand .skills li { margin-top: 4px; }
+.offer .cand .warn { color: var(--err); font-size: 12px; margin-top: 4px; }
