@@ -13,8 +13,6 @@ interface Props {
   personas: PersonaView[];
   /** Every agreement the UI has seen, retired ones included: a merge item shows the rules it folds together. */
   agreements: Record<string, Agreement>;
-  /** Card key shown above the card is `card.key`; this is an extra source line, e.g. who it is about. */
-  source?: string;
   onDecide: (cardId: string, itemId: string, action: AieAction) => void | Promise<void>;
 }
 
@@ -115,7 +113,7 @@ function Row({ item, live, busy, personas, agreements, onDecide }: {
 }
 
 /** The AI Engineer's memory or tuning card. Every value is persona-written: rendered as text nodes only. */
-export function AieCard({ card, loaded, personas, agreements, source, onDecide }: Props) {
+export function AieCard({ card, loaded, personas, agreements, onDecide }: Props) {
   const [busy, setBusy] = useState(false);
   if (!card) {
     return (
@@ -139,7 +137,7 @@ export function AieCard({ card, loaded, personas, agreements, source, onDecide }
   const subject = card.persona ? personas.find((p) => p.id === card.persona)?.name ?? card.persona : '';
   return (
     <div class="card suggest aie" aria-label={open ? `${card.kind} card waiting on you` : `${card.kind} card`}>
-      <div class="mono">{card.key}{subject && ` · ${subject}`}{source && ` · ${source}`}</div>
+      <div class="mono">{card.key}{subject && ` · ${subject}`}</div>
       <div class="why">{card.kind === 'memory' ? 'memory cleanup' : 'tuning'}</div>
       <Line label="evidence" value={card.evidence} />
       <ul class="items">

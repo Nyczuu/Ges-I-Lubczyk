@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { AieCard, Agreement, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -318,8 +318,6 @@ export function tuningRow(item: TuningItem): TuningRow {
   }
   return { scope, key: item.key, from: String(item.from), to: String(item.value) };
 }
-
-export type { MemoryItem };
 
 /** A persona's agreements for its profile: accepted ones first, then retired and promoted ones (dimmed there). Pending and rejected ones are not shown. */
 export function profileAgreements(agreements: Record<string, Agreement>, persona: string): Agreement[] {

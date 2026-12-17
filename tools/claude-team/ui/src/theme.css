@@ -61,6 +61,7 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .list .c .u { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--main); }
 .st { width: 6px; height: 6px; border-radius: 50%; background: var(--sub); flex: none; }
 .st.busy { background: var(--main); }
+.st.wait { background: var(--err); }
 
 /* Conversation */
 .chat { flex: 1; min-width: 0; padding: 18px 26px; display: flex; flex-direction: column; gap: 12px; }

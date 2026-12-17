@@ -156,7 +156,7 @@ export function ChannelList(props: Props) {
                 aria-label={`${p.name}, ${p.role}${working ? ', working' : ''}${waits ? ', waiting on you' : ''}${isUnread ? ', unread' : ''}`}
                 onClick={() => onSelect(p)}
               >
-                <span class={`st${working || waits ? ' busy' : ''}`} aria-hidden="true" />
+                <span class={`st${working ? ' busy' : waits ? ' wait' : ''}`} aria-hidden="true" />
                 {p.name}
                 {isUnread && <span class="u" aria-hidden="true" />}
               </button>

@@ -32,6 +32,8 @@ function App() {
   /** The ticket whose run details are on screen (view `runs`). */
   const [runsTicket, setRunsTicket] = useState('');
   const [error, setError] = useState('');
+  /** A success line (e.g. a promote changed a file); shown like the error toast and cleared by the next action. */
+  const [notice, setNotice] = useState('');
   const [stale, setStale] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
   /** Time of the last `g` press, for the `g b` / `g i` sequences. */
@@ -285,10 +287,12 @@ function App() {
   }, [load]);
 
   const promote = useCallback(async (persona: string, agreementId: string, file: string) => {
+    setNotice('');
     try {
       // The WS `agreement` event updates state.
-      await api.promote(persona, agreementId, file);
+      const done = await api.promote(persona, agreementId, file);
       setError('');
+      setNotice(`${done.file} changed; commit it.`);
     } catch (e) {
       if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
         setError(e.message);
@@ -470,6 +474,7 @@ function App() {
           record={s.stats[profile.id]}
           onPromote={(agreementId, file) => promote(profile.id, agreementId, file)}
           onReview={aie && aie.id !== profile.id ? () => void review(profile.name) : undefined}
+          aieName={aie?.name}
           onMessage={() => openChat(profile.channel)}
           onClone={hr && hr.id !== profile.id ? () => void clone(profile.name, profile.role) : undefined}
           onFeedback={hr && hr.id !== profile.id ? (text) => startFeedback(profile.id, text) : undefined}
@@ -482,7 +487,8 @@ function App() {
       )}
       {stale
         ? <div class="toast" role="alert">server restarted — reload the page</div>
-        : error && <div class="toast" role="alert">{error}</div>}
+        : error ? <div class="toast" role="alert">{error}</div>
+        : notice && <div class="toast" role="status">{notice}</div>}
     </div>
   );
 }

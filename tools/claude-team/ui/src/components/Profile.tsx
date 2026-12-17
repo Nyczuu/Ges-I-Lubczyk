@@ -15,6 +15,8 @@ interface Props {
   onPromote: (agreementId: string, file: string) => void | Promise<void>;
   /** Asks the AI Engineer to review this persona's agreements; undefined when there is no AI Engineer. */
   onReview?: () => void;
+  /** The AI Engineer's name, for the review button. */
+  aieName?: string;
   /** Opens the persona's direct chat. */
   onMessage: () => void;
   /** Asks HR for a clone of this persona; undefined when there is no HR persona or this is HR. */
@@ -74,7 +76,7 @@ function Promote({ files, onPromote }: { files: string[]; onPromote: (file: stri
   );
 }
 
-export function Profile({ persona, agreements, stats, record, onPromote, onReview, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession }: Props) {
+export function Profile({ persona, agreements, stats, record, onPromote, onReview, aieName, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession }: Props) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -84,6 +86,7 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
   const [scoutBusy, setScoutBusy] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
   const [files, setFiles] = useState<string[]>([]);
+  const [filesFailed, setFilesFailed] = useState(false);
   const [error, setError] = useState('');
   /** Bumped after a rejected edit so uncontrolled inputs remount showing the persona's real value. */
   const [rev, setRev] = useState(0);
@@ -114,7 +117,7 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
   // The files a rule may be promoted into; a failed fetch just hides the controls.
   useEffect(() => {
     let live = true;
-    api.knowledgeFiles().then((list) => { if (live) setFiles(list); }, () => {});
+    api.knowledgeFiles().then((list) => { if (live) { setFiles(list); setFilesFailed(false); } }, () => { if (live) setFilesFailed(true); });
     return () => { live = false; };
   }, []);
 
@@ -194,7 +197,7 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
           {persona.name}<span>{persona.role}</span>
         </h1>
         <p class="character">{persona.character}</p>
-        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button>{onClone && <button type="button" class="b" onClick={onClone}>clone</button>}{onReview && <button type="button" class="b" onClick={onReview}>review memory with Marta</button>}</div>
+        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button>{onClone && <button type="button" class="b" onClick={onClone}>clone</button>}{onReview && <button type="button" class="b" onClick={onReview}>review memory with {aieName}</button>}</div>
         <h2>stats</h2>
         <div class="stats">
           <span><b>{stats.active}</b> active</span>
@@ -314,7 +317,8 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
       </section>
       <section>
         <h2>agreements · {agreements.filter((a) => a.status === 'accepted').length}</h2>
-        {agreements.length === 0 && <p class="empty">no accepted agreements yet.</p>}
+        {agreements.every((a) => a.status !== 'accepted') && <p class="empty">no accepted agreements yet.</p>}
+        {filesFailed && <p class="empty">knowledge files unavailable</p>}
         <ul>
           {agreements.map((a) => (
             <li key={a.id} class={`ag${a.status === 'accepted' ? '' : ' dim'}`}>

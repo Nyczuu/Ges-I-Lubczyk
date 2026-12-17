@@ -82,7 +82,7 @@ export const api = {
   knowledgeFiles: () => call<string[]>('GET', '/api/knowledge-files'),
   /** Promotes an accepted agreement's rule into a knowledge-base file; the WS `agreement` event updates state. 409 when it is no longer accepted. */
   promote: (persona: string, agreement: string, file: string) =>
-    call<Agreement>('POST', `/api/personas/${enc(persona)}/agreements/${enc(agreement)}/promote`, { file }),
+    call<{ agreement: Agreement; file: string }>('POST', `/api/personas/${enc(persona)}/agreements/${enc(agreement)}/promote`, { file }),
   /** The live team settings and their defaults. */
   settings: () => call<TeamSettings & { defaults: TeamSettings }>('GET', '/api/settings'),
   /** The team-wide change log (AI Engineer tuning), newest first. */
