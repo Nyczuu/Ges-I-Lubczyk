@@ -66,8 +66,13 @@ test('walks nested folders, skips symlinks and caps depth', () => {
   assert.deepEqual(store.list('GIL-020').map((r) => r.runId), ['nested']);
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-out-'));
   write(path.join(outside, 'GIL-020.runs'), 'linked');
+  let linked = false;
   try {
     fs.symlinkSync(outside, path.join(root, 'link'), 'dir');
-    assert.equal(store.get('linked'), undefined);
+    linked = true;
   } catch { /* symlinks may be unavailable on this platform */ }
+  if (linked) {
+    assert.equal(store.get('linked'), undefined);
+    assert.deepEqual(store.list('GIL-020').map((r) => r.runId), ['nested']);
+  }
 });

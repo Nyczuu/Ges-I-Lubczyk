@@ -64,7 +64,10 @@ export class RunStore {
       for (const e of entries) {
         if (e.isSymbolicLink() || !e.isDirectory()) continue;
         const full = path.join(dir, e.name);
-        if (e.name.endsWith('.runs') && (only === undefined || e.name === only)) found.push(full);
+        if (e.name.endsWith('.runs')) {
+          if (only === undefined || e.name === only) found.push(full);
+          continue;
+        }
         if (depth < MAX_DEPTH) walk(full, depth + 1);
       }
     };
@@ -98,7 +101,7 @@ export class RunStore {
     if (!RUN_ID.test(runId) || runId.includes('..')) return undefined;
     for (const dir of this.runDirs()) {
       const file = path.join(dir, `${runId}.json`);
-      if (!fs.existsSync(file)) continue;
+      try { if (!fs.lstatSync(file).isFile()) continue; } catch { continue; }
       const d = this.read(file);
       if (d) return d;
     }
