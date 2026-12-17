@@ -1,7 +1,8 @@
 # claude-team
 
 A local web messenger for chatting with Claude personas: PM Piotr, PO Ola, TechLead Tomek, Architect Ada, Bartek
-(developer), Kasia (QA) and Hania (HR, who hires new personas). Each persona is a headless `claude -p` run with its
+(developer), Kasia (QA), Hania (HR, who hires new personas), Rafał (R&D) and Marta (AI Engineer), who scout skills
+with Hania. Each persona is a headless `claude -p` run with its
 own system prompt, tools and memory. You chat 1:1 in direct channels, and the personas work together in ticket channels. Design:
 [`Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md`](../../Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md).
 
@@ -32,7 +33,9 @@ points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft 
 `--push-remote` (default `origin`; a remote name or URL the backend pushes ticket branches to), `--pr-repo
 <owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree),
 `--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from) and `--personas-dir` (default:
-the repo's `personas/`; point it at a copy to try profile edits without touching the real files).
+the repo's `personas/`; point it at a copy to try profile edits without touching the real files). `--plugins-dir`,
+`--scout-cache`, `--sweep-hours` and `--scout-topics`: see [Hiring](#hiring-through-hr-slice-4a) and
+[Skill scouting](#skill-scouting-slice-4c).
 
 Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides the `gh` executable.
 
@@ -43,9 +46,10 @@ Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides 
 
 Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `sessions.json` (persona session ids),
 `memory/` (agreements), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
-turn), `feedback.json` (feedback sessions and their change cards) and `run/` (generated MCP configs and prompt
-files). Persona definitions live in the
-repo under `personas/`.
+turn), `feedback.json` (feedback sessions and their change cards), `scouting/` (`sessions.json`, `cards.json`, `skips.json`,
+`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `scout-cache/` (fetched third-party clones;
+it stays at this path when `--state` moves the rest; `--scout-cache` moves it) and `run/` (generated MCP configs and prompt
+files). Persona definitions live in the repo under `personas/`.
 
 ## Subscription limits
 
@@ -166,7 +170,8 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   not block a hire: a `uses` entry that is not installed, duties over 800 characters, duties without a
   `Handoff contract:` line, a bare `Edit`, `Write` or `NotebookEdit` on a role other than `Developer`.
   **Hiring tool allowlist:** the [tool approval](#gate-worktree-and-draft-pr-slice-2b) rules plus `Skill`, `Agent` and
-  `TodoWrite`; never `git push`, `gh` or network tools. File-tool patterns must be repo-relative (no leading `/`, `~`,
+  `TodoWrite`; never `git push`, `gh` or network tools, except bare `WebSearch` and `WebFetch` for an R&D hire (see
+  [Skill scouting](#skill-scouting-slice-4c)). File-tool patterns must be repo-relative (no leading `/`, `~`,
   `\` or drive letter, no `..` segment), for hires and approvals alike.
 - **The file.** A hire writes `<personas-dir>/<id>.md` (never overwriting an existing file), adds the persona live
   with its `dm-<id>` channel, and posts which candidates were not hired. Nothing is written for the others. The backend
@@ -205,11 +210,71 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
 - **The file.** Knob and text changes rewrite `<personas-dir>/<id>.md`, and the channel says `<file> changed; commit
   it.` The backend does not commit: **commit the changed persona file**. An agreement-only card changes no file.
 
+## Skill scouting (slice 4c)
+
+- **Start one.** In a persona's profile, write the gap in `scout skills` and press `start scouting` (tick
+  `include skipped` to allow earlier skips again), or `POST /api/scouting {"personas":["<id>",...],"request":"..."}`
+  (1-6 personas, 1-1000 characters, optional `"includeSkipped":true`). Hania can also start one herself
+  (`start_scouting`) from `dm-hania`, or from a feedback session when the gap is that the persona does not know how to
+  do something. This opens `sc-<NNN>` (key `SC-<NNN>`) with Hania (HR), Rafał (R&D) and Marta (AI Engineer); it needs
+  one persona of each role. The personas being scouted for are not members.
+- **Routing.** HR runs the session: she asks R&D for candidates, asks the AI Engineer to check them, and posts the
+  card. Messages are typed as in ticket channels. Your messages go to Hania unless they answer an open question (to its
+  asker) or start with `@<member-id>`. Only HR addresses you; a message from R&D or the AI Engineer to you is refused
+  (an unresolved question still escalates to you after two rounds). Questions to you are in Needs you and mirrored
+  into `dm-hania`. A session stops at 30 persona turns; pending cards stay yours to decide.
+- **Tools.** Every call to GitHub is made by the backend, never by a persona, and each tool checks the caller's role
+  and session again.
+  - R&D: `search_marketplaces` (the plugins of every marketplace in `<plugins-dir>/known_marketplaces.json`; local,
+    no network), `search_github` (`gh search repos` by one topic or query, sorted by stars, with star growth),
+    `search_marketplace_repos` (`gh search code` for repositories carrying `.claude-plugin/marketplace.json`), and the
+    built-in `WebSearch` and `WebFetch`.
+  - AI Engineer: `list_skills` for the overlap check, `fetch_source` and `record_review`. `fetch_source` makes a
+    shallow clone into the scout cache: at most 20,000 KB by GitHub's size, hooks off, symlinks checked out as plain
+    files, the `ext` transport and LFS off, and nothing from it is run. It returns the clone's path and sha, the
+    marketplace it carries, and the files a reviewer must read (hooks, `.mcp.json`, `package.json` with scripts,
+    scripts, links, `.gitmodules`). `record_review` stores `ok` or `reject` with notes for exactly the latest fetched
+    sha.
+  - HR: `propose_skills` (one card per persona; a new card supersedes the previous one) and `close_scouting`
+    (`No suggestions: <reason>`).
+- **The card.** Each item shows the `uses` entry, what it adds, why the role needs it, the overlap result, a trust
+  badge, its source and the install command. The backend sets the trust; anything else is refused, so an unreviewed
+  source never reaches the card.
+  - `installed`: already in the skill catalog (this repo or an installed plugin). No install command.
+  - `known marketplace`: `<plugin>@<marketplace>` from a known marketplace. Command
+    `claude plugin install <plugin>@<marketplace>`, or none when it is already installed.
+  - `reviewed third party`: a plugin from a GitHub repository's marketplace that this session's AI Engineer fetched and
+    reviewed `ok` at its latest fetched sha. Command: `claude plugin marketplace add <owner>/<repo>`, then
+    `claude plugin install <plugin>@<marketplace>`. The card says `reviewed at <sha7>` and warns that the install
+    takes the repository's current default branch: `marketplace add` cannot pin a commit, so check it still matches.
+    A review vouches only for plugins whose `source` is a `./` directory inside the clone. A plugin sourced anywhere
+    else (another repository or URL, a path through or containing a symlink or gitlink, the root `./` of a clone
+    with any link, or any clone with `.gitmodules`) is external and refused.
+- **Install commands** are built by the backend from names matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}` (and
+  `owner/name` of two such names); anything else is refused, never escaped. The team never installs: you run the
+  command.
+- **Add, skip.** Decide each item on the card, or `POST /api/scouting/cards/<card>/items/<item>
+  {"action":"add"|"skip"}` (`GET /api/scouting/cards?status=pending`, `GET /api/scouting`). `add` appends the entry to
+  `uses` in `<personas-dir>/<id>.md` (once), logs it in the profile's change log credited to `scouting SC-<NNN>`, and
+  posts `<file> changed; commit it.`; **commit the changed persona file**. `skip` is remembered per persona: later cards
+  for that persona cannot suggest it unless the session was started with `include skipped`.
+- **Star growth.** Trending means star growth, not star count: growth is the change between the newest snapshot and
+  one at least a day older. Every `search_github` call records snapshots. `--sweep-hours <n>` (default 0, off) also
+  scouts each of `--scout-topics` (comma-separated GitHub topics, default
+  `claude-code-plugin,claude-code-skills,claude-skills`) at start and every `n` hours.
+- **Scout cache.** `--scout-cache <dir>` (default `~/.claude-team/<repo-id>/scout-cache`) must be outside the repo, or
+  the server refuses to start. Clones land in `repos/<owner>/<name>@<sha7>` and are not cleaned up.
+- **The network rule.** Personas never run `gh` or `git` against remotes; the backend does, from fixed argument
+  lists with no shell and no prompts. The one exception: the R&D role, and only it, may hold `WebSearch` and
+  `WebFetch`, because the subscription has no other web search. A persona file giving them to another role fails to
+  load, and Hania may give them, bare, only to an R&D hire. R&D has no write or shell tools; what it reads is untrusted
+  and can only name candidates, which still go through the AI Engineer's review and your card.
+
 ## Limits
 
 - Direct channels (`dm-<persona>`) keep working as in slice 1: edits by Bartek land in the **current working tree** of
   `--repo` and he can `git add` and `git commit` onto its current branch. Personas cannot push (no `git push`, `gh` or
-  network tools).
+  network tools; R&D's `WebSearch` and `WebFetch` are the only exception).
 - Personas only *propose* agreements. A proposal is stored when it is made and takes effect (reaches the persona's
   system prompt) once you accept it in the UI.
 - The "a persona cannot accept its own agreement" boundary holds at the tool-permission level only: personas get just
@@ -251,7 +316,9 @@ compact_focus:
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
 subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
-`make_candidates`, `propose_change` and `close_feedback` for HR) are added by role. Hania can also write this file for you; see Hiring through HR.
+`make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills` and `close_scouting` for HR,
+`search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review` and
+`list_skills` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.
 
