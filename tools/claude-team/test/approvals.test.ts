@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ApprovalStore, TOOL, validWhy } from '../src/state/approvals.ts';
+import { ApprovalStore, TOOL, validateToolRequest } from '../src/state/approvals.ts';
 import { AlreadyDecided, NotFound } from '../src/state/agreements.ts';
 
 const store = () => new ApprovalStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'appr-')), 'approvals.json'));
@@ -26,11 +26,25 @@ test('approval store round-trips; granted returns approved tools only', () => {
   assert.throws(() => s.decide('nope', 'approved'), NotFound);
 });
 
-test('tool and why validation', () => {
-  for (const ok of ['Bash(npm test:*)', 'Read', 'WebFetch']) assert.ok(TOOL.test(ok), ok);
-  for (const bad of ['Bash(x)\nRead', 'mcp__team__open_ticket', 'bash(x)', '']) assert.ok(!TOOL.test(bad), bad);
-  assert.ok(validWhy('because'));
-  assert.ok(!validWhy('a\nb'));
-  assert.ok(!validWhy(''));
-  assert.ok(!validWhy('x'.repeat(301)));
+test('tool validation', () => {
+  for (const ok of ['Bash(npm test:*)', 'Read', 'Edit(src/**)']) assert.equal(validateToolRequest(ok), null, ok);
+  for (const bad of ['Bash(x)\nRead', 'mcp__team__open_ticket', 'bash(x)', '', 5, `Bash(${'x'.repeat(220)})`, 'Read(\u202Ex)', 'Read(\u00e9)']) {
+    assert.ok(validateToolRequest(bad), String(bad));
+  }
+  assert.equal(validateToolRequest('WebFetch'), 'network tools cannot be granted');
+  assert.equal(validateToolRequest('WebSearch(x)'), 'network tools cannot be granted');
+  assert.equal(validateToolRequest('Bash'), 'Bash needs a command pattern, e.g. Bash(npm test:*)');
+  for (const c of ['gh pr create:*', 'git push:*', ' GIT   Push origin', 'curl:*', 'wget x', 'gh:*']) {
+    assert.equal(validateToolRequest(`Bash(${c})`), 'this command cannot be granted', c);
+  }
+  assert.equal(validateToolRequest('Bash(git log:*)'), null);
+});
+
+test('findPending matches only identical pending requests', () => {
+  const s = store();
+  const a = s.request({ persona: 'bartek', channel: 'gil-001', tool: 'Read', why: 'w' });
+  assert.equal(s.findPending('bartek', 'gil-001', 'Read')?.id, a.id);
+  assert.equal(s.findPending('bartek', 'dm-bartek', 'Read'), undefined);
+  s.decide(a.id, 'denied');
+  assert.equal(s.findPending('bartek', 'gil-001', 'Read'), undefined);
 });

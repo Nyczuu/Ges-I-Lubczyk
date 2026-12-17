@@ -608,3 +608,33 @@ test('request_approval accepts a ticket the persona is a member of, refuses one 
     assert.equal(t.approvals.pending().length, 1);
   } finally { await t.close(); }
 });
+
+test('request_approval refuses unsafe tools and de-duplicates pending requests', async () => {
+  const t = await setup();
+  try {
+    const ask = (tool: string, why = 'w') => t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-bartek', tool, why });
+    for (const tool of ['WebFetch', 'WebSearch', 'Bash', 'Bash(gh pr create:*)', 'Bash(git push:*)', 'Bash(curl:*)', 'Read(\u202Ex)']) {
+      assert.equal((await ask(tool)).status, 400, tool);
+    }
+    assert.equal((await ask('Read', 'a\nb')).status, 400);
+    assert.equal(t.approvals.pending().length, 0);
+    const first = await ask('Bash(npm test:*)');
+    assert.equal(first.status, 201);
+    const again = await ask('Bash(npm test:*)', 'other reason');
+    assert.equal(again.status, 200);
+    assert.equal(((await again.json()) as { id: string }).id, ((await first.json()) as { id: string }).id);
+    assert.equal(t.approvals.pending().length, 1);
+    const msgs = await (await t.call('GET', '/api/channels/dm-bartek/messages')).json() as Message[];
+    assert.equal(msgs.filter((m) => m.kind === 'approval').length, 1);
+  } finally { await t.close(); }
+});
+
+test('the internal token cannot decide an approval', async () => {
+  const t = await setup();
+  try {
+    const a = t.approvals.request({ persona: 'bartek', channel: 'dm-bartek', tool: 'Read', why: 'w' });
+    const r = await t.call('POST', `/api/approvals/${a.id}`, { decision: 'approved' }, { 'x-team-token': INTERNAL });
+    assert.equal(r.status, 401);
+    assert.equal(t.approvals.pending().length, 1);
+  } finally { await t.close(); }
+});

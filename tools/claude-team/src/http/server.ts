@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
-import { TOOL, validWhy, type ApprovalStore } from '../state/approvals.ts';
+import { validateToolRequest, type ApprovalStore } from '../state/approvals.ts';
 import type { ChannelLog } from '../state/channels.ts';
 import type { TicketStore } from '../state/tickets.ts';
 import { isCapCard, isOpenQuestionToYou } from '../team/questions.ts';
@@ -207,9 +207,13 @@ export function createServer(deps: ServerDeps): http.Server {
         if (channel !== `dm-${persona.id}` && !ticketOf(channel)?.members.includes(persona.id)) {
           throw new HttpError(403, 'not a member');
         }
-        if (typeof b.tool !== 'string' || !TOOL.test(b.tool)) throw new HttpError(400, 'tool must be a built-in tool name, optionally with a (pattern)');
-        if (!validWhy(b.why)) throw new HttpError(400, `why must be a non-empty single-line string of at most ${MAX_FIELD} characters`);
-        const approval = deps.approvals.request({ persona: persona.id, channel, tool: b.tool, why: b.why });
+        const bad = validateToolRequest(b.tool);
+        if (bad) throw new HttpError(400, bad);
+        const tool = b.tool as string;
+        const why = field(b.why, 'why');
+        const existing = deps.approvals.findPending(persona.id, channel, tool);
+        if (existing) return send(res, 200, existing);
+        const approval = deps.approvals.request({ persona: persona.id, channel, tool, why });
         const message = deps.log.append({
           channel, author: persona.id, kind: 'approval', text: approval.tool, why: approval.why, approvalId: approval.id,
         });
