@@ -6,7 +6,7 @@ import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
-import { applyPersonaEdit, UnsupportedLayout, validatePersonaEdit } from '../personas-edit.ts';
+import { applyPersonaEdit, personaView, UnsupportedLayout, validatePersonaEdit } from '../personas-edit.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { BadRequest } from '../team/ticket-router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
@@ -325,7 +325,6 @@ export function createServer(deps: ServerDeps): http.Server {
     }
 
     // /api/...
-    const personaView = ({ file: _file, ...p }: Persona) => ({ ...p, channel: `dm-${p.id}` });
     if (method === 'GET' && seg.length === 2 && seg[1] === 'personas') {
       return send(res, 200, deps.personas.map(personaView));
     }

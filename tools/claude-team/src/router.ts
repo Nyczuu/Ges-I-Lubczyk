@@ -15,7 +15,7 @@ import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
 import { parsePersona } from './personas.ts';
-import { repoRelative } from './personas-edit.ts';
+import { personaEvent, repoRelative } from './personas-edit.ts';
 import type { ChangeLog } from './state/changes.ts';
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
@@ -239,8 +239,7 @@ export class Router {
     }
     d.personas.push(persona);
     d.emit({ type: 'offer', group: decided });
-    const { file: _file, ...rest } = persona;
-    d.emit({ type: 'persona', persona: { ...rest, channel: `dm-${persona.id}` } as unknown as Persona });
+    d.emit({ type: 'persona', persona: personaEvent(persona) });
     const others = group.candidates.filter((c) => c !== chosen).map((c) => c.draft.name).join(', ');
     this.post({
       channel: group.channel, author: 'system', kind: 'status',

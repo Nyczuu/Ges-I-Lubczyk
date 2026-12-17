@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { AlreadyDecided, NotFound } from '../state/agreements.ts';
-import { applyPersonaEdit, applyPersonaSections, repoRelative, UnsupportedLayout } from '../personas-edit.ts';
+import { applyPersonaEdit, applyPersonaSections, personaEvent, repoRelative, UnsupportedLayout } from '../personas-edit.ts';
 import { validateProposal } from '../feedback/proposal.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Change, ChangeProposal, FeedbackSession, Message, Persona, Ticket } from '../types.ts';
@@ -195,16 +195,22 @@ export class FeedbackDesk {
     if (!persona) throw new Error(`unknown persona: ${session.persona}`);
     const by = `feedback ${session.key}`;
     const file = path.join(d.personasDir, persona.file);
+    const changes: Change[] = [];
+    const shown = repoRelative(d.repoRoot, file);
+    const emitPersona = (): void => d.emit({ type: 'persona', persona: personaEvent(persona) });
     const step = <T>(name: string, run: () => T): T => {
       try {
         return run();
       } catch (e) {
-        const message = `apply failed at ${name}: ${e instanceof Error ? e.message : String(e)}`;
+        let message = `apply failed at ${name}: ${e instanceof Error ? e.message : String(e)}`;
+        if (changes.length > 0) {
+          // What earlier steps wrote stays written: tell the developer and the UI.
+          message += ` (already written: ${changes.map((c) => c.field).join(', ')}; commit ${shown})`;
+          emitPersona();
+        }
         throw e instanceof UnsupportedLayout ? new UnsupportedLayout(message) : new Error(message);
       }
     };
-
-    const changes: Change[] = [];
     const written = (c: Change[]): void => {
       // Logged as soon as the file holds them, so the log never misses a step that ran before a later one failed.
       if (c.length > 0) d.changes.append(c);
@@ -217,29 +223,28 @@ export class FeedbackDesk {
         ...(proposal.duties !== undefined ? { duties: proposal.duties } : {}),
       }, by)));
     }
-    const agreement = proposal.agreement
-      ? step('agreement', () => {
-        const a = d.agreements.propose({ persona: persona.id, rule: proposal.agreement!.rule, why: proposal.agreement!.why, withWhom: 'you', channel: session.id });
-        return d.agreements.decide(a.id, 'accepted');
-      })
-      : undefined;
+    let agreed = false;
+    if (proposal.agreement) {
+      const { rule, why } = proposal.agreement;
+      agreed = true;
+      step('agreement', () => {
+        // A retry after a failure later on finds its own accepted agreement and does not add a second one.
+        if (d.agreements.accepted(persona.id).some((x) => x.channel === session.id && x.rule === rule)) return;
+        const a = d.agreements.decide(d.agreements.propose({ persona: persona.id, rule, why, withWhom: 'you', channel: session.id }).id, 'accepted');
+        d.emit({ type: 'agreement', agreement: a });
+        this.host.noteAgreement(a);
+      });
+    }
 
     const decided = this.decide(id, 'applied');
-    if (changes.length > 0) {
-      const { file: _file, ...rest } = persona;
-      d.emit({ type: 'persona', persona: { ...rest, channel: `dm-${persona.id}` } as unknown as Persona });
-    }
-    if (agreement) {
-      d.emit({ type: 'agreement', agreement });
-      this.host.noteAgreement(agreement);
-    }
+    if (changes.length > 0) emitPersona();
     this.emit(this.existing(session.id), decided);
-    const fields = [...changes.map((c) => c.field), ...(agreement ? ['agreement'] : [])];
+    const fields = [...changes.map((c) => c.field), ...(agreed ? ['agreement'] : [])];
     this.host.post({
       channel: session.id, author: 'system', kind: 'status',
       text: fields.length === 0
         ? 'Applied: nothing changed (the persona already matches).'
-        : `Applied: ${fields.join(', ')}. ${repoRelative(d.repoRoot, file)} changed; commit it.`,
+        : `Applied: ${fields.join(', ')}.${changes.length > 0 ? ` ${shown} changed; commit it.` : ''}`,
     });
     return decided;
   }

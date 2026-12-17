@@ -1992,6 +1992,7 @@ test('apply writes knobs, sections and an accepted agreement, credited to the se
     agreement: { rule: 'Run the build before a handoff', why: 'a broken build reached QA' },
   });
   s.events.length = 0;
+  const originalDuties = loadPersonas(path.dirname(fileURLToPath(new URL('../personas/bartek.md', import.meta.url)))).find((p) => p.id === 'bartek')!.duties;
   const done = s.router.applyProposal(proposal.id);
   assert.equal(done.status, 'applied');
   assert.equal(s.feedback.get('fb-001')!.status, 'applied');
@@ -2003,13 +2004,13 @@ test('apply writes knobs, sections and an accepted agreement, credited to the se
 
   const log = s.changes.list('bartek');
   assert.deepEqual(log.map((c) => [c.field, c.from, c.to, c.by]).sort(), [
-    ['duties', s.changes.list('bartek').find((c) => c.field === 'duties')!.from, 'Review your own diff before every handoff.', 'feedback FB-001'],
+    ['duties', originalDuties, 'Review your own diff before every handoff.', 'feedback FB-001'],
     ['traits.asksWhen', 'any-ambiguity', 'blocked', 'feedback FB-001'],
   ]);
 
   const [agreement] = s.agreements.accepted('bartek');
   assert.deepEqual([agreement!.rule, agreement!.why, agreement!.withWhom, agreement!.channel], ['Run the build before a handoff', 'a broken build reached QA', 'you', 'fb-001']);
-  assert.deepEqual(s.events.map((e) => e.type).filter((t) => t !== 'message'), ['persona', 'agreement', 'feedback']);
+  assert.deepEqual(s.events.map((e) => e.type).filter((t) => t !== 'message'), ['agreement', 'persona', 'feedback']);
   const view = (s.events.find((e) => e.type === 'persona') as unknown as { persona: Record<string, unknown> }).persona;
   assert.deepEqual([view.id, view.channel, 'file' in view, (view.traits as { asksWhen: string }).asksWhen], ['bartek', 'dm-bartek', false, 'blocked']);
   const fb = s.events.findLast((e) => e.type === 'feedback') as { session: { status: string }; proposal?: { status: string } };
@@ -2085,4 +2086,46 @@ test('a failing step stops the apply, names the step and leaves the card pending
   assert.deepEqual(s.changes.list('bartek'), []);
   assert.deepEqual(s.agreements.accepted('bartek'), []);
   assert.equal(s.log.list('fb-001').some((m) => m.text.startsWith('Applied')), false);
+});
+
+test('an agreement-only card does not claim the file changed', () => {
+  const s = appliedSetup();
+  const before = fs.readFileSync(s.file, 'utf8');
+  const proposal = s.propose({ agreement: { rule: 'Run the build first', why: 'QA lost a day' } });
+  s.events.length = 0;
+  s.router.applyProposal(proposal.id);
+  assert.equal(s.log.list('fb-001').at(-1)!.text, 'Applied: agreement.');
+  assert.equal(fs.readFileSync(s.file, 'utf8'), before);
+  assert.equal(s.events.some((e) => e.type === 'persona'), false);
+  assert.equal(s.agreements.accepted('bartek').length, 1);
+});
+
+test('a later step failing reports what was written, and a retry logs the knob only once', () => {
+  const s = appliedSetup();
+  const proposal = s.propose({ edit: { traits: { asksWhen: 'blocked' } }, duties: 'New duties.', agreement: { rule: 'Run the build first', why: 'QA lost a day' } });
+  // The stored card is made invalid after validation, so the sections step fails the same way every time.
+  const stored = JSON.parse(fs.readFileSync(s.p.feedbackFile, 'utf8')) as { proposals: { id: string; duties?: string }[] };
+  stored.proposals.find((x) => x.id === proposal.id)!.duties = '# not a section';
+  fs.writeFileSync(s.p.feedbackFile, JSON.stringify(stored));
+  s.events.length = 0;
+  const fails = (suffix: string) => assert.throws(() => s.router.applyProposal(proposal.id), (e) =>
+    e instanceof Error && e.message.startsWith('apply failed at sections: ') && e.message.endsWith(suffix));
+  fails('(already written: traits.asksWhen; commit personas/bartek.md)');
+  assert.equal(s.events.filter((e) => e.type === 'persona').length, 1);
+  // The retry writes nothing new (the knob already matches), so it has nothing to report.
+  fails('must not contain a line starting with "#"');
+  assert.equal(s.events.filter((e) => e.type === 'persona').length, 1);
+  assert.deepEqual(s.changes.list('bartek').map((c) => c.field), ['traits.asksWhen']);
+  assert.equal(s.feedback.getProposal(proposal.id)!.status, 'pending');
+  assert.deepEqual(s.agreements.accepted('bartek'), []);
+});
+
+test('apply does not add a second accepted agreement when one for the session already exists', () => {
+  const s = appliedSetup();
+  const proposal = s.propose({ agreement: { rule: 'Run the build first', why: 'QA lost a day' } });
+  const a = s.agreements.propose({ persona: 'bartek', rule: 'Run the build first', why: 'QA lost a day', withWhom: 'you', channel: 'fb-001' });
+  s.agreements.decide(a.id, 'accepted');
+  s.router.applyProposal(proposal.id);
+  assert.equal(s.agreements.accepted('bartek').length, 1);
+  assert.equal(s.log.list('fb-001').at(-1)!.text, 'Applied: agreement.');
 });

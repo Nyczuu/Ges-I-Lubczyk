@@ -189,6 +189,11 @@ export function applyPersonaSections(file: string, p: Persona, s: { character?: 
   return out;
 }
 
+/** A persona as the UI and events see it: no file name, plus its direct channel. */
+export const personaView = ({ file: _file, ...p }: Persona) => ({ ...p, channel: `dm-${p.id}` });
+/** `personaView` typed as the event payload the UI expects. */
+export const personaEvent = (p: Persona): Persona => personaView(p) as unknown as Persona;
+
 /** `full` relative to the repo root with forward slashes when it is inside it, else the absolute path. */
 export function repoRelative(repoRoot: string, full: string): string {
   const rel = path.relative(repoRoot, full);
