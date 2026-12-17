@@ -16,7 +16,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -34,6 +34,7 @@ export interface Message {
   offerGroup?: string;         // kind 'offer': OfferGroup id
   proposalId?: string;         // kind 'feedback': ChangeProposal id
   cardId?: string;             // kind 'scouting': SuggestionCard id
+  aieCardId?: string;          // kind 'aie': AieCard id
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -60,7 +61,8 @@ export interface Approval {
 }
 export interface Agreement {
   id: string; persona: string; rule: string; why: string; withWhom: string;
-  channel: string; at: string; status: 'pending' | 'accepted' | 'rejected';
+  channel: string; at: string; status: 'pending' | 'accepted' | 'rejected' | 'retired' | 'promoted';
+  retiredBy?: string;   // the AieCard id that retired it, or 'promote'
 }
 export type Stage = 'spec' | 'refine' | 'plan' | 'build' | 'review' | 'draft pr';
 export interface RunSummary {
@@ -88,7 +90,9 @@ export type TeamEvent =
   | { type: 'persona'; persona: Persona }
   | { type: 'offer'; group: OfferGroup }
   | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal }
-  | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard };
+  | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
+  | { type: 'aie'; card: AieCard }
+  | { type: 'settings'; settings: TeamSettings };
 export interface SkillEntry {
   name: string;            // what a persona puts in `uses`: '<skill>' for repo, '<plugin>:<skill>' for plugins
   kind: 'skill' | 'agent';
@@ -167,3 +171,30 @@ export interface SuggestionCard {
   status: 'pending' | 'decided' | 'superseded'; at: string;
 }
 export interface SkipRecord { persona: string; uses: string; at: string }
+
+/** Team-wide numbers the AI Engineer may tune. */
+export interface TeamSettings { compactAt: number; ticketTurnCap: number; sweepHours: number }
+export type AieItemStatus = 'pending' | 'applied' | 'skipped';
+export type MemoryItem =
+  | { id: string; action: 'merge'; agreements: string[]; rule: string; why: string; status: AieItemStatus }
+  | { id: string; action: 'retire'; agreement: string; why: string; status: AieItemStatus }
+  | { id: string; action: 'promote'; agreement: string; file: string; why: string; status: AieItemStatus };
+export type TuningItem =
+  | { id: string; target: 'team'; key: keyof TeamSettings; value: number; from: number; why: string; status: AieItemStatus }
+  | { id: string; target: 'persona'; persona: string; key: 'turnsPerTask' | 'maxActiveTickets'; value: number; from: number; why: string; status: AieItemStatus }
+  | { id: string; target: 'persona'; persona: string; key: 'compactFocus'; value: { keep: string[]; drop: string[] }; from: { keep: string[]; drop: string[] }; why: string; status: AieItemStatus };
+export interface AieCard {
+  id: string;
+  key: string;                      // 'MC-001' (memory) or 'TC-001' (tuning)
+  kind: 'memory' | 'tuning';
+  by: string; channel: string;
+  persona?: string;                 // memory cards only
+  evidence: string;
+  items: (MemoryItem | TuningItem)[];
+  status: 'pending' | 'decided' | 'superseded';
+  at: string;
+}
+export interface PersonaStatsRecord {
+  persona: string; turns: number; tickets: Record<string, number>; asks: Record<string, number>;
+  compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
+}

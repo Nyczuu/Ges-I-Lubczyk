@@ -1,0 +1,89 @@
+import type { PersonaStatsRecord } from '../types.ts';
+import { readJson, writeJsonAtomic } from './atomic.ts';
+
+const words = (s: string): Set<string> => new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+
+/** True when two questions are near-identical: Jaccard similarity of their 3+-letter words is at least 0.6 and both have 3+ words. */
+export function isReask(a: string, b: string): boolean {
+  const x = words(a);
+  const y = words(b);
+  if (x.size < 3 || y.size < 3) return false;
+  let both = 0;
+  for (const w of x) if (y.has(w)) both++;
+  return both / (x.size + y.size - both) >= 0.6;
+}
+
+const HISTORY_CAP = 50;
+interface History { persona: string; channel: string; since: string[]; before: string[] }
+interface Doc { records: PersonaStatsRecord[]; history: History[] }
+
+/** Per-persona counters the AI Engineer reads, plus the question history behind the re-ask count. */
+export class StatsStore {
+  private file: string;
+  constructor(file: string) {
+    this.file = file;
+  }
+
+  private read = (): Doc => ({ records: [], history: [], ...readJson<Partial<Doc>>(this.file, {}) });
+  private blank = (persona: string): PersonaStatsRecord =>
+    ({ persona, turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0 });
+
+  private update(persona: string, fn: (r: PersonaStatsRecord) => void, more?: (d: Doc) => void): void {
+    const d = this.read();
+    let r = d.records.find((x) => x.persona === persona);
+    if (!r) d.records.push((r = this.blank(persona)));
+    fn(r);
+    more?.(d);
+    writeJsonAtomic(this.file, d);
+  }
+
+  turn(persona: string, ticket?: string): void {
+    this.update(persona, (r) => {
+      r.turns += 1;
+      if (ticket) r.tickets[ticket] = (r.tickets[ticket] ?? 0) + 1;
+    });
+  }
+
+  ask(persona: string, ticket?: string): void {
+    this.update(persona, (r) => {
+      if (ticket) r.asks[ticket] = (r.asks[ticket] ?? 0) + 1;
+    });
+  }
+
+  /** The persona's context was compacted in this channel: what it asked so far now counts as "before". */
+  compaction(persona: string, channel: string): void {
+    this.update(persona, (r) => { r.compactions += 1; }, (d) => {
+      const h = d.history.find((x) => x.persona === persona && x.channel === channel);
+      if (h) { h.before = [...h.before, ...h.since].slice(-HISTORY_CAP); h.since = []; }
+    });
+  }
+
+  /** Record a question; true (and `reasked` + 1) when it repeats one asked before the latest compaction. */
+  noteQuestion(persona: string, channel: string, text: string): boolean {
+    let reasked = false;
+    this.update(persona, (r) => {}, (d) => {
+      let h = d.history.find((x) => x.persona === persona && x.channel === channel);
+      if (!h) d.history.push((h = { persona, channel, since: [], before: [] }));
+      reasked = h.before.some((q) => isReask(text, q));
+      h.since = [...h.since, text].slice(-HISTORY_CAP);
+      if (reasked) d.records.find((x) => x.persona === persona)!.reasked += 1;
+    });
+    return reasked;
+  }
+
+  capStop(persona: string): void {
+    this.update(persona, (r) => { r.capStops += 1; });
+  }
+
+  turnsPerTaskStop(persona: string): void {
+    this.update(persona, (r) => { r.turnsPerTaskStops += 1; });
+  }
+
+  get(persona: string): PersonaStatsRecord {
+    return this.read().records.find((x) => x.persona === persona) ?? this.blank(persona);
+  }
+
+  all(): PersonaStatsRecord[] {
+    return this.read().records;
+  }
+}

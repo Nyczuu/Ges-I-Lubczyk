@@ -354,6 +354,9 @@ export function reduce(s: UiState, e: UiAction): UiState {
         scouting: { ...s.scouting, [e.session.id]: e.session },
         cards: e.card ? { ...s.cards, [e.card.id]: e.card } : s.cards,
       };
+    case 'aie':
+    case 'settings':
+      return s; // Task 6 fills these in.
     case 'persona': {
       // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;

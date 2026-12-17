@@ -66,6 +66,25 @@ export class AgreementStore {
     return this.read(persona).filter((a) => a.status === 'accepted');
   }
 
+  /** Record an agreement the developer already accepted elsewhere (an AI Engineer merge). */
+  addAccepted(o: { persona: string; rule: string; why: string; withWhom: string; channel: string }): Agreement {
+    const agreement: Agreement = { ...o, id: randomUUID(), at: new Date().toISOString(), status: 'accepted' };
+    writeJsonAtomic(this.file(o.persona), [...this.read(o.persona), agreement]);
+    return { ...agreement };
+  }
+
+  /** Take an accepted agreement out of the prompt and digest. `by` is the card id, or 'promote'. */
+  retire(persona: string, id: string, by: string, status: 'retired' | 'promoted'): Agreement {
+    const all = this.read(persona);
+    const found = all.find((x) => x.id === id);
+    if (!found) throw new NotFound(id);
+    if (found.status !== 'accepted') throw new AlreadyDecided(id);
+    found.status = status;
+    found.retiredBy = by;
+    writeJsonAtomic(this.file(persona), all);
+    return { ...found };
+  }
+
   pending(): Agreement[] {
     return this.personas().flatMap((p) => this.read(p)).filter((a) => a.status === 'pending');
   }

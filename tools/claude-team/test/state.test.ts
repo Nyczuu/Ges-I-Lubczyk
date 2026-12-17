@@ -128,3 +128,22 @@ test('writeJsonAtomic gives up after its retries, and rethrows anything else at 
   assert.equal(tries, 1);
   assert.deepEqual(fs.readdirSync(dir), []);
 });
+
+test('addAccepted lands in accepted(persona); retire takes it out and records who', () => {
+  const store = new AgreementStore(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-')));
+  const a = store.addAccepted({ persona: 'bartek', rule: 'r', why: 'w', withWhom: 'marta', channel: 'dm-marta' });
+  assert.equal(a.status, 'accepted');
+  assert.deepEqual(store.accepted('bartek').map((x) => x.id), [a.id]);
+  const gone = store.retire('bartek', a.id, 'MC-001', 'retired');
+  assert.deepEqual([gone.status, gone.retiredBy], ['retired', 'MC-001']);
+  assert.deepEqual(store.accepted('bartek'), []);
+  assert.throws(() => store.retire('bartek', a.id, 'MC-002', 'promoted'), AlreadyDecided);
+});
+
+test('retire refuses a pending agreement and an unknown id', () => {
+  const store = new AgreementStore(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-')));
+  const p = store.propose({ persona: 'bartek', rule: 'r', why: 'w', withWhom: 'you', channel: 'c' });
+  assert.throws(() => store.retire('bartek', p.id, 'promote', 'promoted'), AlreadyDecided);
+  assert.throws(() => store.retire('bartek', 'nope', 'promote', 'promoted'), NotFound);
+  assert.deepEqual(store.pending().map((x) => x.id), [p.id]);
+});
