@@ -1,4 +1,4 @@
-import type { Agreement, Message, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Message, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -42,6 +42,13 @@ export const api = {
   questions: () => call<Message[]>('GET', '/api/questions?status=open'),
   /** Stops a ticket or continues a stopped one (answering its cap card, if open); 409 when that does not fit its status. */
   cap: (ticket: string, action: 'continue' | 'stop') => call<Ticket>('POST', `/api/tickets/${enc(ticket)}/cap`, { action }),
+  /** Approves a ticket's spec (gate card); 409 when it is not waiting for the gate. */
+  gate: (ticket: string, action: 'approve') => call<Ticket>('POST', `/api/tickets/${enc(ticket)}/gate`, { action }),
+  /** Answers an overlap card: run in parallel or hold the ticket. */
+  overlap: (ticket: string, action: 'parallel' | 'hold') => call<Ticket>('POST', `/api/tickets/${enc(ticket)}/overlap`, { action }),
+  approvals: () => call<Approval[]>('GET', '/api/approvals?status=pending'),
+  decideApproval: (id: string, decision: 'approved' | 'denied') =>
+    call<Approval>('POST', `/api/approvals/${enc(id)}`, { decision }),
   pending: () => call<Agreement[]>('GET', '/api/agreements?status=pending'),
   accepted: (persona: string) => call<Agreement[]>('GET', `/api/personas/${enc(persona)}/agreements`),
   decide: (id: string, decision: 'accepted' | 'rejected') => call<Agreement>('POST', `/api/agreements/${enc(id)}`, { decision }),

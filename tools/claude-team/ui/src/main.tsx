@@ -2,14 +2,15 @@ import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import type { Message } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, initialState, reduce, waitsOnYou } from './state.ts';
+import { feedMode, initialState, pendingApprovals, reduce, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
+import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
 import { Chat } from './components/Chat.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
 import { Rail, type View } from './components/Rail.tsx';
-import type { CapAction } from './components/TeamMessage.tsx';
+import type { CapAction, OverlapAction } from './components/TeamMessage.tsx';
 import './theme.css';
 
 function App() {
@@ -26,14 +27,16 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending] = await Promise.all([api.personas(), api.tickets(), api.questions(), api.pending()]);
+      const [personas, tickets, questions, pending, approvals] = await Promise.all([
+        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(),
+      ]);
       const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id)];
       const [lists, accepted] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
         Promise.all(personas.map((p) => api.accepted(p.id))),
       ]);
       const messages = Object.fromEntries(channels.map((c, i) => [c, lists[i]]));
-      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions });
+      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals });
       setError('');
     } catch (e) {
       setError(`could not load: ${(e as Error).message}`);
@@ -59,6 +62,7 @@ function App() {
   const openChannel = view === 'chats' && (chat || ticket) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
+  const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
   useEffect(() => {
@@ -104,6 +108,19 @@ function App() {
     }
   }, []);
 
+  const decideApproval = useCallback(async (id: string, decision: ApprovalDecision) => {
+    try {
+      // The WS `approval` event updates state; nothing to apply here.
+      await api.decideApproval(id, decision);
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        dispatch({ type: 'approvals', approvals: await api.approvals() });
+      } else {
+        setError(`could not save the decision: ${(e as Error).message}`);
+      }
+    }
+  }, []);
+
   const send = useCallback(async (text: string, replyTo?: string) => {
     if (!openChannel) return;
     try {
@@ -127,13 +144,26 @@ function App() {
     }
   }, [ticket]);
 
+  // The gate and overlap cards answer through their own APIs; the WS `ticket` and `message` events update state.
+  const answerCard = useCallback(async (what: string, call: (id: string) => Promise<unknown>) => {
+    if (!ticket) return;
+    try {
+      await call(ticket.id);
+      setError('');
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 409 ? e.message : `could not ${what}: ${(e as Error).message}`);
+    }
+  }, [ticket]);
+  const gate = useCallback(() => answerCard('approve', (id) => api.gate(id, 'approve')), [answerCard]);
+  const overlap = useCallback((action: OverlapAction) => answerCard(action, (id) => api.overlap(id, action)), [answerCard]);
+
   const working = ticket
     ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === ticket.id)
     : chat !== undefined && s.status[chat.id]?.status === 'working' && s.status[chat.id]?.channel === chat.channel;
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
@@ -151,10 +181,12 @@ function App() {
       {view === 'inbox' && (
         <Inbox
           pending={s.pending}
+          approvals={approvals}
           questions={s.questions}
           tickets={s.tickets}
           personas={s.personas}
           onDecide={decide}
+          onDecideApproval={decideApproval}
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
@@ -171,11 +203,15 @@ function App() {
           working={working}
           activity={s.activity[channel]}
           agreements={s.agreements}
+          approvals={s.approvals}
           openQuestions={openQuestions}
           focusId={focusId}
           onDecide={decide}
           onSend={send}
+          onDecideApproval={decideApproval}
           onCap={cap}
+          onGate={gate}
+          onOverlap={overlap}
           onOpenTicket={(id) => openChat(id)}
         />
       )}

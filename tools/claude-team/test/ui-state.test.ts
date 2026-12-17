@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feedMode, initialState, isCapCard, mirrorTicket, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { Agreement, Message, Ticket } from '../src/types.ts';
+import { feedMode, initialState, isCapCard, mirrorTicket, pendingApprovals, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { Agreement, Approval, Message, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -218,4 +218,48 @@ test('cap card and mirror line are recognised', () => {
   assert.equal(mirrorTicket(mirror, s.tickets)?.id, 'gil-006');
   assert.equal(mirrorTicket({ ...mirror, text: 'Compacted the context.' }, s.tickets), undefined);
   assert.equal(mirrorTicket({ ...mirror, kind: 'text', author: 'ola' }, s.tickets), undefined);
+});
+
+const approval = (id: string, status: Approval['status'] = 'pending'): Approval => ({
+  id, persona: 'bartek', channel: 'gil-006', tool: 'Bash(npm test:*)', why: 'run the suite', at: '2026-12-17T10:00:00.000Z', status,
+});
+
+test('approval events upsert and count in Needs you', () => {
+  let s = reduce(loaded(), { type: 'approval', approval: approval('a1') });
+  s = reduce(s, { type: 'approval', approval: approval('a2') });
+  assert.deepEqual(pendingApprovals(s).map((a) => a.id), ['a1', 'a2']);
+  // The same approval delivered twice is kept once.
+  s = reduce(s, { type: 'approval', approval: approval('a1') });
+  assert.equal(pendingApprovals(s).length, 2);
+  assert.equal(Object.keys(s.approvals).length, 2);
+
+  // A reload merges the fetched pending list with what the socket delivered.
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [], approvals: [approval('a3')],
+  });
+  assert.deepEqual(pendingApprovals(s).map((a) => a.id).sort(), ['a1', 'a2', 'a3']);
+});
+
+test('a decided approval leaves Needs you', () => {
+  let s = reduce(loaded(), { type: 'approval', approval: approval('a1') });
+  s = reduce(s, { type: 'approval', approval: approval('a1', 'approved') });
+  assert.deepEqual(pendingApprovals(s), []);
+  // It stays known so its inline card shows the outcome.
+  assert.equal(s.approvals.a1.status, 'approved');
+  s = reduce(s, { type: 'approvals', approvals: [] });
+  assert.deepEqual(pendingApprovals(s), []);
+});
+
+test('gate and overlap cards count as waiting until answered', () => {
+  let s = reduce(loaded(), { type: 'ticket', ticket: ticket({ status: 'ready-for-gate' }) });
+  s = reduce(s, { type: 'message', message: question('g1', { author: 'system', card: 'gate', options: ['approve'] }) });
+  assert.equal(waitsOnYou(s, 'gil-006'), true);
+  assert.equal(isCapCard(s.questions[0]), false);
+  s = reduce(s, { type: 'message', message: { ...msg('st', 'gil-006', 'system'), kind: 'status', replyTo: 'g1' } });
+  assert.equal(waitsOnYou(s, 'gil-006'), false);
+
+  s = reduce(s, { type: 'message', message: question('o1', { author: 'system', card: 'overlap', options: ['parallel', 'hold'] }) });
+  assert.equal(waitsOnYou(s, 'gil-006'), true);
+  s = reduce(s, { type: 'message', message: { ...msg('st2', 'gil-006', 'system'), kind: 'status', replyTo: 'o1' } });
+  assert.equal(waitsOnYou(s, 'gil-006'), false);
 });

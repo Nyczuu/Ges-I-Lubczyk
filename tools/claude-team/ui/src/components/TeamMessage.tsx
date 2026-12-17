@@ -3,6 +3,7 @@ import { isCapCard, time, type PersonaView } from '../state.ts';
 import { Icon, type IconName } from './icons.tsx';
 
 export type CapAction = 'continue' | 'stop';
+export type OverlapAction = 'parallel' | 'hold';
 
 interface Props {
   m: Message;
@@ -14,6 +15,8 @@ interface Props {
   onAnswer: (m: Message, option: string) => void;
   onReply: (m: Message) => void;
   onCap: (action: CapAction) => void;
+  onGate: () => void;
+  onOverlap: (action: OverlapAction) => void;
 }
 
 const TYPE_ICON: Record<TeamMessageType, IconName> = {
@@ -31,12 +34,13 @@ function Field({ label, value, mono }: { label: string; value: string | undefine
 }
 
 /** A typed team message (`kind: 'team'`). Every persona-written value is rendered as a text node. */
-export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onCap }: Props) {
+export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onCap, onGate, onOverlap }: Props) {
   const nameOf = (id: string): string => (id === 'you' ? 'you' : personas.find((p) => p.id === id)?.name ?? id);
   const author = personas.find((p) => p.id === m.author);
   const type: TeamMessageType = m.type ?? 'status';
   const toYou = type === 'question' && m.to === 'you';
   const cap = isCapCard(m);
+  const card = m.card ?? (cap ? 'cap' : undefined);
   const options = m.options ?? [];
 
   const fields = (
@@ -63,14 +67,25 @@ export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onC
       </div>
       {m.escalatedFrom && <div class="mono">escalated from {nameOf(m.escalatedFrom)}</div>}
       {toYou && open ? (
-        <div class="card" aria-label={cap ? 'turn cap, waiting on you' : 'question waiting on you'}>
+        <div class="card" aria-label={card === 'cap' ? 'turn cap, waiting on you' : card ? `${card}, waiting on you` : 'question waiting on you'}>
           <div class="rule">{m.text}</div>
           {fields}
           <div class="btns">
-            {cap ? (
+            {card === 'cap' ? (
               <>
                 <button type="button" class="b p" onClick={() => onCap('continue')}><Icon name="play" />continue</button>
                 <button type="button" class="b" onClick={() => onCap('stop')}><Icon name="stop" />stop</button>
+              </>
+            ) : card === 'gate' ? (
+              <>
+                <button type="button" class="b p" onClick={onGate}><Icon name="check" />approve</button>
+                <button type="button" class="b g" onClick={() => onReply(m)}><Icon name="reply" />reply</button>
+              </>
+            ) : card === 'overlap' ? (
+              // A plain reply to an overlap card is refused by the server, so there is no reply button.
+              <>
+                <button type="button" class="b p" onClick={() => onOverlap('parallel')}><Icon name="play" />parallel</button>
+                <button type="button" class="b" onClick={() => onOverlap('hold')}><Icon name="stop" />hold</button>
               </>
             ) : (
               <>

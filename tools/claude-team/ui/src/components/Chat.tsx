@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Message, Ticket } from '../../../src/types.ts';
+import type { Agreement, Approval, Message, Ticket } from '../../../src/types.ts';
 import { mirrorTicket, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
+import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { Composer } from './Composer.tsx';
-import { TeamMessage, type CapAction } from './TeamMessage.tsx';
+import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
 
 interface Props {
@@ -20,13 +21,17 @@ interface Props {
   working: boolean;
   activity: string | undefined;
   agreements: Record<string, Agreement>;
+  approvals: Record<string, Approval>;
   /** Ids of the open questions to the developer. */
   openQuestions: ReadonlySet<string>;
   /** A message to scroll to once, e.g. a question opened from the inbox. */
   focusId: string;
   onDecide: (id: string, decision: Decision) => void;
   onSend: (text: string, replyTo?: string) => Promise<void>;
+  onDecideApproval: (id: string, decision: ApprovalDecision) => void;
   onCap: (action: CapAction) => void;
+  onGate: () => void;
+  onOverlap: (action: OverlapAction) => void;
   onOpenTicket: (id: string) => void;
 }
 
@@ -46,11 +51,13 @@ interface ItemProps {
   personas: PersonaView[];
   tickets: Record<string, Ticket>;
   agreements: Record<string, Agreement>;
+  approvals: Record<string, Approval>;
   onDecide: Props['onDecide'];
+  onDecideApproval: Props['onDecideApproval'];
   onOpenTicket: Props['onOpenTicket'];
 }
 
-function Item({ m, personas, tickets, agreements, onDecide, onOpenTicket }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, onDecide, onDecideApproval, onOpenTicket }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -69,6 +76,8 @@ function Item({ m, personas, tickets, agreements, onDecide, onOpenTicket }: Item
       <Author m={m} personas={personas} />
       {m.kind === 'agreement' ? (
         <AgreementCard agreement={m.agreementId ? agreements[m.agreementId] : undefined} fallbackRule={m.text} onDecide={onDecide} />
+      ) : m.kind === 'approval' ? (
+        <ApprovalCard approval={m.approvalId ? approvals[m.approvalId] : undefined} fallbackText={m.text} onDecide={onDecideApproval} />
       ) : (
         <div class="body">{m.text}</div>
       )}
@@ -110,7 +119,7 @@ export function Chat(props: Props) {
   return (
     <main class="chat" aria-label={label}>
       {ticket ? (
-        <TicketHeader ticket={ticket} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} />
+        <TicketHeader ticket={ticket} tickets={tickets} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} />
       ) : (
         <header class="hd">
           <h1>{persona?.name}</h1>
@@ -130,9 +139,11 @@ export function Chat(props: Props) {
               onAnswer={(q, option) => void props.onSend(option, q.id).then(() => setReplyTo(null), () => {})}
               onReply={setReplyTo}
               onCap={props.onCap}
+              onGate={props.onGate}
+              onOverlap={props.onOverlap}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} onDecide={props.onDecide} onOpenTicket={props.onOpenTicket} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onOpenTicket={props.onOpenTicket} />
           ))}
         </ol>
         {shown.length === 0 && (

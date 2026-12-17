@@ -5,6 +5,8 @@ import type { CapAction } from './TeamMessage.tsx';
 
 interface Props {
   ticket: Ticket;
+  /** Every ticket, to name the one this ticket is held by. */
+  tickets: Record<string, Ticket>;
   mode: FeedMode;
   onToggle: () => void;
   /** Calls the cap API: `stop` on a running ticket, `continue` on a stopped one. */
@@ -26,11 +28,21 @@ function StopButton({ onStop }: { onStop: () => void }) {
   );
 }
 
-export function TicketHeader({ ticket, mode, onToggle, onCap }: Props) {
+/** A PR url becomes a link only when it is https; anything else persona-written is shown as plain text. */
+function PrLink({ url }: { url: string }) {
+  if (!url.startsWith('https://')) return <span class="mono">{url}</span>;
+  return <a class="mono" href={url} rel="noreferrer" target="_blank">{url}</a>;
+}
+
+export function TicketHeader({ ticket, tickets, mode, onToggle, onCap }: Props) {
   return (
     <header class="hd">
       <h1 class="mono key">{ticket.key.toLowerCase()}</h1>
       <span class="title">{ticket.title}</span>
+      {ticket.branch && <span class="mono">{ticket.branch}</span>}
+      {ticket.gate === 'approved' ? <span class="mono">gate approved</span> : ticket.status === 'ready-for-gate' && <span class="mono">gate waiting</span>}
+      {ticket.heldBy && <span class="mono">held by {tickets[ticket.heldBy]?.key ?? ticket.heldBy}</span>}
+      {ticket.pr && <PrLink url={ticket.pr} />}
       <span class="mono end">{ticket.status} · turns {ticket.turnsUsed}/{ticket.turnCap}</span>
       <div class="toggle" role="group" aria-label="ticket">
         {ticket.status === 'stopped'

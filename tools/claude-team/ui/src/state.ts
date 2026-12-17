@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Message, Persona, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Message, Persona, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 
@@ -22,6 +22,8 @@ export interface UiState {
   pending: Agreement[];
   /** Every agreement the UI has seen, by id, so inline cards can show their outcome. */
   agreements: Record<string, Agreement>;
+  /** Every approval the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
+  approvals: Record<string, Approval>;
   unread: Record<string, boolean>;
   /** The channel on screen, or '' when no chat is on screen. */
   open: string;
@@ -38,15 +40,16 @@ export type UiAction =
   | TeamEvent
   | {
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
-    tickets: Ticket[]; questions: Message[];
+    tickets: Ticket[]; questions: Message[]; approvals?: Approval[];
   }
   | { type: 'pending'; pending: Agreement[] }
+  | { type: 'approvals'; approvals: Approval[] }
   | { type: 'open'; channel: string }
   | { type: 'feed'; channel: string };
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -91,7 +94,12 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
-function byId(list: Agreement[]): Record<string, Agreement> {
+/** Approvals still waiting on the developer, oldest first. */
+export function pendingApprovals(s: UiState): Approval[] {
+  return Object.values(s.approvals).filter((a) => a.status === 'pending').sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function byId<T extends { id: string }>(list: T[]): Record<string, T> {
   return Object.fromEntries(list.map((a) => [a.id, a]));
 }
 
@@ -113,6 +121,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
         messages,
         pending: e.pending,
         agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
+        approvals: { ...s.approvals, ...byId(e.approvals ?? []) },
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
       };
@@ -149,7 +158,13 @@ export function reduce(s: UiState, e: UiAction): UiState {
     case 'ticket':
       return { ...s, tickets: { ...s.tickets, [e.ticket.id]: e.ticket } };
     case 'approval':
-      return s; // handled by a later slice 2b task
+      return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
+    case 'approvals': {
+      // The fetched list is every pending approval: a known one missing from it was decided meanwhile.
+      const fetched = byId(e.approvals);
+      const kept = Object.fromEntries(Object.entries(s.approvals).filter(([id, a]) => a.status !== 'pending' || id in fetched));
+      return { ...s, approvals: { ...kept, ...fetched } };
+    }
     case 'feed':
       return { ...s, feed: { ...s.feed, [e.channel]: feedMode(s, e.channel) === 'timeline' ? 'transcript' : 'timeline' } };
   }
