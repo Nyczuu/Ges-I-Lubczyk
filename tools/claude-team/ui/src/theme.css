@@ -172,6 +172,8 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .inbox .card.q .rule { display: block; margin-top: 2px; }
 .inbox .card.q:hover .rule { color: var(--txt); }
 
+.toast.ok { color: var(--txt); display: flex; align-items: center; gap: 10px; }
+.toast.ok button { color: var(--sub); }
 .toast { position: fixed; right: 16px; bottom: 16px; background: var(--alt); color: var(--err); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
 
 @media (prefers-reduced-motion: reduce) {

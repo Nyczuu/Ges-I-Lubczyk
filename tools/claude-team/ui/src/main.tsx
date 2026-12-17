@@ -32,7 +32,7 @@ function App() {
   /** The ticket whose run details are on screen (view `runs`). */
   const [runsTicket, setRunsTicket] = useState('');
   const [error, setError] = useState('');
-  /** A success line (e.g. a promote changed a file); shown like the error toast and cleared by the next action. */
+  /** A success line (a promote changed a file). Stays until dismissed, or until the view or shown persona changes. */
   const [notice, setNotice] = useState('');
   const [stale, setStale] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -107,6 +107,9 @@ function App() {
     api.runs(ticketKey).then((list) => { if (live) setRunCount(list.length); }, () => {});
     return () => { live = false; };
   }, [ticketKey]);
+
+  // A reminder from the last promote belongs to the profile it was made in.
+  useEffect(() => setNotice(''), [view, profileId]);
 
   // Stats have no event: refetch when a view that shows them opens or the shown persona changes.
   useEffect(() => {
@@ -488,7 +491,12 @@ function App() {
       {stale
         ? <div class="toast" role="alert">server restarted — reload the page</div>
         : error ? <div class="toast" role="alert">{error}</div>
-        : notice && <div class="toast" role="status">{notice}</div>}
+        : notice && (
+          <div class="toast ok" role="status">
+            <span>{notice}</span>
+            <button type="button" aria-label="dismiss" onClick={() => setNotice('')}>×</button>
+          </div>
+        )}
     </div>
   );
 }
