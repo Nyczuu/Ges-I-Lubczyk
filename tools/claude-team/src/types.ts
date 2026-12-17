@@ -16,7 +16,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -29,6 +29,8 @@ export interface Message {
   why?: string;                // proposal, decision
   rejected?: string;           // proposal, decision: the alternative rejected
   escalatedFrom?: string;      // question rerouted to 'you'
+  card?: 'cap' | 'gate' | 'overlap';  // set on system cards (kind 'team', type 'question', to 'you')
+  approvalId?: string;         // kind 'approval'
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -36,10 +38,22 @@ export interface Ticket {
   title: string;
   openedBy: string;    // persona id
   at: string;
-  status: 'open' | 'stopped' | 'ready-for-gate';
+  status: 'open' | 'stopped' | 'ready-for-gate' | 'held';
   members: string[];   // persona ids, PM first
   turnsUsed: number;
   turnCap: number;
+  gate?: 'approved';
+  spec?: string;        // the spec path shown on the gate card
+  worktree?: string;    // absolute path; absent on tickets opened before 2b
+  branch?: string;
+  base?: string;        // the PR base branch name, e.g. 'develop'
+  files?: string[];     // declared by the Developer before changing code
+  heldBy?: string;      // ticket id this one waits for
+  pr?: string;          // draft PR url
+}
+export interface Approval {
+  id: string; persona: string; channel: string; tool: string; why: string; at: string;
+  status: 'pending' | 'approved' | 'denied';
 }
 export interface Agreement {
   id: string; persona: string; rule: string; why: string; withWhom: string;
@@ -50,4 +64,5 @@ export type TeamEvent =
   | { type: 'status'; persona: string; channel: string; status: 'idle' | 'working' }
   | { type: 'activity'; persona: string; channel: string; text: string }
   | { type: 'agreement'; agreement: Agreement }
-  | { type: 'ticket'; ticket: Ticket };
+  | { type: 'ticket'; ticket: Ticket }
+  | { type: 'approval'; approval: Approval };

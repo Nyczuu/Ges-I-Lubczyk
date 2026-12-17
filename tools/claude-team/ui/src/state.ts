@@ -148,6 +148,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, pending: e.pending, agreements: { ...s.agreements, ...byId(e.pending) } };
     case 'ticket':
       return { ...s, tickets: { ...s.tickets, [e.ticket.id]: e.ticket } };
+    case 'approval':
+      return s; // handled by a later slice 2b task
     case 'feed':
       return { ...s, feed: { ...s.feed, [e.channel]: feedMode(s, e.channel) === 'timeline' ? 'transcript' : 'timeline' } };
   }

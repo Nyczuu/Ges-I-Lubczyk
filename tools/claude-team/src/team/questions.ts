@@ -7,9 +7,9 @@ export function isQuestionToYou(m: Message): boolean {
   return m.kind === 'team' && m.type === 'question' && m.to === 'you';
 }
 
-/** The system's turn-cap question; answered only through the cap API. */
+/** The system's turn-cap question; answered only through the cap API. 2a cap cards have no `card` field. */
 export function isCapCard(m: Message): boolean {
-  return isQuestionToYou(m) && m.author === 'system';
+  return isQuestionToYou(m) && m.author === 'system' && (m.card === 'cap' || m.card === undefined);
 }
 
 /** `reply` closes `q`: it points at it and is the developer's reply, an answer, or the system's line on the cap card. */

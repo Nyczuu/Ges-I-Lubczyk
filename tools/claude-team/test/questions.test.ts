@@ -36,3 +36,10 @@ test('the cap card also closes on a system line that replies to it', () => {
 test('a message that is not a question to you is never open', () => {
   assert.equal(isOpenQuestionToYou(m('h', { type: 'handoff', to: 'tomek' }), []), false);
 });
+
+test('isCapCard ignores gate and overlap cards', () => {
+  assert.equal(isCapCard(m('g', { author: 'system', type: 'question', to: 'you', card: 'gate' })), false);
+  assert.equal(isCapCard(m('o', { author: 'system', type: 'question', to: 'you', card: 'overlap' })), false);
+  assert.equal(isCapCard(m('c', { author: 'system', type: 'question', to: 'you', card: 'cap' })), true);
+  assert.equal(isCapCard(m('n', { author: 'system', type: 'question', to: 'you' })), true);
+});

@@ -42,6 +42,16 @@ export function nextTicketKey(prefix: string, specsDir: string, existing: Ticket
   return `${prefix}-${String(max + 1).padStart(3, '0')}`;
 }
 
+/** Not stopped and no PR yet. */
+export function isActive(t: Ticket): boolean {
+  return t.status !== 'stopped' && !t.pr;
+}
+
+/** Active, past the gate and not waiting on another ticket. */
+export function inImplementation(t: Ticket): boolean {
+  return isActive(t) && t.gate === 'approved' && t.status !== 'held';
+}
+
 export class TicketStore {
   private file: string;
   constructor(file: string) {
@@ -69,11 +79,14 @@ export class TicketStore {
     return this.read().find((t) => t.id === id);
   }
 
-  open(o: { key: string; title: string; openedBy: string; turnCap: number }): Ticket {
+  open(o: { key: string; title: string; openedBy: string; turnCap: number; worktree?: string; branch?: string; base?: string }): Ticket {
     const ticket: Ticket = {
       id: o.key.toLowerCase(), key: o.key, title: o.title, openedBy: o.openedBy,
       at: new Date().toISOString(), status: 'open', members: [o.openedBy], turnsUsed: 0, turnCap: o.turnCap,
     };
+    if (o.worktree !== undefined) ticket.worktree = o.worktree;
+    if (o.branch !== undefined) ticket.branch = o.branch;
+    if (o.base !== undefined) ticket.base = o.base;
     writeJsonAtomic(this.file, [...this.read(), ticket]);
     return ticket;
   }
@@ -92,5 +105,29 @@ export class TicketStore {
 
   extendCap(id: string, by: number): Ticket {
     return this.update(id, (t) => { t.turnCap += by; t.status = 'open'; });
+  }
+
+  setSpec(id: string, spec: string): Ticket {
+    return this.update(id, (t) => { t.spec = spec; });
+  }
+
+  approveGate(id: string): Ticket {
+    return this.update(id, (t) => { t.gate = 'approved'; t.status = 'open'; });
+  }
+
+  setFiles(id: string, files: string[]): Ticket {
+    return this.update(id, (t) => { t.files = [...files]; });
+  }
+
+  hold(id: string, by: string): Ticket {
+    return this.update(id, (t) => { t.status = 'held'; t.heldBy = by; });
+  }
+
+  release(id: string): Ticket {
+    return this.update(id, (t) => { t.status = 'open'; delete t.heldBy; });
+  }
+
+  setPr(id: string, url: string): Ticket {
+    return this.update(id, (t) => { t.pr = url; });
   }
 }
