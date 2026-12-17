@@ -11,6 +11,7 @@ import { loadPersonas } from '../src/personas.ts';
 import { ChannelLog } from '../src/state/channels.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
+import { ChangeLog } from '../src/state/changes.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { createServer } from '../src/http/server.ts';
 import { Router } from '../src/router.ts';
@@ -18,15 +19,19 @@ import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { RunStore } from '../src/state/runs.ts';
-import type { Message } from '../src/types.ts';
+import type { Change, Message, Persona } from '../src/types.ts';
 import type { TeamEvent } from '../src/types.ts';
 
-const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+const PERSONAS_DIR = fileURLToPath(new URL('../personas', import.meta.url));
+const realPersonas = loadPersonas(PERSONAS_DIR);
+const personas = realPersonas;
 const TOKEN = 'tok-123';
 const INTERNAL = 'int-456';
 const RUNS_FIXTURES = fileURLToPath(new URL('./fixtures/runs', import.meta.url));
 
-async function setup(uiDir: string | null = null) {
+async function setup(uiDir: string | null = null, own?: { personas: Persona[]; personasDir: string }) {
+  const personas = own?.personas ?? realPersonas;
+  const personasDir = own?.personasDir ?? PERSONAS_DIR;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-'));
   const p = statePaths(root);
   const log = new ChannelLog(p.channelsDir);
@@ -45,7 +50,7 @@ async function setup(uiDir: string | null = null) {
     noteAgreement: (a: { status: string; rule: string }) => { noted.push({ status: a.status, rule: a.rule }); },
     noteApproval: (a: { status: string; tool: string }) => { notedApprovals.push({ status: a.status, tool: a.tool }); },
   } as unknown as Router;
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), uiDir, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), changes: new ChangeLog(p.memoryDir), personasDir, uiDir, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
@@ -55,7 +60,7 @@ async function setup(uiDir: string | null = null) {
       headers: { 'x-team-token': url.startsWith('/internal/') ? INTERNAL : TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
-  return { server, port, base, call, sent, noted, notedApprovals, log, emitter, agreements, approvals, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
+  return { server, port, base, call, p, sent, noted, notedApprovals, log, emitter, agreements, approvals, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('refuses missing token', async () => {
@@ -283,7 +288,7 @@ async function setupTeam(gitOverride?: TicketGit) {
     bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
     emit: (e) => emitter.emit('event', e),
   });
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), uiDir: null, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), changes: new ChangeLog(p.memoryDir), personasDir: PERSONAS_DIR, uiDir: null, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -685,5 +690,69 @@ test('runs API validates the ticket key', async () => {
   try {
     assert.equal((await t.call('GET', '/api/runs?ticket=gil-1')).status, 400);
     assert.equal((await t.call('GET', '/api/runs')).status, 400);
+  } finally { await t.close(); }
+});
+
+function personaCopy(): { personas: Persona[]; personasDir: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-personas-'));
+  for (const f of fs.readdirSync(PERSONAS_DIR)) fs.copyFileSync(path.join(PERSONAS_DIR, f), path.join(dir, f));
+  return { personas: loadPersonas(dir), personasDir: dir };
+}
+
+test('PATCH persona emits a persona event and logs the change', async () => {
+  const own = personaCopy();
+  const t = await setup(null, own);
+  try {
+    const events: TeamEvent[] = [];
+    t.emitter.on('event', (e: TeamEvent) => events.push(e));
+    const r = await t.call('PATCH', '/api/personas/ada', { effort: 'low', traits: { turnsPerTask: 33 } });
+    assert.equal(r.status, 200);
+    const view = await r.json() as Record<string, any>;
+    assert.equal(view.effort, 'low');
+    assert.equal(view.traits.turnsPerTask, 33);
+    assert.equal(view.channel, 'dm-ada');
+    assert.equal('file' in view, false);
+    const ev = events.find((e) => e.type === 'persona');
+    assert.ok(ev && ev.type === 'persona' && ev.persona.id === 'ada' && ev.persona.effort === 'low');
+    const log = await (await t.call('GET', '/api/personas/ada/changes')).json() as Change[];
+    assert.deepEqual(log.map((c) => [c.field, c.from, c.to]).sort(), [['effort', 'high', 'low'], ['traits.turnsPerTask', '20', '33']]);
+    assert.match(fs.readFileSync(path.join(own.personasDir, 'ada.md'), 'utf8'), /effort: low/);
+    // GET /api/personas reflects the edit
+    const all = await (await t.call('GET', '/api/personas')).json() as { id: string; effort: string }[];
+    assert.equal(all.find((x) => x.id === 'ada')!.effort, 'low');
+    // an edit that changes nothing logs nothing and emits nothing
+    events.length = 0;
+    assert.equal((await t.call('PATCH', '/api/personas/ada', { effort: 'low' })).status, 200);
+    assert.equal(events.length, 0);
+    assert.equal(((await (await t.call('GET', '/api/personas/ada/changes')).json()) as Change[]).length, 2);
+  } finally { await t.close(); }
+});
+
+test('PATCH persona: unknown persona is 404, changes of an unknown persona are 404', async () => {
+  const t = await setup(null, personaCopy());
+  try {
+    assert.equal((await t.call('PATCH', '/api/personas/nobody', { effort: 'low' })).status, 404);
+    assert.equal((await t.call('GET', '/api/personas/nobody/changes')).status, 404);
+  } finally { await t.close(); }
+});
+
+test('invalid edit changes nothing', async () => {
+  const own = personaCopy();
+  const t = await setup(null, own);
+  try {
+    const file = path.join(own.personasDir, 'ada.md');
+    const before = fs.readFileSync(file, 'utf8');
+    const snapshot = JSON.stringify(own.personas.find((p) => p.id === 'ada'));
+    const events: TeamEvent[] = [];
+    t.emitter.on('event', (e: TeamEvent) => events.push(e));
+    for (const bad of [{ effort: 'ultra' }, { traits: { turnsPerTask: 0 } }, { traits: { maxActiveTickets: 21 } }, { traits: { speed: 1 } }, { model: 'gpt' }, {}, []]) {
+      const r = await t.call('PATCH', '/api/personas/ada', bad);
+      assert.equal(r.status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await t.call('PATCH', '/api/personas/ada', '{nope')).status, 400);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(JSON.stringify(own.personas.find((p) => p.id === 'ada')), snapshot);
+    assert.deepEqual(await (await t.call('GET', '/api/personas/ada/changes')).json(), []);
+    assert.equal(events.length, 0);
   } finally { await t.close(); }
 });

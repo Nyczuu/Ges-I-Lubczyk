@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { applyPersonaEdit, validatePersonaEdit } from '../src/personas-edit.ts';
+import { parsePersona } from '../src/personas.ts';
+import { ChangeLog } from '../src/state/changes.ts';
+import type { Change } from '../src/types.ts';
+
+const FIXTURE = `---
+id: zed
+name: Zed
+role: Developer
+# keep this comment
+model: sonnet
+effort: medium
+tools: ["Read", 'Grep', Edit]
+uses:
+  - unit-implementer
+traits:
+  plan: per-unit
+  selfReview: checklist
+  tests: gates
+  asksWhen: blocked
+  turnsPerTask: 40 # trailing note
+  maxActiveTickets: 5
+compact_focus:
+  keep:
+    - decisions
+  drop:
+    - raw tool output
+---
+
+## Character
+
+Short and direct.
+
+## Duties
+
+Writes code.
+`;
+
+function setup(eol: '\n' | '\r\n') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pedit-'));
+  const file = path.join(dir, 'zed.md');
+  const text = FIXTURE.replace(/\n/g, eol);
+  fs.writeFileSync(file, text);
+  return { dir, file, text, p: parsePersona(text, 'zed.md') };
+}
+
+for (const eol of ['\n', '\r\n'] as const) {
+  test(`edit keeps comments, other keys and the body (${eol === '\n' ? 'LF' : 'CRLF'})`, () => {
+    const { file, text, p } = setup(eol);
+    applyPersonaEdit(file, p, { effort: 'low' });
+    const after = fs.readFileSync(file, 'utf8');
+    const a = text.split(eol);
+    const b = after.split(eol);
+    assert.equal(b.length, a.length);
+    const diff = a.map((line, i) => [line, b[i]]).filter(([x, y]) => x !== y);
+    assert.deepEqual(diff, [['effort: medium', 'effort: low']]);
+    assert.equal(after.includes('\r\n'), eol === '\r\n');
+  });
+}
+
+test('edit updates the in-memory persona and returns changes', () => {
+  const { file, p } = setup('\n');
+  const changes = applyPersonaEdit(file, p, { traits: { turnsPerTask: 30 } });
+  assert.equal(changes.length, 1);
+  const { at, ...rest } = changes[0]!;
+  assert.deepEqual(rest, { persona: 'zed', field: 'traits.turnsPerTask', from: '40', to: '30', by: 'you' });
+  assert.ok(!Number.isNaN(Date.parse(at)));
+  assert.equal(p.traits.turnsPerTask, 30);
+  assert.equal(parsePersona(fs.readFileSync(file, 'utf8'), 'zed.md').traits.turnsPerTask, 30);
+});
+
+test('edit changes model, effort and several traits, one change each', () => {
+  const { file, p } = setup('\r\n');
+  const changes = applyPersonaEdit(file, p, { model: 'opus', effort: 'max', traits: { plan: 'none', asksWhen: 'blocked' } });
+  assert.deepEqual(changes.map((c) => c.field), ['model', 'effort', 'traits.plan']);
+  assert.equal(p.model, 'opus');
+  assert.equal(p.traits.plan, 'none');
+});
+
+test('unchanged values write nothing', async () => {
+  const { file, p } = setup('\n');
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(file, old, old);
+  const before = fs.statSync(file).mtimeMs;
+  assert.deepEqual(applyPersonaEdit(file, p, { effort: 'medium' }), []);
+  assert.equal(fs.statSync(file).mtimeMs, before);
+});
+
+test('validatePersonaEdit enforces the value table', () => {
+  const { p } = setup('\n');
+  const err = (e: unknown) => { const r = validatePersonaEdit(p, e); return r.ok ? null : r.error; };
+  assert.equal(err({}), 'nothing to change');
+  assert.equal(err({ traits: {} }), 'nothing to change');
+  assert.equal(err({ traits: { speed: 1 } }), 'unknown field: traits.speed');
+  assert.equal(err({ speed: 1 }), 'unknown field: speed');
+  assert.ok(err({ effort: 'ultra' }));
+  assert.ok(err({ model: 'gpt' }));
+  assert.ok(err({ traits: { turnsPerTask: 0 } }));
+  assert.ok(err({ traits: { turnsPerTask: 501 } }));
+  assert.ok(err({ traits: { turnsPerTask: 1.5 } }));
+  assert.ok(err({ traits: { maxActiveTickets: 21 } }));
+  assert.ok(err({ traits: { plan: 'sometimes' } }));
+  assert.ok(err('x'));
+  assert.ok(err([]));
+  for (const ok of [{ model: 'haiku' }, { model: 'sonnet' }, { model: 'opus' }, { model: 'sonnet' }, { effort: 'xhigh' }, { traits: { turnsPerTask: 500, maxActiveTickets: 1 } }]) {
+    assert.equal(validatePersonaEdit(p, ok).ok, true, JSON.stringify(ok));
+  }
+  const odd = { ...p, model: 'claude-special' };
+  assert.equal(validatePersonaEdit(odd, { model: 'claude-special' }).ok, true);
+});
+
+test('change log lists newest first', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chlog-'));
+  const log = new ChangeLog(dir);
+  assert.deepEqual(log.list('zed'), []);
+  const c = (field: string, at: string): Change => ({ persona: 'zed', field, from: 'a', to: 'b', by: 'you', at });
+  log.append([c('effort', '2026-01-01T00:00:00.000Z')]);
+  log.append([c('model', '2026-01-02T00:00:00.000Z'), c('traits.plan', '2026-01-02T00:00:00.000Z')]);
+  assert.deepEqual(log.list('zed').map((x) => x.field), ['traits.plan', 'model', 'effort']);
+  assert.deepEqual(log.list('other'), []);
+});

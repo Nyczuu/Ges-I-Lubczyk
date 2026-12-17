@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import type { Effort, Persona, Traits } from './types.ts';
 
-const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-const PLAN = ['none', 'per-unit'];
-const SELF_REVIEW = ['none', 'checklist', 'full-reviewer'];
-const TESTS = ['gates', 'edge-cases'];
-const ASKS_WHEN = ['blocked', 'any-ambiguity'];
+export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const PLAN = ['none', 'per-unit'];
+export const SELF_REVIEW = ['none', 'checklist', 'full-reviewer'];
+export const TESTS = ['gates', 'edge-cases'];
+export const ASKS_WHEN = ['blocked', 'any-ambiguity'];
 
 function fail(file: string, field: string, problem: string): never {
   throw new Error(`${file}: invalid ${field}: ${problem}`);

@@ -1,0 +1,112 @@
+import fs from 'node:fs';
+import { ASKS_WHEN, EFFORTS, parsePersona, PLAN, SELF_REVIEW, TESTS } from './personas.ts';
+import type { Change, Persona, PersonaEdit, Traits } from './types.ts';
+
+export const MODELS = ['haiku', 'sonnet', 'opus'];
+const TRAIT_ENUMS: Record<string, readonly string[]> = {
+  plan: PLAN, selfReview: SELF_REVIEW, tests: TESTS, asksWhen: ASKS_WHEN,
+};
+const TRAIT_RANGES: Record<string, [number, number]> = { turnsPerTask: [1, 500], maxActiveTickets: [1, 20] };
+
+type Result = { ok: true; edit: PersonaEdit } | { ok: false; error: string };
+const bad = (error: string): Result => ({ ok: false, error });
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function validatePersonaEdit(p: Persona, edit: unknown): Result {
+  if (!isObject(edit)) return bad('edit must be an object');
+  for (const k of Object.keys(edit)) {
+    if (k !== 'model' && k !== 'effort' && k !== 'traits') return bad(`unknown field: ${k}`);
+  }
+  const out: PersonaEdit = {};
+  if (edit.model !== undefined) {
+    if (typeof edit.model !== 'string' || (!MODELS.includes(edit.model) && edit.model !== p.model)) {
+      return bad(`model must be one of ${MODELS.join(', ')}`);
+    }
+    out.model = edit.model;
+  }
+  if (edit.effort !== undefined) {
+    if (typeof edit.effort !== 'string' || !EFFORTS.includes(edit.effort as never)) {
+      return bad(`effort must be one of ${EFFORTS.join(', ')}`);
+    }
+    out.effort = edit.effort as PersonaEdit['effort'];
+  }
+  if (edit.traits !== undefined) {
+    if (!isObject(edit.traits)) return bad('traits must be an object');
+    const traits: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(edit.traits)) {
+      if (k in TRAIT_ENUMS) {
+        if (typeof v !== 'string' || !TRAIT_ENUMS[k]!.includes(v)) return bad(`traits.${k} must be one of ${TRAIT_ENUMS[k]!.join(', ')}`);
+      } else if (k in TRAIT_RANGES) {
+        const [lo, hi] = TRAIT_RANGES[k]!;
+        if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) return bad(`traits.${k} must be an integer from ${lo} to ${hi}`);
+      } else {
+        return bad(`unknown field: traits.${k}`);
+      }
+      traits[k] = v;
+    }
+    if (Object.keys(traits).length > 0) out.traits = traits as Partial<Traits>;
+  }
+  if (out.model === undefined && out.effort === undefined && !out.traits) return bad('nothing to change');
+  return { ok: true, edit: out };
+}
+
+/**
+ * Replaces the value on the single `key: value` line for `field` (`model`, `effort` or `traits.<k>`),
+ * keeping indentation and any trailing comment. Targeted on purpose: re-serialising the YAML would
+ * reformat lines the edit did not touch (the tools list, quoting, spacing).
+ */
+function setLine(lines: string[], field: string, value: string, file: string): void {
+  const [top, sub] = field.split('.') as [string, string | undefined];
+  let from = 0;
+  let to = lines.length;
+  if (sub !== undefined) {
+    const start = lines.findIndex((l) => /^traits:[ \t]*(#.*)?$/.test(l));
+    if (start < 0) throw new Error(`${file}: cannot find the traits block`);
+    from = start + 1;
+    to = from;
+    while (to < lines.length && (lines[to] === '' || /^[ \t]/.test(lines[to]!))) to++;
+  }
+  const key = sub ?? top;
+  const re = new RegExp(`^(${sub !== undefined ? '[ \\t]+' : ''}${key}:[ \\t]+)[^\\s#][^#]*?([ \\t]+#.*)?$`);
+  for (let i = from; i < to; i++) {
+    if (re.test(lines[i]!)) {
+      lines[i] = lines[i]!.replace(re, (_m, head: string, comment?: string) => `${head}${value}${comment ?? ''}`);
+      return;
+    }
+  }
+  throw new Error(`${file}: cannot find a "${key}:" line to edit`);
+}
+
+/**
+ * Edits the persona file's frontmatter in place (comments, key order and the body stay as they are),
+ * then updates `p`. Returns one Change per value that actually differs.
+ */
+export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit): Change[] {
+  const wanted: [string, string | number, string | number][] = []; // [field, current, new]
+  if (edit.model !== undefined) wanted.push(['model', p.model, edit.model]);
+  if (edit.effort !== undefined) wanted.push(['effort', p.effort, edit.effort]);
+  for (const [k, v] of Object.entries(edit.traits ?? {})) wanted.push([`traits.${k}`, p.traits[k as keyof Traits], v as string | number]);
+  const changed = wanted.filter(([, from, to]) => from !== to);
+  if (changed.length === 0) return [];
+
+  const text = fs.readFileSync(file, 'utf8');
+  const m = /^---(\r?\n)([\s\S]*?)(\r?\n)---/.exec(text);
+  if (!m) throw new Error(`${p.file}: missing YAML frontmatter`);
+  const eol = m[1]!;
+  const lines = m[2]!.split(/\r?\n/);
+  for (const [field, , to] of changed) setLine(lines, field, String(to), p.file);
+  const next = `---${eol}${lines.join(eol)}${m[3]}---${text.slice(m[0].length)}`;
+
+  // Never write a file the loader would reject.
+  const parsed = parsePersona(next, p.file);
+
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, next);
+  fs.renameSync(tmp, file);
+
+  const at = new Date().toISOString();
+  p.model = parsed.model;
+  p.effort = parsed.effort;
+  p.traits = parsed.traits;
+  return changed.map(([field, from, to]) => ({ persona: p.id, field, from: String(from), to: String(to), by: 'you' as const, at }));
+}

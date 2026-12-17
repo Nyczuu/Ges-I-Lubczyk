@@ -15,6 +15,7 @@ import { loadPersonas } from './personas.ts';
 import { Router } from './router.ts';
 import { AgreementStore } from './state/agreements.ts';
 import { ApprovalStore } from './state/approvals.ts';
+import { ChangeLog } from './state/changes.ts';
 import { ChannelLog } from './state/channels.ts';
 import { repoId, statePaths } from './state/paths.ts';
 import { RunStore } from './state/runs.ts';
@@ -36,6 +37,7 @@ const { values } = parseArgs({
     'push-remote': { type: 'string', default: 'origin' },
     'pr-repo': { type: 'string' },
     'runs-dir': { type: 'string' },
+    'personas-dir': { type: 'string' },
   },
 });
 
@@ -70,7 +72,8 @@ const paths = statePaths(stateRoot);
 fs.mkdirSync(paths.runDir, { recursive: true });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const personas = loadPersonas(path.join(here, '..', 'personas'));
+const personasDir = values['personas-dir'] ? path.resolve(values['personas-dir']) : path.join(here, '..', 'personas');
+const personas = loadPersonas(personasDir);
 const serverPath = path.join(here, 'mcp', 'server.ts');
 const uiCandidate = path.join(here, '..', 'ui', 'dist');
 const uiDir = fs.existsSync(path.join(uiCandidate, 'index.html')) ? uiCandidate : null;
@@ -125,7 +128,7 @@ const router = new Router({
 });
 
 const runs = new RunStore(values['runs-dir'] ? path.resolve(values['runs-dir']) : path.join(os.homedir(), '.northmill-harness', 'runs'));
-const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, uiDir, emitter });
+const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, changes: new ChangeLog(paths.memoryDir), personasDir, uiDir, emitter });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);

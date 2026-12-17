@@ -6,10 +6,12 @@ import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
+import { applyPersonaEdit, validatePersonaEdit } from '../personas-edit.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import { validateToolRequest, type ApprovalStore } from '../state/approvals.ts';
 import type { ChannelLog } from '../state/channels.ts';
+import type { ChangeLog } from '../state/changes.ts';
 import type { RunStore } from '../state/runs.ts';
 import type { TicketStore } from '../state/tickets.ts';
 import { isCapCard, isOpenQuestionToYou } from '../team/questions.ts';
@@ -26,6 +28,9 @@ export interface ServerDeps {
   router: Router;
   tickets: TicketStore;
   runs: RunStore;
+  changes: ChangeLog;
+  /** Folder of the persona files; the file of a persona is `path.join(personasDir, persona.file)`. */
+  personasDir: string;
   uiDir: string | null;
   /** Receives every TeamEvent as `emitter.emit('event', e)`. */
   emitter: EventEmitter;
@@ -286,8 +291,27 @@ export function createServer(deps: ServerDeps): http.Server {
     }
 
     // /api/...
+    const personaView = ({ file: _file, ...p }: Persona) => ({ ...p, channel: `dm-${p.id}` });
     if (method === 'GET' && seg.length === 2 && seg[1] === 'personas') {
-      return send(res, 200, deps.personas.map(({ file: _file, ...p }) => ({ ...p, channel: `dm-${p.id}` })));
+      return send(res, 200, deps.personas.map(personaView));
+    }
+    if (method === 'PATCH' && seg.length === 3 && seg[1] === 'personas') {
+      const persona = personaById(seg[2]!);
+      if (!persona) return send(res, 404, { error: 'unknown persona' });
+      const v = validatePersonaEdit(persona, await readBody(req));
+      if (!v.ok) throw new HttpError(400, v.error);
+      const changes = applyPersonaEdit(path.join(deps.personasDir, persona.file), persona, v.edit);
+      const view = personaView(persona);
+      if (changes.length > 0) {
+        deps.changes.append(changes);
+        // Same shape the UI gets from GET /api/personas (no file name, plus channel).
+        emit({ type: 'persona', persona: view as unknown as Persona });
+      }
+      return send(res, 200, view);
+    }
+    if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'changes') {
+      if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });
+      return send(res, 200, deps.changes.list(seg[2]!));
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'tickets') return send(res, 200, deps.tickets.list());
     if (method === 'GET' && seg.length === 2 && seg[1] === 'runs') {
