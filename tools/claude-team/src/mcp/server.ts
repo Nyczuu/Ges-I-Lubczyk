@@ -157,4 +157,17 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  'open_draft_pr',
+  {
+    description: 'Open the draft pull request for this ticket (PM only, after the spec gate). The backend pushes the branch and creates the PR; give a short description of the change.',
+    inputSchema: { body: z.string().min(1).max(2000) },
+  },
+  async ({ body }) => {
+    const r = await callBackend('/internal/pr', { method: 'POST', body: { persona, channel, body } });
+    if (!r.ok) return r.result;
+    return text(`Draft PR opened: ${r.json?.url}`);
+  },
+);
+
 await server.connect(new StdioServerTransport());

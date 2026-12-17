@@ -1,3 +1,4 @@
+import { GitError } from '../git/ticket-git.ts';
 import { NotFound } from '../state/agreements.ts';
 import { inImplementation, isActive, nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
@@ -36,6 +37,11 @@ export type DeclareFilesResult =
   | { ok: true; held: boolean; overlap: { ticket: string; files: string[] }[] }
   | { ok: false; status: 400 | 403; error: string };
 
+export type OpenPrResult =
+  | { ok: true; url: string }
+  | { ok: false; status: 400 | 403 | 409; error: string };
+
+const MAX_PR_BODY = 2000;
 const CAP_EXTENSION = 30;
 const MAX_FILES = 200;
 const MAX_PATH = 300;
@@ -71,6 +77,8 @@ function overlapOf(a: string, b: string): string | undefined {
 /** Ticket-channel rules: who a message goes to, membership, questions to the developer, and the turn cap. */
 export class TicketDesk {
   private host: DeskHost;
+  /** Ticket ids with a draft PR being opened right now. */
+  private opening = new Set<string>();
 
   constructor(host: DeskHost) {
     this.host = host;
@@ -363,6 +371,44 @@ export class TicketDesk {
       this.emitTicket(current);
     }
     return { ok: true, held: current.status === 'held', overlap };
+  }
+
+  /** The ticket's PM opens its draft PR through the backend (push + `gh pr create`); only a GitError is handled here. */
+  async openDraftPr(author: string, channel: string, body: unknown): Promise<OpenPrResult> {
+    const ticket = this.d.tickets.get(channel);
+    if (!ticket) return { ok: false, status: 400, error: `unknown channel ${channel}` };
+    if (author !== ticket.members[0] || this.persona(author)?.role !== 'PM') {
+      return { ok: false, status: 403, error: `only the PM of ${ticket.key} can open its draft PR` };
+    }
+    if (ticket.gate !== 'approved') return { ok: false, status: 403, error: `the spec gate of ${ticket.key} is not approved yet` };
+    if (!ticket.worktree) return { ok: false, status: 409, error: `${ticket.key} has no worktree` };
+    if (ticket.pr) return { ok: false, status: 409, error: `${ticket.key} already has a draft PR: ${ticket.pr}` };
+    if (this.opening.has(ticket.id)) return { ok: false, status: 409, error: `${ticket.key} draft PR already in progress` };
+    if (typeof body !== 'string' || body.length < 1 || body.length > MAX_PR_BODY) {
+      return { ok: false, status: 400, error: `body must be 1 to ${MAX_PR_BODY} characters` };
+    }
+
+    this.opening.add(ticket.id);
+    try {
+      let url: string;
+      try {
+        url = await this.d.git.openDraftPr({
+          worktree: ticket.worktree, branch: ticket.branch!, base: ticket.base!,
+          title: `${ticket.key} ${ticket.title}`, body: ticket.spec ? `${body}\n\nSpec: ${ticket.spec}` : body,
+        });
+      } catch (e) {
+        if (!(e instanceof GitError)) throw e;
+        this.system(ticket.id, 'system', `Draft PR failed: ${e.message}`);
+        return { ok: false, status: 409, error: e.message };
+      }
+      const updated = this.d.tickets.setPr(ticket.id, url);
+      this.system(ticket.id, 'status', `Draft PR opened: ${url}`);
+      this.emitTicket(updated);
+      this.releaseHeldBy(ticket.id);
+      return { ok: true, url };
+    } finally {
+      this.opening.delete(ticket.id);
+    }
   }
 
   /** Answers an open overlap card: `parallel` releases the ticket and wakes its Developers; `hold` keeps it waiting. */

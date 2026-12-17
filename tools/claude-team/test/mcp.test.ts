@@ -234,3 +234,23 @@ test('declare_files posts to /internal/files and reports a hold', async () => {
     assert.equal(r.content[0].text, 'not approved');
   }, undefined, { error: 'not approved' });
 });
+
+test('open_draft_pr posts to /internal/pr and reports the url', async () => {
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'open_draft_pr', arguments: { body: 'Adds wrapping.' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Draft PR opened: https://github.com/o/r/pull/7');
+    assert.equal(seen.url, '/internal/pr');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', body: 'Adds wrapping.' });
+  }, undefined, { url: 'https://github.com/o/r/pull/7' });
+  await withServer(409, async (client) => {
+    const r: any = await client.callTool({ name: 'open_draft_pr', arguments: { body: 'x' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'uncommitted changes');
+  }, undefined, { error: 'uncommitted changes' });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'open_draft_pr', arguments: { body: 'a'.repeat(2001) } });
+    assert.equal(r.isError, true);
+    assert.equal(seen.url, undefined);
+  });
+});

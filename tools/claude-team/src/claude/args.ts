@@ -8,13 +8,13 @@ export interface ArgsInput {
   mcpConfigFile: string;
 }
 
-/** MCP tools every persona gets; the PM additionally opens tickets and the Developer declares files. */
+/** MCP tools every persona gets; the PM additionally opens tickets and its draft PR, and the Developer declares files. */
 export function teamTools(p: Persona): string[] {
   return [
     'mcp__team__propose_agreement',
     'mcp__team__post_message',
     'mcp__team__read_channel',
-    ...(p.role === 'PM' ? ['mcp__team__open_ticket'] : []),
+    ...(p.role === 'PM' ? ['mcp__team__open_ticket', 'mcp__team__open_draft_pr'] : []),
     ...(p.role === 'Developer' ? ['mcp__team__declare_files'] : []),
   ];
 }

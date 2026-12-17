@@ -10,7 +10,7 @@ import { NoteStore } from './state/notes.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildDigest } from './team/digest.ts';
-import { TicketDesk, type DeclareFilesResult, type PostTeamResult } from './team/ticket-router.ts';
+import { TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type { Agreement, Message, Persona, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -99,6 +99,11 @@ export class Router {
   /** A Developer's declare_files, from `/internal/files`. */
   declareFiles(author: string, channel: string, files: unknown): DeclareFilesResult {
     return this.desk.declareFiles(author, channel, files);
+  }
+
+  /** The PM's open_draft_pr, from `/internal/pr`. */
+  openDraftPr(author: string, channel: string, body: unknown): Promise<OpenPrResult> {
+    return this.desk.openDraftPr(author, channel, body);
   }
 
   /** Answers an open overlap card. Throws `Conflict` when none is open. */

@@ -161,7 +161,7 @@ test('a throwing onEvent consumer does not crash the runner', async () => {
 
 test('PM gets open_ticket, others do not', () => {
   const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel'];
-  assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket']);
+  assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket', 'mcp__team__open_draft_pr']);
   assert.deepEqual(teamTools({ ...persona, role: 'PO' }), common);
   assert.deepEqual(teamTools(persona), common);
 });
@@ -180,7 +180,10 @@ test('ola and tomek may dispatch agents', async () => {
   for (const id of ['ola', 'tomek']) assert.ok(all.find((p) => p.id === id)!.tools.includes('Agent'), id);
 });
 
-test('team tools by role: only the Developer declares files', () => {
+test('team tools by role', () => {
+  assert.ok(teamTools({ ...persona, role: 'PM' }).includes('mcp__team__open_draft_pr'));
+  assert.ok(!teamTools({ ...persona, role: 'Developer' }).includes('mcp__team__open_draft_pr'));
+  assert.ok(!teamTools({ ...persona, role: 'QA' }).includes('mcp__team__open_draft_pr'));
   assert.ok(teamTools({ ...persona, role: 'Developer' }).includes('mcp__team__declare_files'));
   assert.ok(!teamTools({ ...persona, role: 'PM' }).includes('mcp__team__declare_files'));
   assert.ok(!teamTools({ ...persona, role: 'QA' }).includes('mcp__team__declare_files'));

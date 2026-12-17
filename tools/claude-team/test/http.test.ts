@@ -512,3 +512,34 @@ test('internal files and the overlap API', async () => {
     assert.equal((await overlap(b.id, 'parallel')).status, 409);
   } finally { await t.close(); }
 });
+
+test('internal pr: status mapping and success', async () => {
+  const worktrees: string[] = [];
+  const t = await setupTeam({
+    create: (id) => ({ worktree: `/w/${id}`, branch: `team/${id}`, base: 'develop' }),
+    openDraftPr: async (o) => {
+      worktrees.push(o.worktree);
+      if (o.body.startsWith('fail')) throw new GitError('gh: not logged in');
+      return 'https://github.com/o/r/pull/7';
+    },
+  });
+  try {
+    const a = await t.open();
+    const pr = (persona: string, channel: string, body: unknown) => t.call('POST', '/internal/pr', { persona, channel, body });
+    assert.equal((await pr('nobody', a.id, 'x')).status, 400);
+    assert.equal((await pr('piotr', 'gil-999', 'x')).status, 400);
+    assert.equal((await pr('piotr', a.id, 'x')).status, 403);
+    t.tickets.approveGate(a.id);
+    assert.equal((await pr('ola', a.id, 'x')).status, 403);
+    assert.equal((await pr('piotr', a.id, '')).status, 400);
+    const failed = await pr('piotr', a.id, 'fail please');
+    assert.equal(failed.status, 409);
+    assert.deepEqual(await failed.json(), { error: 'gh: not logged in' });
+    const ok = await pr('piotr', a.id, 'Adds wrapping.');
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { url: 'https://github.com/o/r/pull/7' });
+    assert.equal(t.tickets.get(a.id)!.pr, 'https://github.com/o/r/pull/7');
+    assert.equal((await pr('piotr', a.id, 'again')).status, 409);
+    assert.deepEqual(worktrees, [`/w/${a.id}`, `/w/${a.id}`]);
+  } finally { await t.close(); }
+});

@@ -217,6 +217,16 @@ export function createServer(deps: ServerDeps): http.Server {
         // The key lets the MCP tool name this ticket in its hold message.
         return send(res, 200, { ...r, key: ticket.key });
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'pr') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const ticket = typeof b.channel === 'string' ? ticketOf(b.channel) : undefined;
+        if (!ticket) throw new HttpError(400, 'unknown channel');
+        const r = await deps.router.openDraftPr(persona.id, ticket.id, b.body);
+        if (!r.ok) return send(res, r.status, { error: r.error });
+        return send(res, 200, { url: r.url });
+      }
       if (method === 'GET' && seg.length === 3 && seg[1] === 'channels') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
         if (!persona) throw new HttpError(400, 'unknown persona');

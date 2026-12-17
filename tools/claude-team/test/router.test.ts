@@ -1202,3 +1202,150 @@ test('stopping a held ticket closes its overlap card and clears the blocker', as
   assert.throws(() => s.router.resolveOverlap('gil-002', 'parallel'), Conflict);
   await s.router.idle();
 });
+
+// A git fake whose openDraftPr records its input and answers through `impl`.
+function prGit(root: string, impl: (o: Parameters<TicketGit['openDraftPr']>[0]) => Promise<string>) {
+  const calls: Parameters<TicketGit['openDraftPr']>[0][] = [];
+  const git: TicketGit = {
+    create: (id) => {
+      const worktree = path.join(root, 'worktrees', id);
+      fs.mkdirSync(worktree, { recursive: true });
+      return { worktree, branch: `team/${id}`, base: 'develop' };
+    },
+    openDraftPr: (o) => { calls.push(o); return impl(o); },
+  };
+  return { git, calls };
+}
+
+function prSetup(impl: (o: Parameters<TicketGit['openDraftPr']>[0]) => Promise<string>) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-pr-'));
+  const g = prGit(root, impl);
+  const s = setup(() => ({}), { git: g.git });
+  return { ...s, calls: s.calls, prCalls: g.calls };
+}
+
+test('PM opens a draft PR after the gate', async () => {
+  const s = prSetup(async () => 'https://github.com/o/r/pull/7');
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  s.tickets.setSpec(CH, 'Docs/Specs/GIL-001.md');
+  const r = await s.router.openDraftPr('piotr', CH, 'Adds gift wrapping.');
+  assert.deepEqual(r, { ok: true, url: 'https://github.com/o/r/pull/7' });
+  assert.equal(s.prCalls.length, 1);
+  assert.equal(s.prCalls[0].title, 'GIL-001 Gift wrapping');
+  assert.equal(s.prCalls[0].body, 'Adds gift wrapping.\n\nSpec: Docs/Specs/GIL-001.md');
+  assert.equal(s.prCalls[0].branch, 'team/gil-001');
+  assert.equal(s.prCalls[0].base, 'develop');
+  assert.equal(s.tickets.get(CH)!.pr, 'https://github.com/o/r/pull/7');
+  assert.ok(s.log.list(CH).some((m) => m.kind === 'status' && m.text === 'Draft PR opened: https://github.com/o/r/pull/7'));
+});
+
+test('the Spec line is left out when the ticket has no spec', async () => {
+  const s = prSetup(async () => 'https://x/pull/1');
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  await s.router.openDraftPr('piotr', CH, 'Body.');
+  assert.equal(s.prCalls[0].body, 'Body.');
+});
+
+test('only the PM of an approved ticket may open the PR', async () => {
+  const s = prSetup(async () => 'https://x/pull/1');
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'bartek');
+  const before = await s.router.openDraftPr('piotr', CH, 'Body.');
+  assert.deepEqual(before, { ok: false, status: 403, error: 'the spec gate of GIL-001 is not approved yet' });
+  s.tickets.approveGate(CH);
+  for (const who of ['bartek', 'ola', 'nobody']) {
+    const r = await s.router.openDraftPr(who, CH, 'Body.');
+    assert.equal(r.ok, false);
+    assert.equal(!r.ok && r.status, 403);
+  }
+  const unknown = await s.router.openDraftPr('piotr', 'gil-999', 'Body.');
+  assert.equal(!unknown.ok && unknown.status, 400);
+  assert.equal(s.prCalls.length, 0);
+});
+
+test('a second draft PR is a conflict', async () => {
+  const s = prSetup(async () => 'https://x/pull/1');
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  assert.equal((await s.router.openDraftPr('piotr', CH, 'Body.')).ok, true);
+  const again = await s.router.openDraftPr('piotr', CH, 'Body.');
+  assert.equal(!again.ok && again.status, 409);
+  assert.equal(s.prCalls.length, 1);
+});
+
+test('a ticket without a worktree is a conflict', async () => {
+  const s = prSetup(async () => 'https://x/pull/1');
+  // A ticket from before worktrees existed has no worktree.
+  const old = s.tickets.open({ key: 'GIL-009', title: 'Old', openedBy: 'piotr', turnCap: 60 });
+  s.tickets.approveGate(old.id);
+  const r = await s.router.openDraftPr('piotr', old.id, 'Body.');
+  assert.equal(!r.ok && r.status, 409);
+  assert.equal(s.prCalls.length, 0);
+});
+
+test('draft PR body must be 1 to 2000 characters', async () => {
+  const s = prSetup(async () => 'https://x/pull/1');
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  for (const body of ['', 'a'.repeat(2001), 5, undefined, null]) {
+    const r = await s.router.openDraftPr('piotr', CH, body);
+    assert.equal(!r.ok && r.status, 400);
+  }
+  assert.equal(s.prCalls.length, 0);
+  assert.equal((await s.router.openDraftPr('piotr', CH, 'a'.repeat(2000))).ok, true);
+});
+
+test('failed draft PR records nothing', async () => {
+  const s = prSetup(() => Promise.reject(new GitError('uncommitted changes in /w; commit them first')));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  const r = await s.router.openDraftPr('piotr', CH, 'Body.');
+  assert.deepEqual(r, { ok: false, status: 409, error: 'uncommitted changes in /w; commit them first' });
+  assert.equal(s.tickets.get(CH)!.pr, undefined);
+  assert.ok(s.log.list(CH).some((m) => m.text === 'Draft PR failed: uncommitted changes in /w; commit them first'));
+  // Not recorded, so the PM may try again.
+  const again = await s.router.openDraftPr('piotr', CH, 'Body.');
+  assert.equal(!again.ok && again.status, 409);
+  assert.equal(s.prCalls.length, 2);
+});
+
+test('a non-git error from the draft PR propagates', async () => {
+  const s = prSetup(() => Promise.reject(new Error('boom')));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  await assert.rejects(() => s.router.openDraftPr('piotr', CH, 'Body.'), /boom/);
+  assert.equal(s.tickets.get(CH)!.pr, undefined);
+  // The in-flight guard is cleared.
+  await assert.rejects(() => s.router.openDraftPr('piotr', CH, 'Body.'), /boom/);
+});
+
+test('a second concurrent draft PR call is refused while the first is pushing', async () => {
+  let release!: (url: string) => void;
+  const s = prSetup(() => new Promise<string>((r) => { release = r; }));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.approveGate(CH);
+  const first = s.router.openDraftPr('piotr', CH, 'Body.');
+  const second = await s.router.openDraftPr('piotr', CH, 'Body.');
+  assert.deepEqual(second, { ok: false, status: 409, error: 'GIL-001 draft PR already in progress' });
+  release('https://x/pull/1');
+  assert.equal((await first).ok, true);
+  assert.equal(s.prCalls.length, 1);
+});
+
+test('held ticket is released when its blocker opens a PR', async () => {
+  const s = prSetup(async () => 'https://x/pull/1');
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  await s.router.idle();
+  assert.equal(s.tickets.get('gil-002')!.status, 'held');
+  const before = s.calls.length;
+  const r = await s.router.openDraftPr('piotr', 'gil-001', 'Body.');
+  assert.equal(r.ok, true);
+  assert.equal(s.tickets.get('gil-002')!.status, 'open');
+  await s.router.idle();
+  assert.equal(s.calls.length, before + 1);
+  assert.equal(who(s.calls[before]), 'bartek');
+  assert.ok(s.calls[before].input.includes('GIL-001 is done or stopped; GIL-002 is released. Continue.'));
+});
