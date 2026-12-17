@@ -248,3 +248,21 @@ test('no ticket protocol in a scouting channel, and nothing for a persona outsid
   const other = buildSystemPrompt(persona('ola'), [], scCtx);
   assert.ok(!other.includes('## Ticket protocol') && !other.includes('## Skill scouting'));
 });
+
+const AIE_TEXT = 'On request you review a persona\'s agreements or the team\'s settings. For agreements: call list_agreements, then propose_memory with items that merge agreements saying the same thing, retire ones that no longer apply, or promote one that is really a team rule into the knowledge-base file it belongs to. For settings: call read_stats, then propose_tuning with items that each set one value and cite the number behind it in why; the signal for compaction is questions re-asked after a compaction. Propose nothing the stats or the agreements do not support, and never describe a persona with adjectives. Put the numbers you used in evidence.';
+
+test('the AI Engineer gets the protocol in her own dm channel only', () => {
+  const prompt = buildSystemPrompt(persona('marta'), [], { digest: '- none', team: personas, channel: 'dm-marta' });
+  assert.ok(prompt.endsWith(`## AI Engineer protocol\n${AIE_TEXT}`));
+});
+
+test('no AI Engineer protocol elsewhere', () => {
+  const marta = persona('marta');
+  const base = { digest: '- none', team: personas };
+  assert.ok(!buildSystemPrompt(marta, []).includes('## AI Engineer protocol'));
+  assert.ok(!buildSystemPrompt(marta, [], { ...base, channel: 'dm-hania' }).includes('## AI Engineer protocol'));
+  assert.ok(!buildSystemPrompt(marta, [], { ...scCtx, channel: 'sc-001' }).includes('## AI Engineer protocol'));
+  assert.ok(!buildSystemPrompt(marta, [], { ...base, ticket: ticketCtx.ticket, channel: ticketCtx.ticket.id }).includes('## AI Engineer protocol'));
+  assert.ok(!buildSystemPrompt(persona('hania'), [], { ...base, channel: 'dm-marta' }).includes('## AI Engineer protocol'));
+  assert.ok(!buildSystemPrompt(persona('hania'), [], { ...base, channel: 'dm-hania' }).includes('## AI Engineer protocol'));
+});

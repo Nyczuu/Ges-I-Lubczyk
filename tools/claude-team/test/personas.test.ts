@@ -132,9 +132,10 @@ test('rafal and marta parse with the scouting setup', () => {
   const marta = ps.find((p) => p.id === 'marta')!;
   assert.deepEqual([marta.name, marta.role, marta.model, marta.effort], ['Marta', 'AI Engineer', 'opus', 'high']);
   assert.deepEqual(marta.tools, ['Read', 'Grep', 'Glob', 'Skill']);
-  assert.deepEqual(marta.uses, ['CLAUDE.md', 'Docs/ai-harness/00-system-instructions.md', '.claude/skills', '.claude/agents', '.github/scripts/lint-ai-harness.py']);
+  assert.deepEqual(marta.uses, ['CLAUDE.md', 'Docs/ai-harness/00-system-instructions.md', '.claude/skills', '.claude/agents', '.github/scripts/lint-ai-harness.py', 'Docs/knowledge-base/00-index.md']);
   assert.deepEqual(marta.traits, { plan: 'none', selfReview: 'checklist', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 3 });
   assert.ok(marta.duties.includes('never runs'));
+  assert.ok(marta.duties.endsWith('Marta keeps memory and settings in shape: on request she reviews a persona\'s agreements and the team\'s stats, and proposes memory and tuning cards for the developer to decide.'));
   const hania = ps.find((p) => p.id === 'hania')!;
   assert.ok(hania.duties.includes('Hania runs skill scouting sessions: she asks R&D for candidates and the AI Engineer for checks, and posts one suggestion card per persona.'));
 });

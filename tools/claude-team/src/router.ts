@@ -557,7 +557,7 @@ export class Router {
     fs.mkdirSync(d.runDir, { recursive: true });
     const nameOf = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
     const digest = buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf);
-    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, digest, team: d.personas }));
+    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas }));
 
     const author = (kind: Message['kind'], text: string, who = persona.id) =>
       this.post({ channel, author: who, kind, text });

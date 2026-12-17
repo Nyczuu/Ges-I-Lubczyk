@@ -106,6 +106,12 @@ function scoutingProtocol(p: Persona, s: ScoutingSession, roster: Persona[]): st
   return undefined;
 }
 
+const AI_ENGINEER_PROTOCOL =
+  'On request you review a persona\'s agreements or the team\'s settings. '
+  + 'For agreements: call list_agreements, then propose_memory with items that merge agreements saying the same thing, retire ones that no longer apply, or promote one that is really a team rule into the knowledge-base file it belongs to. '
+  + 'For settings: call read_stats, then propose_tuning with items that each set one value and cite the number behind it in why; the signal for compaction is questions re-asked after a compaction. '
+  + 'Propose nothing the stats or the agreements do not support, and never describe a persona with adjectives. Put the numbers you used in evidence.';
+
 /** One line per loaded persona (yourself marked), plus the ticket's members in a ticket prompt. */
 function team(p: Persona, roster: Persona[], group?: { key: string; members: string[] }): string {
   return [
@@ -117,7 +123,7 @@ function team(p: Persona, roster: Persona[], group?: { key: string; members: str
 export function buildSystemPrompt(
   p: Persona,
   accepted: Agreement[],
-  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; digest: string; team?: Persona[] },
+  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; channel?: string; digest: string; team?: Persona[] },
 ): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
@@ -133,6 +139,7 @@ export function buildSystemPrompt(
     : ctx?.ticket;
   const fbText = fb ? feedbackProtocol(p, fb, roster) : undefined;
   const scText = sc ? scoutingProtocol(p, sc, roster) : undefined;
+  const aieText = p.role === 'AI Engineer' && ctx?.channel === `dm-${p.id}` ? AI_ENGINEER_PROTOCOL : undefined;
 
   return [
     `# You are ${p.name}, ${p.role} on the developer's team`,
@@ -146,6 +153,7 @@ export function buildSystemPrompt(
     `## Team protocol\n${TEAM_PROTOCOL}`,
     ...(fbText ? [`## Feedback session\n${fbText}`] : []),
     ...(scText ? [`## Skill scouting\n${scText}`] : []),
+    ...(aieText ? [`## AI Engineer protocol\n${aieText}`] : []),
     ...(ctx?.ticket && !fb && !sc ? [`## Ticket protocol\n${ticketProtocol(ctx.ticket)}`] : []),
   ].join('\n\n');
 }
