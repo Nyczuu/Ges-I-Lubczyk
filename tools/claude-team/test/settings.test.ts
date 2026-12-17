@@ -42,3 +42,42 @@ test('onChange listeners hear each successful set, not a refused one', () => {
   assert.throws(() => s.set('compactAt', 0.99));
   assert.deepEqual(heard, [0.7]);
 });
+
+test('an unchanged value writes nothing and notifies nobody', () => {
+  const f = file();
+  const s = new SettingsStore(f, defaults);
+  let n = 0;
+  s.onChange(() => n++);
+  assert.deepEqual(s.set('compactAt', 0.8), defaults);
+  assert.equal(fs.existsSync(f), false);
+  assert.equal(n, 0);
+  s.set('compactAt', 0.7);
+  s.set('compactAt', 0.7);
+  assert.equal(n, 1);
+});
+
+test('a bad settings file yields the defaults instead of crashing', () => {
+  for (const body of ['{not json', '{"compactAt":5}', '[1,2]', 'null', '"x"', '{"compactAt":"0.7","bogus":1}']) {
+    const f = file();
+    fs.writeFileSync(f, body);
+    assert.deepEqual(new SettingsStore(f, defaults).get(), defaults, body);
+  }
+  const f = file();
+  fs.writeFileSync(f, '{"compactAt":5,"ticketTurnCap":99}');
+  assert.deepEqual(new SettingsStore(f, defaults).get(), { ...defaults, ticketTurnCap: 99 });
+});
+
+test('inherited names are not settings keys', () => {
+  const s = new SettingsStore(file(), defaults);
+  assert.throws(() => s.set('toString' as 'compactAt', 1), /unknown setting/);
+});
+
+test('a throwing listener neither fails set nor stops the others', () => {
+  const s = new SettingsStore(file(), defaults);
+  let heard = 0;
+  s.onChange(() => { throw new Error('boom'); });
+  s.onChange(() => heard++);
+  assert.equal(s.set('compactAt', 0.7).compactAt, 0.7);
+  assert.equal(heard, 1);
+  assert.equal(s.get().compactAt, 0.7);
+});

@@ -57,3 +57,30 @@ test('history survives a new store and is capped', () => {
   assert.equal(b.noteQuestion('bartek', 'c', 'aa59x bb59x cc59x'), true);
   assert.equal(b.noteQuestion('bartek', 'c', 'aa0x bb0x cc0x'), false);
 });
+
+test('isReask boundary: just under 0.6 is false, exactly 0.6 is true, short words are ignored', () => {
+  assert.equal(isReask(Q, 'Which database do we use for plugins?'), false);   // 4 shared of 7: 0.57
+  assert.equal(isReask('alpha beta gamma delta', 'alpha beta gamma omega'), true);   // 3 of 5: 0.6
+  assert.equal(isReask('alpha beta gamma', 'alpha is to beta of gamma we do'), true);  // 2-letter words ignored
+  assert.equal(isReask('alpha beta', 'alpha beta gamma'), false);   // fewer than 3 words
+});
+
+test('a different question after a compaction is not counted', () => {
+  const s = new StatsStore(file());
+  s.noteQuestion('bartek', 'c', Q);
+  s.compaction('bartek', 'c');
+  assert.equal(s.noteQuestion('bartek', 'c', 'Where does the nightly build publish its artefacts?'), false);
+  assert.equal(s.get('bartek').reasked, 0);
+});
+
+test('the pre-compaction history keeps the newest 50 across compactions', () => {
+  const s = new StatsStore(file());
+  for (let i = 0; i < 60; i++) s.noteQuestion('bartek', 'c', `aa${i}x bb${i}x cc${i}x`);
+  s.compaction('bartek', 'c');            // before: 10..59
+  for (let i = 0; i < 20; i++) s.noteQuestion('bartek', 'c', `dd${i}x ee${i}x ff${i}x`);
+  s.compaction('bartek', 'c');            // before: 70 -> newest 50 = 30..59 and dd0..dd19
+  assert.equal(s.noteQuestion('bartek', 'c', 'aa10x bb10x cc10x'), false);
+  assert.equal(s.noteQuestion('bartek', 'c', 'aa29x bb29x cc29x'), false);
+  assert.equal(s.noteQuestion('bartek', 'c', 'aa30x bb30x cc30x'), true);
+  assert.equal(s.noteQuestion('bartek', 'c', 'dd19x ee19x ff19x'), true);
+});

@@ -8,6 +8,11 @@ export const SETTING_RANGES: Record<keyof TeamSettings, { min: number; max: numb
   sweepHours: { min: 0, max: 168, integer: true },
 };
 
+const inRange = (key: keyof TeamSettings, v: number): boolean => {
+  const r = SETTING_RANGES[key];
+  return Number.isFinite(v) && v >= r.min && v <= r.max && (!r.integer || Number.isInteger(v));
+};
+
 /** Team-wide settings: a JSON file merged over the defaults, with change listeners. */
 export class SettingsStore {
   private file: string;
@@ -18,20 +23,37 @@ export class SettingsStore {
     this.defaults = defaults;
   }
 
+  /** The file merged over the defaults. A corrupt file, a non-object body, unknown keys and out-of-range values are ignored. */
   get(): TeamSettings {
-    return { ...this.defaults, ...readJson<Partial<TeamSettings>>(this.file, {}) };
+    let raw: unknown;
+    try {
+      raw = readJson<unknown>(this.file, {});
+    } catch {
+      return { ...this.defaults };
+    }
+    const out = { ...this.defaults };
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
+    for (const key of Object.keys(SETTING_RANGES) as (keyof TeamSettings)[]) {
+      const v = Object.hasOwn(raw, key) ? (raw as Record<string, unknown>)[key] : undefined;
+      if (typeof v === 'number' && inRange(key, v)) out[key] = v;
+    }
+    return out;
   }
 
-  /** Validate against the range, persist, notify listeners and return the new settings. */
+  /** Validate against the range, persist, notify listeners and return the new settings. An unchanged value does nothing. */
   set(key: keyof TeamSettings, value: number): TeamSettings {
-    const r = SETTING_RANGES[key];
-    if (!r) throw new Error(`unknown setting: ${String(key)}`);
-    if (!Number.isFinite(value) || value < r.min || value > r.max || (r.integer && !Number.isInteger(value))) {
+    if (!Object.hasOwn(SETTING_RANGES, key)) throw new Error(`unknown setting: ${String(key)}`);
+    if (!inRange(key, value)) {
+      const r = SETTING_RANGES[key];
       throw new Error(`${key} must be ${r.integer ? 'an integer ' : ''}between ${r.min} and ${r.max}`);
     }
-    const next = { ...this.get(), [key]: value };
+    const current = this.get();
+    if (current[key] === value) return current;
+    const next = { ...current, [key]: value };
     writeJsonAtomic(this.file, next);
-    for (const l of this.listeners) l({ ...next });
+    for (const l of this.listeners) {
+      try { l({ ...next }); } catch { /* a listener's failure never undoes the change */ }
+    }
     return next;
   }
 

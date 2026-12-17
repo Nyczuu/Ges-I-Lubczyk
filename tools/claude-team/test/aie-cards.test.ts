@@ -71,3 +71,10 @@ test('state survives a new store on the same file', () => {
   const c = new AieCardStore(f).propose(tuneCard());
   assert.equal(new AieCardStore(f).get(c.id)?.key, 'TC-001');
 });
+
+test('propose refuses duplicate item ids and a memory card without a persona', () => {
+  const s = new AieCardStore(file());
+  assert.throws(() => s.propose(memCard('bartek', [mem('i1'), mem('i1')])), /duplicate/);
+  assert.throws(() => s.propose({ ...memCard('bartek'), persona: undefined }), /persona/);
+  assert.equal(s.all().length, 0);
+});

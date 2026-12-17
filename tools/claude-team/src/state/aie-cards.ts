@@ -17,6 +17,8 @@ export class AieCardStore {
 
   /** A new pending card; an earlier pending card of the same kind for the same persona (or the team) is superseded. */
   propose(o: Proposal): AieCard {
+    if (o.kind === 'memory' && !o.persona) throw new Error('a memory card needs a persona');
+    if (new Set(o.items.map((i) => i.id)).size !== o.items.length) throw new Error('duplicate item ids');
     const cards = this.read();
     const prefix = o.kind === 'memory' ? 'MC' : 'TC';
     const highest = cards.filter((c) => c.kind === o.kind)

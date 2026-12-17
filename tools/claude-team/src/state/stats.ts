@@ -61,7 +61,7 @@ export class StatsStore {
   /** Record a question; true (and `reasked` + 1) when it repeats one asked before the latest compaction. */
   noteQuestion(persona: string, channel: string, text: string): boolean {
     let reasked = false;
-    this.update(persona, (r) => {}, (d) => {
+    this.update(persona, () => {}, (d) => {
       let h = d.history.find((x) => x.persona === persona && x.channel === channel);
       if (!h) d.history.push((h = { persona, channel, since: [], before: [] }));
       reasked = h.before.some((q) => isReask(text, q));
