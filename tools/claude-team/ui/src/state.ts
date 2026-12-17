@@ -166,6 +166,10 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, tickets: { ...s.tickets, [e.ticket.id]: e.ticket } };
     case 'approval':
       return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
+    case 'persona': {
+      const { file: _file, ...rest } = e.persona;
+      return { ...s, personas: s.personas.map((p) => (p.id === rest.id ? { ...p, ...rest } : p)) };
+    }
     case 'approvals':
       return { ...s, approvals: withPending(s.approvals, e.approvals) };
     case 'feed':

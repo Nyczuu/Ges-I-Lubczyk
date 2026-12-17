@@ -59,10 +59,27 @@ export interface Agreement {
   id: string; persona: string; rule: string; why: string; withWhom: string;
   channel: string; at: string; status: 'pending' | 'accepted' | 'rejected';
 }
+export type Stage = 'spec' | 'refine' | 'plan' | 'build' | 'review' | 'draft pr';
+export interface RunSummary {
+  runId: string; ticket: string; skill: string; status: string; result: string | null;
+  startedAt: string; endedAt: string | null; costUsd: number; agents: number;
+}
+export interface RunAgent {
+  role: string; model: string | null; description: string; durationMs: number; turns: number;
+  costUsd: number; tokens: { input: number; cacheRead: number; cacheWrite: number; output: number };
+}
+export interface RunUnit { id: string; status: string; round: number; reviews: number; flagged: boolean }
+export interface RunDetail extends RunSummary { units: RunUnit[]; agentList: RunAgent[]; orchestratorCostUsd: number }
+export interface PersonaEdit {
+  model?: string; effort?: Effort;
+  traits?: Partial<Traits>;
+}
+export interface Change { persona: string; field: string; from: string; to: string; by: 'you'; at: string }
 export type TeamEvent =
   | { type: 'message'; message: Message }
   | { type: 'status'; persona: string; channel: string; status: 'idle' | 'working' }
   | { type: 'activity'; persona: string; channel: string; text: string }
   | { type: 'agreement'; agreement: Agreement }
   | { type: 'ticket'; ticket: Ticket }
-  | { type: 'approval'; approval: Approval };
+  | { type: 'approval'; approval: Approval }
+  | { type: 'persona'; persona: Persona };
