@@ -634,6 +634,65 @@ test('approve without an open gate card is a conflict', async () => {
   await s.router.idle();
 });
 
+test('continuing a ticket stopped at the gate puts it back at the gate', async () => {
+  const s = setup(() => ({}));
+  const card = readyTicket(s);
+  await s.router.idle();
+  s.router.stopTicket(CH);
+  assert.equal(s.tickets.get(CH)!.status, 'stopped');
+  const t = s.router.continueTicket(CH);
+  assert.equal(t.status, 'ready-for-gate');
+  assert.equal(s.tickets.get(CH)!.status, 'ready-for-gate');
+  assert.ok(s.events.some((e) => e.type === 'ticket' && e.ticket.status === 'ready-for-gate' && e.ticket.turnCap === 90));
+  await s.router.idle();
+  const approved = s.router.approveGate(CH);
+  assert.equal(approved.gate, 'approved');
+  assert.equal(s.log.list(CH).find((m) => m.text === 'Spec approved by the developer.')!.replyTo, card.id);
+});
+
+test('continuing a ticket stopped by the cap at the gate puts it back at the gate', async () => {
+  const s = setup(() => ({}));
+  readyTicket(s);
+  await s.router.idle();
+  // As admit() does at the cap.
+  s.tickets.setStatus(CH, 'stopped');
+  assert.equal(s.router.continueTicket(CH).status, 'ready-for-gate');
+  await s.router.idle();
+  assert.equal(s.router.approveGate(CH).gate, 'approved');
+});
+
+test('continuing reopens a ticket whose gate card is answered or approved', async () => {
+  const s = setup(() => ({}));
+  readyTicket(s);
+  s.router.approveGate(CH);
+  await s.router.idle();
+  s.router.stopTicket(CH);
+  assert.equal(s.router.continueTicket(CH).status, 'open');
+  await s.router.idle();
+
+  const r = setup(() => ({}));
+  const card = readyTicket(r);
+  r.router.send(CH, 'Change the limit.', card.id);
+  await r.router.idle();
+  r.router.stopTicket(CH);
+  assert.equal(r.router.continueTicket(CH).status, 'open');
+  await r.router.idle();
+});
+
+test('ready for the gate after approval, or while held, changes nothing', async () => {
+  const s = setup(() => ({}));
+  readyTicket(s);
+  s.router.approveGate(CH);
+  posted(s.router.postTeam('piotr', CH, { type: 'status', text: 'Ready for the spec gate again.' }));
+  assert.equal(s.tickets.get(CH)!.status, 'open');
+  assert.equal(s.log.list(CH).filter((m) => m.card === 'gate').length, 1);
+  s.tickets.hold(CH, 'gil-009');
+  posted(s.router.postTeam('piotr', CH, { type: 'status', text: 'Ready for the spec gate.' }));
+  assert.equal(s.tickets.get(CH)!.status, 'held');
+  assert.equal(s.log.list(CH).filter((m) => m.card === 'gate').length, 1);
+  await s.router.idle();
+});
+
 test('replying to the gate card goes to the PM and reopens the ticket', async () => {
   const s = setup(() => ({}));
   const card = readyTicket(s);
@@ -754,7 +813,7 @@ test('continue extends the cap and delivery resumes', async () => {
   // Continuing resumes the ticket through the PM.
   assert.equal(calls.length, 2);
   assert.equal(who(calls[1]), 'piotr');
-  assert.equal(calls[1].input, '[GIL-001 · team note] The developer continued the ticket after the turn cap. Use read_channel and hand the work on.');
+  assert.equal(calls[1].input, '[GIL-001 · team note] The developer continued the ticket. Use read_channel and hand the work on.');
   router.send(CH, 'c');
   await router.idle();
   assert.equal(calls.length, 3);

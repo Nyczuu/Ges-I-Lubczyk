@@ -210,8 +210,9 @@ export class TicketDesk {
       this.mirror(current, persona.name, message.text);
     }
 
+    // Only an open ticket not yet approved goes to the gate; a held or approved one keeps its state.
     if (message.type === 'status' && author === current.members[0] && message.text.startsWith(READY_FOR_GATE)
-      && current.status !== 'ready-for-gate') {
+      && current.status === 'open' && current.gate !== 'approved') {
       this.gateCard(current, log);
     }
     return { ok: true, message, escalated: message.escalatedFrom !== undefined };
@@ -234,8 +235,7 @@ export class TicketDesk {
   /** Approves the spec gate; throws `Conflict` unless the ticket waits at the gate with its card open. */
   approveGate(id: string): Ticket {
     const t = this.existing(id);
-    const log = this.d.log.list(id);
-    const card = log.findLast((m) => m.card === 'gate' && isOpenQuestionToYou(m, log));
+    const card = this.openGateCard(id);
     if (t.status !== 'ready-for-gate' || !card) throw new Conflict(`${t.key} is not waiting at the spec gate`);
     const updated = this.d.tickets.approveGate(id);
     this.system(id, 'status', 'Spec approved by the developer.', card.id);
@@ -282,13 +282,15 @@ export class TicketDesk {
   continueTicket(id: string): Ticket {
     this.stoppedTicket(id);
     const card = this.openCapCard(id);
-    const updated = this.d.tickets.extendCap(id, CAP_EXTENSION);
+    let updated = this.d.tickets.extendCap(id, CAP_EXTENSION);
+    // Stopped while waiting at the gate: it goes back there, so its open card can still be approved.
+    if (updated.gate !== 'approved' && this.openGateCard(id)) updated = this.d.tickets.setStatus(id, 'ready-for-gate');
     this.system(id, 'status', `Ticket continued with ${CAP_EXTENSION} more turns.`, card);
     this.emitTicket(updated);
     // Turns dropped while stopped are gone, so the PM picks the work up again.
     const pm = this.persona(updated.members[0]!);
     if (pm) {
-      this.host.enqueue(pm, id, `[${updated.key} · team note] The developer continued the ticket after the turn cap. Use read_channel and hand the work on.`);
+      this.host.enqueue(pm, id, `[${updated.key} · team note] The developer continued the ticket. Use read_channel and hand the work on.`);
     }
     return updated;
   }
@@ -319,6 +321,12 @@ export class TicketDesk {
     const t = this.existing(id);
     if (t.status !== 'stopped') throw new Conflict(`${t.key} is not stopped`);
     return t;
+  }
+
+  /** The ticket's unanswered gate card, if any. */
+  private openGateCard(id: string): Message | undefined {
+    const log = this.d.log.list(id);
+    return log.findLast((m) => m.card === 'gate' && isOpenQuestionToYou(m, log));
   }
 
   /** The id of the ticket's unanswered cap card, if any. */
