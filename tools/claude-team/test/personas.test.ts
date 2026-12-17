@@ -123,7 +123,10 @@ test('rafal and marta parse with the scouting setup', () => {
   const rafal = ps.find((p) => p.id === 'rafal')!;
   assert.deepEqual([rafal.name, rafal.role, rafal.model, rafal.effort], ['Rafał', 'R&D', 'sonnet', 'medium']);
   assert.deepEqual(rafal.tools, ['WebSearch', 'WebFetch']);
-  assert.deepEqual(rafal.uses, ['.claude/skills', '.claude/agents', 'Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md']);
+  assert.deepEqual(rafal.uses, ['Docs/superpowers/specs/2026-12-16-claude-team-messenger-design.md']);
+  // He holds no file tool, so his text claims no file reading.
+  assert.ok(!/\.claude\/(skills|agents)/.test(rafal.duties), rafal.duties);
+  assert.ok(rafal.duties.includes('Leaves fit and overlap checks to the AI Engineer and works only from search results and web pages.'));
   assert.deepEqual(rafal.traits, { plan: 'none', selfReview: 'none', tests: 'gates', asksWhen: 'blocked', turnsPerTask: 20, maxActiveTickets: 3 });
   assert.ok(rafal.duties.includes('Never installs anything'));
   const marta = ps.find((p) => p.id === 'marta')!;
