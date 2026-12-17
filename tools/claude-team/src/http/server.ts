@@ -10,6 +10,7 @@ import { Conflict, Forbidden, type Router } from '../router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
 import { validateToolRequest, type ApprovalStore } from '../state/approvals.ts';
 import type { ChannelLog } from '../state/channels.ts';
+import type { RunStore } from '../state/runs.ts';
 import type { TicketStore } from '../state/tickets.ts';
 import { isCapCard, isOpenQuestionToYou } from '../team/questions.ts';
 import type { Message, Persona, TeamEvent, Ticket } from '../types.ts';
@@ -24,6 +25,7 @@ export interface ServerDeps {
   approvals: ApprovalStore;
   router: Router;
   tickets: TicketStore;
+  runs: RunStore;
   uiDir: string | null;
   /** Receives every TeamEvent as `emitter.emit('event', e)`. */
   emitter: EventEmitter;
@@ -33,6 +35,7 @@ const NO_FRAMING = { 'x-frame-options': 'DENY', 'content-security-policy': "fram
 const MAX_BODY = 64 * 1024;
 const MAX_FIELD = 300;
 const UUID = /^[0-9a-f-]{36}$/;
+const TICKET_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
 const TICKET_ID = /^[a-z][a-z0-9]*-\d{3,}$/;
 const MAX_TITLE = 120;
 const DEFAULT_LIMIT = 30;
@@ -287,6 +290,15 @@ export function createServer(deps: ServerDeps): http.Server {
       return send(res, 200, deps.personas.map(({ file: _file, ...p }) => ({ ...p, channel: `dm-${p.id}` })));
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'tickets') return send(res, 200, deps.tickets.list());
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'runs') {
+      const key = url.searchParams.get('ticket') ?? '';
+      if (!TICKET_KEY.test(key)) throw new HttpError(400, 'ticket must be a ticket key such as GIL-12');
+      return send(res, 200, deps.runs.list(key));
+    }
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'runs') {
+      const run = deps.runs.get(seg[2]!);
+      return run ? send(res, 200, run) : send(res, 404, { error: 'unknown run' });
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'questions') {
       if (url.searchParams.get('status') !== 'open') throw new HttpError(400, 'only status=open is supported');
       const open: Message[] = [];

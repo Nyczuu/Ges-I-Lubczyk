@@ -17,6 +17,7 @@ import { AgreementStore } from './state/agreements.ts';
 import { ApprovalStore } from './state/approvals.ts';
 import { ChannelLog } from './state/channels.ts';
 import { repoId, statePaths } from './state/paths.ts';
+import { RunStore } from './state/runs.ts';
 import { SessionMap } from './state/sessions.ts';
 import { inferPrefix, TicketStore } from './state/tickets.ts';
 import type { TeamEvent } from './types.ts';
@@ -34,6 +35,7 @@ const { values } = parseArgs({
     base: { type: 'string' },
     'push-remote': { type: 'string', default: 'origin' },
     'pr-repo': { type: 'string' },
+    'runs-dir': { type: 'string' },
   },
 });
 
@@ -122,7 +124,8 @@ const router = new Router({
   emit,
 });
 
-const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, uiDir, emitter });
+const runs = new RunStore(values['runs-dir'] ? path.resolve(values['runs-dir']) : path.join(os.homedir(), '.northmill-harness', 'runs'));
+const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, uiDir, emitter });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);

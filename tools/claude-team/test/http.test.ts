@@ -17,12 +17,14 @@ import { Router } from '../src/router.ts';
 import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
+import { RunStore } from '../src/state/runs.ts';
 import type { Message } from '../src/types.ts';
 import type { TeamEvent } from '../src/types.ts';
 
 const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
 const TOKEN = 'tok-123';
 const INTERNAL = 'int-456';
+const RUNS_FIXTURES = fileURLToPath(new URL('./fixtures/runs', import.meta.url));
 
 async function setup(uiDir: string | null = null) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-'));
@@ -43,7 +45,7 @@ async function setup(uiDir: string | null = null) {
     noteAgreement: (a: { status: string; rule: string }) => { noted.push({ status: a.status, rule: a.rule }); },
     noteApproval: (a: { status: string; tool: string }) => { notedApprovals.push({ status: a.status, tool: a.tool }); },
   } as unknown as Router;
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, uiDir, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), uiDir, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
@@ -281,7 +283,7 @@ async function setupTeam(gitOverride?: TicketGit) {
     bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
     emit: (e) => emitter.emit('event', e),
   });
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, uiDir: null, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), uiDir: null, emitter });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -656,5 +658,32 @@ test('the internal token cannot decide an approval', async () => {
     const r = await t.call('POST', `/api/approvals/${a.id}`, { decision: 'approved' }, { 'x-team-token': INTERNAL });
     assert.equal(r.status, 401);
     assert.equal(t.approvals.pending().length, 1);
+  } finally { await t.close(); }
+});
+
+test('runs API lists a ticket\'s runs and returns one run', async () => {
+  const t = await setup();
+  try {
+    const list = await (await t.call('GET', '/api/runs?ticket=GIL-010')).json() as { runId: string }[];
+    assert.deepEqual(list.map((r) => r.runId), ['run-new', 'run-old']);
+    const one = await t.call('GET', '/api/runs/run-new');
+    assert.equal(one.status, 200);
+    assert.equal(((await one.json()) as { agentList: unknown[] }).agentList.length, 3);
+  } finally { await t.close(); }
+});
+
+test('run ids with path characters and unknown ids give 404 over HTTP', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.call('GET', '/api/runs/..%2Fx')).status, 404);
+    assert.equal((await t.call('GET', '/api/runs/no-such-run')).status, 404);
+  } finally { await t.close(); }
+});
+
+test('runs API validates the ticket key', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.call('GET', '/api/runs?ticket=gil-1')).status, 400);
+    assert.equal((await t.call('GET', '/api/runs')).status, 400);
   } finally { await t.close(); }
 });
