@@ -11,15 +11,15 @@ const blockFor = (ms: number): void => { Atomics.wait(new Int32Array(new SharedA
  * retried with a short, growing back-off (under 0.6 s in all); any other error, or the last refusal, is rethrown and
  * the temp file removed. `rename` and `wait` are test seams.
  */
-export function writeJsonAtomic(
-  file: string, data: unknown,
+export function writeTextAtomic(
+  file: string, text: string,
   o: { rename?: (from: string, to: string) => void; wait?: (ms: number) => void } = {},
 ): void {
   const rename = o.rename ?? fs.renameSync;
   const wait = o.wait ?? blockFor;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmp, text);
   for (let attempt = 1; ; attempt++) {
     try {
       rename(tmp, file);
@@ -32,6 +32,13 @@ export function writeJsonAtomic(
       wait(attempt * 10);
     }
   }
+}
+
+export function writeJsonAtomic(
+  file: string, data: unknown,
+  o: { rename?: (from: string, to: string) => void; wait?: (ms: number) => void } = {},
+): void {
+  writeTextAtomic(file, JSON.stringify(data, null, 2), o);
 }
 
 export function readJson<T>(file: string, fallback: T): T {

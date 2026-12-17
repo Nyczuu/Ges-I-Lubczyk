@@ -38,7 +38,7 @@ test('keeps CRLF', () => {
   assert.equal(/[^\r]\n/.test(after), false);
 });
 
-test('refuses traversal, absolute, missing, wrong extension and symlink targets', () => {
+test('refuses traversal, absolute, missing, wrong extension and symlink targets with a reason', () => {
   const { root, kb } = repo();
   fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'x');
   fs.writeFileSync(path.join(kb, '02-note.txt'), 'x');
@@ -49,21 +49,66 @@ test('refuses traversal, absolute, missing, wrong extension and symlink targets'
   } catch {
     linked = false; // Windows without symlink privilege
   }
-  const bads = ['Docs/knowledge-base/../CLAUDE.md', '/etc/x', 'Docs/knowledge-base/99-missing.md', 'Docs/knowledge-base/02-note.txt', 'Docs/knowledge-base/sub/../01-a.md', 'C:/x/Docs/knowledge-base/01-a.md'];
-  if (linked) bads.push('Docs/knowledge-base/03-link.md');
-  for (const file of bads) assert.throws(() => promoteRule({ repoRoot: root, file, ...base }), BadRequest, file);
+  const shape = /must be a Docs\/knowledge-base\/NN-name\.md path/;
+  const bads: [string, RegExp][] = [
+    ['Docs/knowledge-base/../CLAUDE.md', shape], ['/etc/x', shape], ['Docs/knowledge-base/02-note.txt', shape],
+    ['Docs/knowledge-base/sub/../01-a.md', shape], ['C:/x/Docs/knowledge-base/01-a.md', shape],
+    ['Docs/knowledge-base/99-missing.md', /does not exist/],
+  ];
+  if (linked) bads.push(['Docs/knowledge-base/03-link.md', /is not a regular file/]);
+  for (const [file, re] of bads) assert.throws(() => promoteRule({ repoRoot: root, file, ...base }), (e: unknown) => e instanceof BadRequest && re.test(e.message), file);
   assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), 'x');
   assert.equal(fs.readFileSync(path.join(root, 'real.md'), 'utf8'), 'x');
 });
 
-test('refuses multi-line or over-long rule and why', () => {
+test('refuses a linked Docs directory that resolves outside the repo', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'promote-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'promote-out-'));
+  fs.mkdirSync(path.join(outside, 'knowledge-base'));
+  fs.writeFileSync(path.join(outside, 'knowledge-base', '01-a.md'), '# A\n');
+  try {
+    fs.symlinkSync(outside, path.join(root, 'Docs'), 'junction');
+  } catch {
+    return;
+  }
+  assert.throws(() => promoteRule({ repoRoot: root, file: 'Docs/knowledge-base/01-a.md', ...base }), (e: unknown) => e instanceof BadRequest && /resolves outside the repository/.test(e.message));
+  assert.equal(fs.readFileSync(path.join(outside, 'knowledge-base', '01-a.md'), 'utf8'), '# A\n');
+});
+
+test('refuses multi-line, over-long, fence-starting or comment-carrying rule and why', () => {
   const { root, kb } = repo();
   fs.writeFileSync(path.join(kb, '01-a.md'), '# A\n');
   const file = 'Docs/knowledge-base/01-a.md';
-  for (const patch of [{ rule: 'a\nb' }, { why: 'a\r\nb' }, { rule: 'x'.repeat(301) }, { why: '' }, { why: 'x'.repeat(301) }]) {
-    assert.throws(() => promoteRule({ repoRoot: root, file, ...base, ...patch }), BadRequest);
-  }
+  const cases: [Record<string, string>, RegExp][] = [
+    [{ rule: 'a\nb' }, /rule must be a single line/], [{ why: 'a\r\nb' }, /why must be a single line/],
+    [{ rule: 'x'.repeat(301) }, /rule is over 300/], [{ why: '' }, /why must not be empty/], [{ why: 'x'.repeat(301) }, /why is over 300/],
+    [{ rule: '```js' }, /code fence or contain an HTML comment/], [{ why: '~~~' }, /code fence or contain an HTML comment/], [{ rule: 'a <!-- b' }, /code fence or contain an HTML comment/],
+  ];
+  for (const [patch, re] of cases) assert.throws(() => promoteRule({ repoRoot: root, file, ...base, ...patch }), (e: unknown) => e instanceof BadRequest && re.test(e.message));
   assert.equal(fs.readFileSync(path.join(kb, '01-a.md'), 'utf8'), '# A\n');
+});
+
+test('a fenced "## Team rules" is not the section; the real heading is created', () => {
+  const { root, kb } = repo();
+  fs.writeFileSync(path.join(kb, '01-a.md'), '# A\n\n```md\n## Team rules\n```\n');
+  promoteRule({ repoRoot: root, file: 'Docs/knowledge-base/01-a.md', ...base });
+  assert.equal(fs.readFileSync(path.join(kb, '01-a.md'), 'utf8'), `# A\n\n\`\`\`md\n## Team rules\n\`\`\`\n\n## Team rules\n\n${LINE}\n`);
+});
+
+test('a # or ## line inside a fence (``` or ~~~) does not end the section', () => {
+  for (const f of ['```', '~~~']) {
+    const { root, kb } = repo();
+    fs.writeFileSync(path.join(kb, '01-a.md'), `## Team rules\n\n- old\n\n${f}sh\n# comment\n## not a heading\n${f}\n\n## Other\n`);
+    promoteRule({ repoRoot: root, file: 'Docs/knowledge-base/01-a.md', ...base });
+    assert.equal(fs.readFileSync(path.join(kb, '01-a.md'), 'utf8'), `## Team rules\n\n- old\n\n${f}sh\n# comment\n## not a heading\n${f}\n${LINE}\n\n## Other\n`);
+  }
+});
+
+test('an empty section followed directly by the next ## keeps a blank line before it', () => {
+  const { root, kb } = repo();
+  fs.writeFileSync(path.join(kb, '01-a.md'), '# A\n\n## Team rules\n## Other\nz\n');
+  promoteRule({ repoRoot: root, file: 'Docs/knowledge-base/01-a.md', ...base });
+  assert.equal(fs.readFileSync(path.join(kb, '01-a.md'), 'utf8'), `# A\n\n## Team rules\n\n${LINE}\n\n## Other\nz\n`);
 });
 
 test('listKnowledgeFiles lists only matching regular files, sorted', () => {

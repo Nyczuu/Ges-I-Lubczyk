@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeTextAtomic } from './state/atomic.ts';
 import { ASKS_WHEN, EFFORTS, parsePersona, PLAN, SELF_REVIEW, TESTS } from './personas.ts';
 import type { Change, Persona, PersonaEdit, Traits } from './types.ts';
 
@@ -81,16 +82,7 @@ function setLine(lines: string[], field: string, value: string, file: string): v
   throw new Error(`${file}: cannot find a "${key}:" line to edit`);
 }
 
-function writeFileAtomic(file: string, text: string): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
-}
+const writeFileAtomic = writeTextAtomic;
 
 /**
  * Edits the persona file's frontmatter in place (comments, key order and the body stay as they are),

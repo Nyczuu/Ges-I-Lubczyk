@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeTextAtomic } from '../state/atomic.ts';
 import { BadRequest } from '../team/ticket-router.ts';
 
 const KB_DIR = 'Docs/knowledge-base';
@@ -23,6 +24,15 @@ function checkTarget(repoRoot: string, file: string): string {
     throw new BadRequest(`${file} does not exist`);
   }
   if (!kbStat.isDirectory()) throw new BadRequest('Docs/knowledge-base is not a directory');
+  let realKb: string;
+  let realRoot: string;
+  try {
+    realKb = fs.realpathSync(kb);
+    realRoot = fs.realpathSync(repoRoot);
+  } catch {
+    throw new BadRequest('Docs/knowledge-base cannot be resolved');
+  }
+  if (realKb !== path.join(realRoot, KB_DIR)) throw new BadRequest('Docs/knowledge-base resolves outside the repository');
   if (stat.isSymbolicLink() || !stat.isFile()) throw new BadRequest(`${file} is not a regular file`);
   return full;
 }
@@ -32,6 +42,7 @@ function singleLine(label: string, v: unknown): string {
   const t = v.trim();
   if (t === '') throw new BadRequest(`${label} must not be empty`);
   if (/[\r\n]/.test(t)) throw new BadRequest(`${label} must be a single line`);
+  if (/^(```|~~~)/.test(t) || t.includes('<!--')) throw new BadRequest(`${label} must not start a code fence or contain an HTML comment`);
   if (t.length > MAX_LINE) throw new BadRequest(`${label} is over ${MAX_LINE} characters`);
   return t;
 }
@@ -77,26 +88,32 @@ export function promoteRule(o: { repoRoot: string; file: string; rule: string; w
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
   if (lines[lines.length - 1] === '') lines.pop();
-  const at = lines.findIndex((l) => /^## Team rules[ \t]*$/.test(l));
+  // Headings only count outside a fenced code block (``` or ~~~).
+  const heading: boolean[] = [];
+  let fence: string | null = null;
+  for (const l of lines) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(l)?.[1];
+    if (fence === null) {
+      if (f) fence = f;
+      heading.push(fence === null && /^#{1,2} /.test(l));
+    } else {
+      if (f && f[0] === fence[0] && f.length >= fence.length && /^ {0,3}[`~]+[ \t]*$/.test(l)) fence = null;
+      heading.push(false);
+    }
+  }
+  const at = lines.findIndex((l, i) => heading[i] && /^## Team rules[ \t]*$/.test(l));
   if (at < 0) {
     while (lines.length > 0 && lines[lines.length - 1]!.trim() === '') lines.pop();
     if (lines.length > 0) lines.push('');
     lines.push(HEADING, '', line);
   } else {
     let end = lines.length;
-    for (let i = at + 1; i < lines.length; i++) if (/^#{1,2} /.test(lines[i]!)) { end = i; break; }
+    for (let i = at + 1; i < lines.length; i++) if (heading[i]) { end = i; break; }
     let last = end;
     while (last > at + 1 && lines[last - 1]!.trim() === '') last--;
-    if (last === at + 1) lines.splice(last, 0, '', line);
+    if (last === at + 1) lines.splice(last, end - last, '', line, ...(end < lines.length ? [''] : []));
     else lines.splice(last, 0, line);
   }
-  const tmp = `${full}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, lines.join(eol) + eol);
-    fs.renameSync(tmp, full);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writeTextAtomic(full, lines.join(eol) + eol);
   return { file: o.file };
 }

@@ -298,3 +298,17 @@ test('applyCompactFocus refuses a flow-style or missing block and leaves the fil
   fs.writeFileSync(none, FIXTURE.replace(/compact_focus:[\s\S]*?\n---/, '---'));
   assert.throws(() => applyCompactFocus(none, { keep: ['x'], drop: [] }), UnsupportedLayout);
 });
+
+test('applyCompactFocus replaces only its block when another key follows', () => {
+  const { dir } = setup('\n');
+  fs.mkdirSync(path.join(dir, 'after'));
+  const f = path.join(dir, 'after', 'zed.md');
+  const block = 'compact_focus:\n  keep:\n    - decisions\n  drop:\n    - raw tool output\n';
+  const text = FIXTURE.replace(block, '').replace('traits:\n', `${block}traits:\n`);
+  fs.writeFileSync(f, text);
+  assert.deepEqual(applyCompactFocus(f, { keep: ['a'], drop: ['b'] }), { changed: true });
+  const after = fs.readFileSync(f, 'utf8');
+  assert.ok(after.includes('compact_focus:\n  keep:\n    - a\n  drop:\n    - b\ntraits:\n  plan: per-unit'));
+  assert.deepEqual(parsePersona(after, 'zed.md').compactFocus, { keep: ['a'], drop: ['b'] });
+  assert.equal(after.slice(0, after.indexOf('compact_focus:')), text.slice(0, text.indexOf('compact_focus:')));
+});
