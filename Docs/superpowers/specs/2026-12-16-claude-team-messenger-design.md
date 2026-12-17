@@ -188,6 +188,34 @@ channel.
   with the plan on disk, instead of compacting.
 - **Tuning (AI Engineer).** The AI Engineer tunes the threshold and the focus lists. The signal is a
   stat: questions re-asked after a compaction.
+- **Verified 2026-12-17.** `/compact <instructions>` works under `claude -p --resume`. The stream
+  reports a `compact_boundary` event, and a fact named in the keep-list survives. Rotation is not needed.
+
+**How the AI Engineer works (decided with the developer, 2026-12-17, slice 5).** Two cards in the AI
+Engineer's direct channel, with the same propose-then-decide shape as every other card:
+
+- **Memory card** (per persona). Each item:
+  - merges 2–5 accepted agreements into one;
+  - retires one agreement;
+  - or promotes one into an existing `Docs/knowledge-base/` file.
+
+  The developer applies or skips each item. A merged or retired agreement leaves the prompt. A promoted
+  one is appended to the chosen file under `## Team rules`, and the developer commits the file. The
+  profile also gets a *promote* action on a single agreement.
+- **Tuning card.** Each item sets one value and cites the stat behind it. The values it can set:
+  - team values: the compaction threshold, the ticket turn cap and the sweep interval, kept in a team
+    settings file in the state dir that overrides the startup flags;
+  - persona values: `turnsPerTask`, `maxActiveTickets` and `compact_focus`, written to the persona file.
+
+  Every applied item lands in a change log.
+- **Stats** are collected by the backend:
+  - compactions;
+  - questions re-asked after a compaction (the same persona and channel, a near-identical question);
+  - turns per ticket;
+  - questions to the developer per ticket;
+  - turn-cap and `turnsPerTask` stops.
+
+  They are shown in the profile, and the AI Engineer reads them through a team tool.
 
 ### Channels and conversation
 
