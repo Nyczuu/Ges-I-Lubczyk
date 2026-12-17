@@ -30,7 +30,9 @@ window, logged in the channel as a status message), `--turn-timeout-min` (defaul
 killed, with its whole process tree, and reported in the channel), `--base` (default: the branch `origin/HEAD`
 points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft PRs target `<base>`),
 `--push-remote` (default `origin`; a remote name or URL the backend pushes ticket branches to), `--pr-repo
-<owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree).
+<owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree),
+`--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from) and `--personas-dir` (default:
+the repo's `personas/`; point it at a copy to try profile edits without touching the real files).
 
 Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides the `gh` executable.
 
@@ -114,6 +116,30 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
 - **Account setup.** If `gh` or git default to another account, start the backend with `GH_TOKEN` set for the right
   account and pass `--push-remote https://<user>@github.com/<owner>/<repo>.git --pr-repo <owner>/<repo>`.
 - **Removing a finished ticket's worktree:** `git worktree remove <path>` and `git branch -D team/<ticket>`.
+
+## Board, run details and profile editing (slice 3)
+
+Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` within a second, while not typing in a field.
+
+- **Board.** One column per stage: `spec`, `refine`, `plan`, `build`, `review`, `draft pr`. The stage is **derived**, not
+  stored, from the first matching rule: the ticket has a PR -> `draft pr`; else, if the gate is approved: the newest
+  handoff goes to QA -> `review`, the Developer has declared files -> `build`, otherwise `plan`; else, if the ticket is
+  `ready-for-gate` or the newest handoff goes to the TechLead or Architect -> `refine`; else `spec`. When a persona hands
+  work back in an unusual order, the card moves backwards. Card progress is the stage position out of 6, not turns used.
+  The `waits on me` filter shows only tickets that wait on you (an open question, gate, cap or overlap card); stopped and held tickets are
+  flagged on the card whether or not they wait.
+- **Run details.** For a ticket key, the UI lists the harness runs recorded for it: a units table and an agents table (`in` is input
+  plus cache reads plus cache writes tokens, `out` is output tokens). Run files are read fresh on every
+  request from `<runs-dir>/**/<KEY>.runs/*.json`; the default `<runs-dir>` is `~/.northmill-harness/runs`. Only runs that
+  used the observer's markers and hooks show up, and malformed files are skipped. Symlinks are not followed.
+- **Profile editing.** In a persona's profile you can change `model` (`haiku`, `sonnet`, `opus`, or its current value),
+  `effort` (`low`, `medium`, `high`, `xhigh`, `max`) and the traits `plan` (`none | per-unit`), `selfReview`
+  (`none | checklist | full-reviewer`), `tests` (`gates | edge-cases`), `asksWhen` (`blocked | any-ambiguity`),
+  `turnsPerTask` (integer 1-500) and `maxActiveTickets` (integer 1-20). Each change is saved immediately, one field at a time,
+  with no save button, and applies from the persona's next turn. It rewrites only that line of the frontmatter in
+  `personas/<id>.md` (flow-style `traits: {...}` is not supported and the edit fails), so **commit the changed file**;
+  the backend never commits it. Every edit is also logged to `<state>/memory/<persona>/changes.json`, shown as the
+  profile's change log.
 
 ## Limits
 
