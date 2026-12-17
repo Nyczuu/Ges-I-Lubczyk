@@ -258,7 +258,6 @@ export class TicketDesk {
     }
     if (t.status !== 'stopped' && t.turnsUsed < t.turnCap) return true;
     if (t.status !== 'stopped') {
-      this.d.stats.capStop(persona.id);
       const stopped = this.d.tickets.setStatus(t.id, 'stopped');
       const card = this.host.post({
         channel: t.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true,
@@ -268,6 +267,8 @@ export class TicketDesk {
       this.mirror(t, 'Turn cap', card.text);
       this.emitTicket(stopped);
       this.releaseHeldBy(t.id);
+      // After the stop and the card, so the ticket stops even if recording fails.
+      this.d.stats.capStop(persona.id);
     }
     this.system(t.id, 'system', `Dropped a turn for ${persona.name}: the ticket is stopped.`);
     return false;

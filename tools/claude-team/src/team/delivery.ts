@@ -30,7 +30,7 @@ export function deliverTeamMessage(host: DeskHost, o: {
   if (message.type === 'question') {
     d.stats.noteQuestion(o.author.id, o.ticket.id, message.text);
     // An escalation was rewritten to `you` by validation, so it is counted here once. Asks are kept per ticket only.
-    if (message.to === 'you') d.stats.ask(o.author.id, d.tickets.get(o.ticket.id) ? o.ticket.key : undefined);
+    if (message.to === 'you' && d.tickets.get(o.ticket.id)) d.stats.ask(o.author.id, o.ticket.key);
   }
   let ticket = o.ticket;
   const target = message.to && message.to !== 'you' ? d.personas.find((p) => p.id === message.to) : undefined;

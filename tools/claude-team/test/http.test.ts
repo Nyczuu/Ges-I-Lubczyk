@@ -1197,12 +1197,15 @@ test('GET /api/settings returns the live settings and the defaults', async () =>
 test('GET /api/stats and /api/personas/:id/stats return the records, re-asks included', async () => {
   const t = await setup();
   try {
-    assert.deepEqual(await (await t.call('GET', '/api/stats')).json(), []);
+    const blank = (await (await t.call('GET', '/api/stats')).json()) as { persona: string; turns: number }[];
+    assert.deepEqual(blank.map((r) => r.persona), personas.map((p) => p.id));
+    assert.ok(blank.every((r) => r.turns === 0));
     t.stats.noteQuestion('bartek', 'gil-001', 'Which payment provider handles the refunds here?');
     t.stats.compaction('bartek', 'gil-001');
     assert.equal(t.stats.noteQuestion('bartek', 'gil-001', 'Which payment provider handles refunds here?'), true);
     const all = (await (await t.call('GET', '/api/stats')).json()) as { persona: string; reasked: number }[];
-    assert.deepEqual(all.map((r) => [r.persona, r.reasked]), [['bartek', 1]]);
+    assert.deepEqual(all.filter((r) => r.reasked > 0).map((r) => [r.persona, r.reasked]), [['bartek', 1]]);
+    assert.equal(all.length, personas.length);
     const one = (await (await t.call('GET', '/api/personas/bartek/stats')).json()) as { reasked: number; compactions: number };
     assert.equal(one.reasked, 1);
     assert.equal(one.compactions, 1);

@@ -28,15 +28,15 @@ export class SettingsStore {
     return { ...this.fallback };
   }
 
-  /** The file merged over the defaults. A corrupt file, a non-object body, unknown keys and out-of-range values are ignored. */
-  get(): TeamSettings {
+  /** The file's valid overrides only: a corrupt file, a non-object body, unknown keys and out-of-range values are ignored. */
+  private overrides(): Partial<TeamSettings> {
     let raw: unknown;
     try {
       raw = readJson<unknown>(this.file, {});
     } catch {
-      return { ...this.fallback };
+      return {};
     }
-    const out = { ...this.fallback };
+    const out: Partial<TeamSettings> = {};
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
     for (const key of Object.keys(SETTING_RANGES) as (keyof TeamSettings)[]) {
       const v = Object.hasOwn(raw, key) ? (raw as Record<string, unknown>)[key] : undefined;
@@ -45,7 +45,15 @@ export class SettingsStore {
     return out;
   }
 
-  /** Validate against the range, persist, notify listeners and return the new settings. An unchanged value does nothing. */
+  /** The file's overrides merged over the defaults. */
+  get(): TeamSettings {
+    return { ...this.fallback, ...this.overrides() };
+  }
+
+  /**
+   * Validate against the range, persist, notify listeners and return the new settings. An unchanged value does
+   * nothing. Only keys that were explicitly set are written, so every other key keeps following its default (flag).
+   */
   set(key: keyof TeamSettings, value: number): TeamSettings {
     if (!Object.hasOwn(SETTING_RANGES, key)) throw new Error(`unknown setting: ${String(key)}`);
     if (!inRange(key, value)) {
@@ -54,8 +62,8 @@ export class SettingsStore {
     }
     const current = this.get();
     if (current[key] === value) return current;
+    writeJsonAtomic(this.file, { ...this.overrides(), [key]: value });
     const next = { ...current, [key]: value };
-    writeJsonAtomic(this.file, next);
     for (const l of this.listeners) {
       try { l({ ...next }); } catch { /* a listener's failure never undoes the change */ }
     }
@@ -69,19 +77,29 @@ export class SettingsStore {
 }
 
 /**
- * Starts the sweep at the current `sweepHours`, then on every settings change restarts the sweep when `sweepHours`
- * changed and emits the `settings` event; the one place that event comes from. Returns a stop for the running sweep.
+ * Starts the sweep at the current `sweepHours`. On every settings change it emits the `settings` event (the one place
+ * that event comes from), then restarts the sweep when `sweepHours` changed; at 0 the sweep stops and nothing starts.
+ * A failed restart is logged. Returns a stop for the running sweep.
  */
-export function watchSettings(store: SettingsStore, o: { emit: (e: TeamEvent) => void; startSweep: (everyHours: number) => () => void }): () => void {
+export function watchSettings(store: SettingsStore, o: {
+  emit: (e: TeamEvent) => void;
+  startSweep: (everyHours: number) => () => void;
+  log?: (s: string) => void;
+}): () => void {
+  const log = o.log ?? ((s: string) => console.error(`claude-team: ${s}`));
   let hours = store.get().sweepHours;
-  let stop = o.startSweep(hours);
+  let stop = hours > 0 ? o.startSweep(hours) : () => {};
   store.onChange((s) => {
-    if (s.sweepHours !== hours) {
-      stop();
-      hours = s.sweepHours;
-      stop = o.startSweep(hours);
-    }
     o.emit({ type: 'settings', settings: s });
+    if (s.sweepHours === hours) return;
+    try {
+      stop();
+      stop = () => {};
+      hours = s.sweepHours;
+      if (hours > 0) stop = o.startSweep(hours);
+    } catch (e) {
+      log(`could not restart the scout sweep: ${e instanceof Error ? e.message : String(e)}`);
+    }
   });
   return () => stop();
 }

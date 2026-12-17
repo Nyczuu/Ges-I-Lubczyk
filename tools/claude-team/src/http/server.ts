@@ -407,7 +407,8 @@ export function createServer(deps: ServerDeps): http.Server {
       if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });
       return send(res, 200, deps.stats.get(seg[2]!));
     }
-    if (method === 'GET' && seg.length === 2 && seg[1] === 'stats') return send(res, 200, deps.stats.all());
+    // One entry per loaded persona; blank when it has no record yet.
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'stats') return send(res, 200, deps.personas.map((p) => deps.stats.get(p.id)));
     if (method === 'GET' && seg.length === 2 && seg[1] === 'settings') {
       return send(res, 200, { ...deps.settings.get(), defaults: deps.settings.defaults() });
     }

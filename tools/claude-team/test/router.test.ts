@@ -46,7 +46,7 @@ const teamDeps = (root: string, o: { compactAt?: number; turnCap?: number } = {}
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
 
-function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: TicketGit; personas?: typeof personas } = {}) {
+function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: TicketGit; personas?: typeof personas; stats?: StatsStore } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
@@ -75,7 +75,8 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     openDraftPr: () => Promise.reject(new Error('not used')),
     knownKeys: () => [],
   };
-  const { settings, stats } = teamDeps(root, opts);
+  const { settings, stats: ownStats } = teamDeps(root, opts);
+  const stats = opts.stats ?? ownStats;
   const router = new Router({
     personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats,
@@ -2304,4 +2305,31 @@ test('a turn ended by turnsPerTask is counted, in any channel', async () => {
   await s.router.idle();
   assert.equal(s.stats.get('bartek').turnsPerTaskStops, 1);
   assert.equal(s.stats.get('bartek').turns, 2);
+});
+
+test('a stats store that cannot write never drops a turn, a delivery or a cap stop', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const blocker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stats-')), 'blocker');
+  fs.writeFileSync(blocker, 'a file, not a folder');
+  let router!: Router;
+  const s = setup((o) => {
+    if (who(o) === 'piotr' && !o.input.startsWith('/compact')) router.postTeam('piotr', CH, { type: 'handoff', to: 'ola', text: 'your turn', ref: 'x.md' });
+    return { contextTokens: 150000 };
+  }, { turnCap: 2, stats: new StatsStore(path.join(blocker, 'stats.json')) });
+  router = s.router;
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'ola');
+  const q = posted(s.router.postTeam('ola', CH, { type: 'question', to: 'piotr', text: 'Which spec template applies here?', blocking: true }));
+  await s.router.idle();
+  // The question reached piotr, his handoff reached ola, and both compactions ran.
+  assert.deepEqual(s.calls.filter((o) => !o.input.startsWith('/compact')).map(who), ['piotr', 'ola']);
+  assert.ok(s.calls[0]!.input.includes(q.id));
+  assert.ok(s.log.list(CH).some((m) => m.text === "Compacted Piotr's context at 75%."));
+  // The next turn finds the cap used up: the ticket still stops and asks the developer.
+  s.router.send(CH, 'more');
+  await s.router.idle();
+  assert.equal(s.tickets.get(CH)!.status, 'stopped');
+  assert.equal(capCards(s.log).length, 1);
+  assert.ok(s.log.list(CH).some((m) => m.text === 'Dropped a turn for Piotr: the ticket is stopped.'));
+  assert.ok(!s.log.list(CH).some((m) => m.text.includes('could not finish')));
 });

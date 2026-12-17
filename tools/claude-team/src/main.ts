@@ -67,6 +67,9 @@ const port = num('port', values.port!, (n) => Number.isInteger(n) && n >= 0 && n
 const contextWindow = num('context-window', values['context-window']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const compactAt = num('compact-at', values['compact-at']!, (n) => n > 0 && n <= 1, 'a number above 0 and at most 1');
 const turnTimeoutMin = num('turn-timeout-min', values['turn-timeout-min']!, (n) => n > 0, 'a positive number');
+if (compactAt < 0.5 || compactAt > 0.9) {
+  console.error(`claude-team: warning: --compact-at ${compactAt} is outside 0.5-0.9, the range the AI Engineer may tune within`);
+}
 const ticketTurnCap = num('ticket-turn-cap', values['ticket-turn-cap']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const scoutMaxKb = num('scout-max-kb', values['scout-max-kb']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const sweepHours = num('sweep-hours', values['sweep-hours']!, (n) => n >= 0, 'a number of hours, 0 or more');
@@ -178,6 +181,7 @@ server.listen(port, '127.0.0.1', () => {
 // Star snapshots for growth, every `sweepHours` (the --sweep-hours flag unless tuned); off at 0. A change restarts it.
 const stopSweep = watchSettings(settings, {
   emit,
+  log: (s) => console.error(`claude-team: ${s}`),
   startSweep: (everyHours) => startSweep({ run: realRunner, snapshots, topics: scoutTopics, everyHours, log: (s) => console.error(`claude-team: ${s}`) }),
 });
 

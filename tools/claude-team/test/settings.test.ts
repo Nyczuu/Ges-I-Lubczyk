@@ -114,3 +114,39 @@ test('defaults() returns the defaults, not the stored values', () => {
   s.set('ticketTurnCap', 99);
   assert.deepEqual(s.defaults(), defaults);
 });
+
+test('only keys explicitly set are persisted; the others keep following the defaults', () => {
+  const f = file();
+  new SettingsStore(f, defaults).set('compactAt', 0.6);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { compactAt: 0.6 });
+  const other = { compactAt: 0.7, ticketTurnCap: 90, sweepHours: 3 };
+  assert.deepEqual(new SettingsStore(f, other).get(), { compactAt: 0.6, ticketTurnCap: 90, sweepHours: 3 });
+});
+
+test('watchSettings: sweepHours going to 0 stops the sweep and starts nothing; a sweep off at start starts nothing', () => {
+  const s = new SettingsStore(file(), defaults);
+  const started: number[] = [];
+  const stopped: number[] = [];
+  watchSettings(s, { emit: () => {}, startSweep: (h) => { started.push(h); return () => stopped.push(h); } });
+  s.set('sweepHours', 0);
+  assert.deepEqual(started, [24]);
+  assert.deepEqual(stopped, [24]);
+  const off = new SettingsStore(file(), { ...defaults, sweepHours: 0 });
+  const offStarted: number[] = [];
+  watchSettings(off, { emit: () => {}, startSweep: (h) => { offStarted.push(h); return () => {}; } });
+  assert.deepEqual(offStarted, []);
+});
+
+test('watchSettings emits before restarting, and a failed restart is logged, not thrown', () => {
+  const s = new SettingsStore(file(), defaults);
+  const order: string[] = [];
+  const logged: string[] = [];
+  watchSettings(s, {
+    emit: () => order.push('emit'),
+    startSweep: (h) => { order.push(`start ${h}`); if (h === 6) throw new Error('boom'); return () => order.push(`stop ${h}`); },
+    log: (x) => logged.push(x),
+  });
+  s.set('sweepHours', 6);
+  assert.deepEqual(order, ['start 24', 'emit', 'stop 24', 'start 6']);
+  assert.deepEqual(logged, ['could not restart the scout sweep: boom']);
+});

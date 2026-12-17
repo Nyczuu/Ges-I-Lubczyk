@@ -20,21 +20,40 @@ interface Doc { records: PersonaStatsRecord[]; history: History[] }
 /** Per-persona counters the AI Engineer reads, plus the question history behind the re-ask count. */
 export class StatsStore {
   private file: string;
+  private warned = false;
   constructor(file: string) {
     this.file = file;
   }
 
-  private read = (): Doc => ({ records: [], history: [], ...readJson<Partial<Doc>>(this.file, {}) });
+  /** The file's records and history; a missing, unreadable or corrupt file reads as empty. */
+  private read(): Doc {
+    let raw: unknown;
+    try {
+      raw = readJson<unknown>(this.file, {});
+    } catch {
+      return { records: [], history: [] };
+    }
+    const o = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Partial<Doc>;
+    return { records: Array.isArray(o.records) ? o.records : [], history: Array.isArray(o.history) ? o.history : [] };
+  }
   private blank = (persona: string): PersonaStatsRecord =>
     ({ persona, turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0 });
 
-  private update(persona: string, fn: (r: PersonaStatsRecord) => void, more?: (d: Doc) => void): void {
-    const d = this.read();
-    let r = d.records.find((x) => x.persona === persona);
-    if (!r) d.records.push((r = this.blank(persona)));
-    fn(r);
-    more?.(d);
-    writeJsonAtomic(this.file, d);
+  /** Best effort: stats never stop a turn or a delivery, so a failed write is logged once and dropped. */
+  private update(persona: string, fn: (r: PersonaStatsRecord) => void, more?: (d: Doc) => void): boolean {
+    try {
+      const d = this.read();
+      let r = d.records.find((x) => x.persona === persona);
+      if (!r) d.records.push((r = this.blank(persona)));
+      fn(r);
+      more?.(d);
+      writeJsonAtomic(this.file, d);
+      return true;
+    } catch (e) {
+      if (!this.warned) console.error(`claude-team: could not record stats: ${e instanceof Error ? e.message : String(e)}`);
+      this.warned = true;
+      return false;
+    }
   }
 
   turn(persona: string, ticket?: string): void {
@@ -58,17 +77,17 @@ export class StatsStore {
     });
   }
 
-  /** Record a question; true (and `reasked` + 1) when it repeats one asked before the latest compaction. */
+  /** Record a question; true (and `reasked` + 1) when it repeats one asked before the latest compaction. False when the write fails. */
   noteQuestion(persona: string, channel: string, text: string): boolean {
     let reasked = false;
-    this.update(persona, () => {}, (d) => {
+    const ok = this.update(persona, () => {}, (d) => {
       let h = d.history.find((x) => x.persona === persona && x.channel === channel);
       if (!h) d.history.push((h = { persona, channel, since: [], before: [] }));
       reasked = h.before.some((q) => isReask(text, q));
       h.since = [...h.since, text].slice(-HISTORY_CAP);
       if (reasked) d.records.find((x) => x.persona === persona)!.reasked += 1;
     });
-    return reasked;
+    return ok && reasked;
   }
 
   capStop(persona: string): void {
