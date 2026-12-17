@@ -381,3 +381,15 @@ test('personaStats counts active tickets, PRs, asks and agreements', () => {
   assert.deepEqual(personaStats(s, 'bartek'), { active: 1, withPr: 1, asks: 2, agreements: 2 });
   assert.deepEqual(personaStats(s, 'kasia'), { active: 1, withPr: 0, asks: 1, agreements: 0 });
 });
+
+test('a pending tool approval makes the card wait and flags it', () => {
+  let s = boardState();
+  s = reduce(s, { type: 'approval', approval: { ...approval('a1'), channel: 'gil-002' } });
+  s = reduce(s, { type: 'approval', approval: { ...approval('a2', 'approved'), channel: 'gil-001' } });
+  const cols = boardCards(s, { kind: 'waits' });
+  assert.deepEqual(Object.values(cols).flat().map((c) => c.ticket.id), ['gil-002']);
+  const card = cols.build[0]!;
+  assert.equal(card.waits, true);
+  assert.ok(card.flags.includes('approval'));
+  assert.equal(card.asks, 0);
+});

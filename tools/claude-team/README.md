@@ -126,7 +126,7 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   handoff goes to QA -> `review`, the Developer has declared files -> `build`, otherwise `plan`; else, if the ticket is
   `ready-for-gate` or the newest handoff goes to the TechLead or Architect -> `refine`; else `spec`. When a persona hands
   work back in an unusual order, the card moves backwards. Card progress is the stage position out of 6, not turns used.
-  The `waits on me` filter shows only tickets that wait on you (an open question, gate, cap or overlap card); stopped and held tickets are
+  The `waits on me` filter shows only tickets that wait on you (an open question, gate, cap or overlap card, or a pending tool approval); stopped and held tickets are
   flagged on the card whether or not they wait.
 - **Run details.** For a ticket key, the UI lists the harness runs recorded for it: a units table and an agents table (`in` is input
   plus cache reads plus cache writes tokens, `out` is output tokens). Run files are read fresh on every

@@ -11,7 +11,7 @@ interface Props {
 }
 
 function Card({ card, names, runs, onOpen, onRuns }: { card: BoardCard; names: Record<string, string>; runs: number; onOpen: () => void; onRuns: () => void }) {
-  const flags = [...(card.asks > 0 ? [`${card.asks} ask`] : []), ...(card.gate ? ['gate'] : []), ...card.flags];
+  const flags = [...(card.asks > 0 ? [`${card.asks} ${card.asks === 1 ? 'ask' : 'asks'}`] : []), ...(card.gate ? ['gate'] : []), ...card.flags];
   return (
     <div class={`bcw${card.waits ? ' waits' : ''}`}>
     <button type="button" class={`bc${card.waits ? ' waits' : ''}`} onClick={onOpen}>

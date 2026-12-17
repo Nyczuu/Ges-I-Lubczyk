@@ -88,7 +88,7 @@ export interface BoardCard {
   asks: number;
   /** A gate card is open. */
   gate: boolean;
-  /** Waits on you: an ask, a gate, or any other open card (overlap). The filter and the accent edge both use it. */
+  /** Waits on you: an ask, a gate, a pending tool approval, or any other open card (overlap). The filter and the accent edge both use it. */
   waits: boolean;
   flags: string[];
 }
@@ -103,12 +103,13 @@ export function boardCards(s: UiState, filter: BoardFilter): Record<Stage, Board
     const mine = s.questions.filter((q) => q.channel === ticket.id);
     const asks = mine.filter((q) => q.card !== 'gate' && q.card !== 'overlap').length;
     const gate = mine.some((q) => q.card === 'gate');
-    const waits = asks > 0 || gate || waitsOnYou(s, ticket.id);
+    const approval = pendingApprovals(s).some((a) => a.channel === ticket.id);
+    const waits = asks > 0 || gate || approval || waitsOnYou(s, ticket.id);
     if (filter.kind === 'waits' && !waits) continue;
     const stage = ticketStage(ticket, s.messages[ticket.id] ?? [], roleOf);
     const working = (id: string): boolean => s.status[id]?.status === 'working' && s.status[id]?.channel === ticket.id;
     const others = ticket.members.filter((id) => roleOf(id) !== 'PM');
-    const flags = [...(mine.some((q) => q.card === 'overlap') ? ['overlap'] : []), ...(ticket.status === 'stopped' ? ['stopped'] : []), ...(ticket.status === 'held' ? ['held'] : [])];
+    const flags = [...(mine.some((q) => q.card === 'overlap') ? ['overlap'] : []), ...(approval ? ['approval'] : []), ...(ticket.status === 'stopped' ? ['stopped'] : []), ...(ticket.status === 'held' ? ['held'] : [])];
     cols[stage].push({
       ticket, stage, asks, gate, waits, flags,
       workers: [...others.filter(working), ...others.filter((id) => !working(id))],

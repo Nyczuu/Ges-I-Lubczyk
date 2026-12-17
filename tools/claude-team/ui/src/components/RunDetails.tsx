@@ -82,6 +82,7 @@ export function RunDetails({ ticketKey, onBack }: Props) {
     if (!selected) return;
     let live = true;
     setDetail(null);
+    setError('');
     api.run(selected).then(
       (d) => { if (live) setDetail(d); },
       (e: Error) => { if (live) setError(`could not load the run: ${e.message}`); },

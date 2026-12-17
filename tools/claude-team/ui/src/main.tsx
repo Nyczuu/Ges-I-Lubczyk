@@ -83,10 +83,12 @@ function App() {
     return () => { live = false; };
   }, [ticketKey]);
 
+  const runsFrom = useRef<View>('chats');
   const openRuns = useCallback((id: string) => {
     setRunsTicket(id);
+    if (view !== 'runs') runsFrom.current = view;
     setView('runs');
-  }, []);
+  }, [view]);
 
   useEffect(() => {
     if (openChannel !== s.open) dispatch({ type: 'open', channel: openChannel });
@@ -107,6 +109,7 @@ function App() {
         requestAnimationFrame(() => filterRef.current?.focus());
         return;
       }
+      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
       const t = e.target as HTMLElement | null;
       const typing = t !== null && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       const plain = !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -234,7 +237,7 @@ function App() {
       )}
       {view === 'board' && <Board state={s} onOpenTicket={(id) => openChat(id)} onOpenRuns={openRuns} />}
       {view === 'runs' && (runsFor
-        ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => openChat(runsFor.id)} />
+        ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => (runsFrom.current === 'board' ? setView('board') : openChat(runsFor.id))} />
         : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}
       {view === 'chats' && (chat || ticket) && (
         <Chat
