@@ -14,6 +14,8 @@ import { validateToolRequest, type ApprovalStore } from '../state/approvals.ts';
 import type { ChannelLog } from '../state/channels.ts';
 import type { ChangeLog } from '../state/changes.ts';
 import type { RunStore } from '../state/runs.ts';
+import type { SettingsStore } from '../state/settings.ts';
+import type { StatsStore } from '../state/stats.ts';
 import type { TicketStore } from '../state/tickets.ts';
 import { isCapCard, isOpenQuestionToYou } from '../team/questions.ts';
 import type { Message, Persona, TeamEvent, Ticket } from '../types.ts';
@@ -35,6 +37,10 @@ export interface ServerDeps {
   uiDir: string | null;
   /** Receives every TeamEvent as `emitter.emit('event', e)`. */
   emitter: EventEmitter;
+  /** Live team settings; the same instance the Router reads. */
+  settings: SettingsStore;
+  /** Per-persona counters; the same instance the Router writes. */
+  stats: StatsStore;
 }
 
 const NO_FRAMING = { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" };
@@ -396,6 +402,14 @@ export function createServer(deps: ServerDeps): http.Server {
         emit({ type: 'persona', persona: view as unknown as Persona });
       }
       return send(res, 200, view);
+    }
+    if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'stats') {
+      if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });
+      return send(res, 200, deps.stats.get(seg[2]!));
+    }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'stats') return send(res, 200, deps.stats.all());
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'settings') {
+      return send(res, 200, { ...deps.settings.get(), defaults: deps.settings.defaults() });
     }
     if (method === 'GET' && seg.length === 4 && seg[1] === 'personas' && seg[3] === 'changes') {
       if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });

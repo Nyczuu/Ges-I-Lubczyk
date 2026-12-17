@@ -11,9 +11,10 @@ export function openQuestionFor(log: Message[], replyTo: string | undefined, acc
 }
 
 /**
- * Stores a validated persona message and carries it on, for ticket and feedback channels alike: wakes the persona it
- * is addressed to (`join` may first return an updated ticket, e.g. with that persona added), and for a question
- * to the developer posts the escalation line and calls `mirror`. Returns the stored message and the ticket used.
+ * Stores a validated persona message, records a question in the persona's stats, and carries it on, for ticket,
+ * feedback and scouting channels alike: wakes the persona it is addressed to (`join` may first return an updated
+ * ticket, e.g. with that persona added), and for a question to the developer posts the escalation line and calls
+ * `mirror`. Returns the stored message and the ticket used.
  */
 export function deliverTeamMessage(host: DeskHost, o: {
   ticket: Ticket;
@@ -26,6 +27,11 @@ export function deliverTeamMessage(host: DeskHost, o: {
   const d: RouterDeps = host.deps;
   const name = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
   const message = host.post(o.message);
+  if (message.type === 'question') {
+    d.stats.noteQuestion(o.author.id, o.ticket.id, message.text);
+    // An escalation was rewritten to `you` by validation, so it is counted here once. Asks are kept per ticket only.
+    if (message.to === 'you') d.stats.ask(o.author.id, d.tickets.get(o.ticket.id) ? o.ticket.key : undefined);
+  }
   let ticket = o.ticket;
   const target = message.to && message.to !== 'you' ? d.personas.find((p) => p.id === message.to) : undefined;
   if (target) {

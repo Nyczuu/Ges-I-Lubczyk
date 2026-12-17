@@ -1,4 +1,4 @@
-import type { TeamSettings } from '../types.ts';
+import type { TeamEvent, TeamSettings } from '../types.ts';
 import { readJson, writeJsonAtomic } from './atomic.ts';
 
 /** The allowed range per key; `integer` keys reject fractions. */
@@ -16,11 +16,16 @@ const inRange = (key: keyof TeamSettings, v: number): boolean => {
 /** Team-wide settings: a JSON file merged over the defaults, with change listeners. */
 export class SettingsStore {
   private file: string;
-  private defaults: TeamSettings;
+  private fallback: TeamSettings;
   private listeners: ((s: TeamSettings) => void)[] = [];
   constructor(file: string, defaults: TeamSettings) {
     this.file = file;
-    this.defaults = defaults;
+    this.fallback = { ...defaults };
+  }
+
+  /** The values `get` falls back to: the command-line flags. */
+  defaults(): TeamSettings {
+    return { ...this.fallback };
   }
 
   /** The file merged over the defaults. A corrupt file, a non-object body, unknown keys and out-of-range values are ignored. */
@@ -29,9 +34,9 @@ export class SettingsStore {
     try {
       raw = readJson<unknown>(this.file, {});
     } catch {
-      return { ...this.defaults };
+      return { ...this.fallback };
     }
-    const out = { ...this.defaults };
+    const out = { ...this.fallback };
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
     for (const key of Object.keys(SETTING_RANGES) as (keyof TeamSettings)[]) {
       const v = Object.hasOwn(raw, key) ? (raw as Record<string, unknown>)[key] : undefined;
@@ -61,4 +66,22 @@ export class SettingsStore {
   onChange(listener: (s: TeamSettings) => void): void {
     this.listeners.push(listener);
   }
+}
+
+/**
+ * Starts the sweep at the current `sweepHours`, then on every settings change restarts the sweep when `sweepHours`
+ * changed and emits the `settings` event; the one place that event comes from. Returns a stop for the running sweep.
+ */
+export function watchSettings(store: SettingsStore, o: { emit: (e: TeamEvent) => void; startSweep: (everyHours: number) => () => void }): () => void {
+  let hours = store.get().sweepHours;
+  let stop = o.startSweep(hours);
+  store.onChange((s) => {
+    if (s.sweepHours !== hours) {
+      stop();
+      hours = s.sweepHours;
+      stop = o.startSweep(hours);
+    }
+    o.emit({ type: 'settings', settings: s });
+  });
+  return () => stop();
 }

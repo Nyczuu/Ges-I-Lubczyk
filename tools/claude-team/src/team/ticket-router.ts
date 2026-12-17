@@ -136,7 +136,7 @@ export class TicketDesk {
     const key = nextTicketKey(this.d.ticketPrefix, this.d.specsDir, this.d.tickets.list(), this.d.git.knownKeys());
     // A GitError propagates before anything is stored.
     const git = this.d.git.create(key.toLowerCase());
-    const ticket = this.d.tickets.open({ key, title, openedBy: author, turnCap: this.d.ticketTurnCap, ...git });
+    const ticket = this.d.tickets.open({ key, title, openedBy: author, turnCap: this.d.settings.get().ticketTurnCap, ...git });
     this.emitTicket(ticket);
     return ticket;
   }
@@ -258,6 +258,7 @@ export class TicketDesk {
     }
     if (t.status !== 'stopped' && t.turnsUsed < t.turnCap) return true;
     if (t.status !== 'stopped') {
+      this.d.stats.capStop(persona.id);
       const stopped = this.d.tickets.setStatus(t.id, 'stopped');
       const card = this.host.post({
         channel: t.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true,

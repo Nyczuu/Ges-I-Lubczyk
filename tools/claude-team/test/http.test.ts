@@ -22,6 +22,8 @@ import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
+import { SettingsStore } from '../src/state/settings.ts';
+import { StatsStore } from '../src/state/stats.ts';
 import { ScoutError } from '../src/scout/run.ts';
 import { RunStore } from '../src/state/runs.ts';
 import type { Change, Message, Persona } from '../src/types.ts';
@@ -33,6 +35,12 @@ const personas = realPersonas;
 const TOKEN = 'tok-123';
 const INTERNAL = 'int-456';
 const RUNS_FIXTURES = fileURLToPath(new URL('./fixtures/runs', import.meta.url));
+const TEAM_DEFAULTS = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 };
+/** Live team settings and persona stats under `root`. */
+const teamDeps = (root: string) => ({
+  settings: new SettingsStore(path.join(root, 'settings.json'), TEAM_DEFAULTS),
+  stats: new StatsStore(path.join(root, 'stats.json')),
+});
 
 /** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
 const scoutingDeps = (root: string) => ({
@@ -66,7 +74,8 @@ async function setup(uiDir: string | null = null, own?: { personas: Persona[]; p
     noteAgreement: (a: { status: string; rule: string }) => { noted.push({ status: a.status, rule: a.rule }); },
     noteApproval: (a: { status: string; tool: string }) => { notedApprovals.push({ status: a.status, tool: a.tool }); },
   } as unknown as Router;
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), changes: new ChangeLog(p.memoryDir), personasDir, uiDir, emitter });
+  const { settings, stats } = teamDeps(root);
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), changes: new ChangeLog(p.memoryDir), personasDir, uiDir, emitter, settings, stats });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
@@ -76,7 +85,7 @@ async function setup(uiDir: string | null = null, own?: { personas: Persona[]; p
       headers: { 'x-team-token': url.startsWith('/internal/') ? INTERNAL : TOKEN, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
-  return { server, port, base, call, p, sent, noted, notedApprovals, log, emitter, agreements, approvals, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
+  return { server, port, base, call, p, sent, noted, notedApprovals, log, emitter, agreements, approvals, settings, stats, close: () => { server.closeAllConnections(); return new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('refuses missing token', async () => {
@@ -300,17 +309,18 @@ async function setupTeam(gitOverride?: TicketGit) {
     openDraftPr: () => Promise.reject(new Error('not used')),
     knownKeys: () => [],
   };
+  const { settings, stats } = teamDeps(root);
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
     offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
-    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
+    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async () => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
-    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
+    bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
     emit: (e) => emitter.emit('event', e),
   });
-  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), changes: new ChangeLog(p.memoryDir), personasDir: PERSONAS_DIR, uiDir: null, emitter });
+  const server: http.Server = createServer({ token: TOKEN, internalToken: INTERNAL, personas, log, agreements, approvals, router, tickets, runs: new RunStore(RUNS_FIXTURES), changes: new ChangeLog(p.memoryDir), personasDir: PERSONAS_DIR, uiDir: null, emitter, settings, stats });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -320,7 +330,7 @@ async function setupTeam(gitOverride?: TicketGit) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   const open = async (persona = 'piotr', title = 'A ticket') => (await (await call('POST', '/internal/tickets', { persona, title })).json()) as { id: string; key: string };
-  return { call, log, tickets, approvals, router, emitter, open, root, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
+  return { call, log, tickets, approvals, router, emitter, open, root, settings, stats, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('lists tickets', async () => {
@@ -1170,5 +1180,49 @@ test('scouting card API adds and skips items, 404s, 409s and 422s', async () => 
     fs.writeFileSync(kfile, fs.readFileSync(kfile, 'utf8').replace(/uses:\r?\n((?: {2}- .*\r?\n)+)/, 'uses: [x]\n'));
     assert.equal((await act(kasia.id, 'i1', { action: 'add' })).status, 422);
     assert.deepEqual(((await (await t.call('GET', '/api/scouting/cards?status=pending')).json()) as { id: string }[]).map((c) => c.id), [kasia.id]);
+  } finally { await t.close(); }
+});
+
+// ---- settings and stats (slice 5) ----
+
+test('GET /api/settings returns the live settings and the defaults', async () => {
+  const t = await setup();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/settings')).json(), { ...TEAM_DEFAULTS, defaults: TEAM_DEFAULTS });
+    t.settings.set('compactAt', 0.8);
+    assert.deepEqual(await (await t.call('GET', '/api/settings')).json(), { ...TEAM_DEFAULTS, compactAt: 0.8, defaults: TEAM_DEFAULTS });
+  } finally { await t.close(); }
+});
+
+test('GET /api/stats and /api/personas/:id/stats return the records, re-asks included', async () => {
+  const t = await setup();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/stats')).json(), []);
+    t.stats.noteQuestion('bartek', 'gil-001', 'Which payment provider handles the refunds here?');
+    t.stats.compaction('bartek', 'gil-001');
+    assert.equal(t.stats.noteQuestion('bartek', 'gil-001', 'Which payment provider handles refunds here?'), true);
+    const all = (await (await t.call('GET', '/api/stats')).json()) as { persona: string; reasked: number }[];
+    assert.deepEqual(all.map((r) => [r.persona, r.reasked]), [['bartek', 1]]);
+    const one = (await (await t.call('GET', '/api/personas/bartek/stats')).json()) as { reasked: number; compactions: number };
+    assert.equal(one.reasked, 1);
+    assert.equal(one.compactions, 1);
+    // A loaded persona with no record yet gets an empty one; an unknown persona is 404.
+    assert.equal(((await (await t.call('GET', '/api/personas/kasia/stats')).json()) as { turns: number }).turns, 0);
+    assert.equal((await t.call('GET', '/api/personas/nobody/stats')).status, 404);
+  } finally { await t.close(); }
+});
+
+test('a persona re-asking after a compaction shows up in the stats route', async () => {
+  const t = await setupTeam();
+  try {
+    const ticket = await t.open();
+    t.tickets.addMember(ticket.id, 'ola');
+    const ask = (text: string) => t.call('POST', '/internal/messages', { persona: 'ola', channel: ticket.id, message: { type: 'question', to: 'you', text, blocking: true } });
+    assert.equal((await ask('Should gift wrapping cost extra for every order placed?')).status, 201);
+    t.stats.compaction('ola', ticket.id);
+    assert.equal((await ask('Should gift wrapping cost extra for every order?')).status, 201);
+    const one = (await (await t.call('GET', '/api/personas/ola/stats')).json()) as { reasked: number; asks: Record<string, number> };
+    assert.equal(one.reasked, 1);
+    assert.deepEqual(one.asks, { [ticket.key]: 2 });
   } finally { await t.close(); }
 });

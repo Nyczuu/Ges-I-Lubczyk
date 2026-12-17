@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SettingsStore } from '../src/state/settings.ts';
+import { SettingsStore, watchSettings } from '../src/state/settings.ts';
+import type { TeamEvent } from '../src/types.ts';
 
 const defaults = { compactAt: 0.8, ticketTurnCap: 60, sweepHours: 24 };
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'set-')), 'settings.json');
@@ -80,4 +81,36 @@ test('a throwing listener neither fails set nor stops the others', () => {
   assert.equal(s.set('compactAt', 0.7).compactAt, 0.7);
   assert.equal(heard, 1);
   assert.equal(s.get().compactAt, 0.7);
+});
+
+test('watchSettings starts the sweep at sweepHours, restarts it only when sweepHours changes, and emits each change', () => {
+  const s = new SettingsStore(file(), defaults);
+  const started: number[] = [];
+  const stopped: number[] = [];
+  const events: TeamEvent[] = [];
+  const stop = watchSettings(s, {
+    emit: (e) => events.push(e),
+    startSweep: (h) => { started.push(h); return () => stopped.push(h); },
+  });
+  assert.deepEqual(started, [24]);
+  s.set('compactAt', 0.7);
+  assert.deepEqual(started, [24]);
+  assert.deepEqual(stopped, []);
+  s.set('sweepHours', 6);
+  assert.deepEqual(started, [24, 6]);
+  assert.deepEqual(stopped, [24]);
+  s.set('sweepHours', 6);
+  assert.deepEqual(started, [24, 6]);
+  assert.deepEqual(events, [
+    { type: 'settings', settings: { ...defaults, compactAt: 0.7 } },
+    { type: 'settings', settings: { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 6 } },
+  ]);
+  stop();
+  assert.deepEqual(stopped, [24, 6]);
+});
+
+test('defaults() returns the defaults, not the stored values', () => {
+  const s = new SettingsStore(file(), defaults);
+  s.set('ticketTurnCap', 99);
+  assert.deepEqual(s.defaults(), defaults);
 });

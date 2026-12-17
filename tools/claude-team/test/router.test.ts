@@ -16,6 +16,8 @@ import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
+import { SettingsStore } from '../src/state/settings.ts';
+import { StatsStore } from '../src/state/stats.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
 import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { renderForInput } from '../src/team/messages.ts';
@@ -34,6 +36,12 @@ const scoutingDeps = (root: string) => ({
   snapshots: new SnapshotStore(path.join(root, 'scouting', 'snapshots.json')),
   runner: () => Promise.reject(new Error('not used')),
   scoutCache: path.join(root, 'scout-cache'),
+});
+
+/** Live team settings (the flags as defaults) and persona stats under `root`. */
+const teamDeps = (root: string, o: { compactAt?: number; turnCap?: number } = {}) => ({
+  settings: new SettingsStore(path.join(root, 'settings.json'), { compactAt: o.compactAt ?? 0.7, ticketTurnCap: o.turnCap ?? 60, sweepHours: 0 }),
+  stats: new StatsStore(path.join(root, 'stats.json')),
 });
 
 type Fake = (o: RunOptions, n: number) => Promise<Partial<RunResult>> | Partial<RunResult>;
@@ -67,15 +75,16 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     openDraftPr: () => Promise.reject(new Error('not used')),
     knownKeys: () => [],
   };
+  const { settings, stats } = teamDeps(root, opts);
   const router = new Router({
     personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
-    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
+    specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
-    run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
+    run, bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, approvals, tickets, offers, feedback, changes, events, calls, p, root, git };
+  return { router, log, sessions, agreements, approvals, tickets, offers, feedback, changes, events, calls, p, root, git, settings, stats };
 }
 
 test('queues turns per channel', async () => {
@@ -269,11 +278,11 @@ test('notes survive a router restart', async () => {
   const second = new Router({
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
     offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
-    specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    specsDir: first.p.runDir, ticketPrefix: 'GIL', ...teamDeps(first.root),
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
-    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000, emit: () => {},
+    bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000, emit: () => {},
   });
   second.send('dm-bartek', 'hi');
   await second.idle();
@@ -290,11 +299,11 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
-    tickets: first.tickets, offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    tickets: first.tickets, offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ...teamDeps(first.root),
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
-    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000, emit: () => {},
+    bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000, emit: () => {},
   });
   second.send('dm-bartek', 'again');
   await second.idle();
@@ -2197,4 +2206,102 @@ test('a scouting channel turn carries the scouting protocol, not the ticket prot
   assert.ok(prompt.includes(`## Skill scouting\nYou are running skill scouting ${session.key} for Bartek: Bartek cannot profile .NET. Ask Rafał (R&D)`));
   assert.ok(!prompt.includes('## Ticket protocol'));
   assert.ok(prompt.includes(`Members of ${session.key}: hania, rafal, marta`));
+});
+
+// ---- live settings and persona stats (slice 5) ----
+
+test('a compactAt change applies from the next turn', async () => {
+  const s = setup(() => ({ contextTokens: 150000 }));
+  s.router.send('dm-bartek', 'a');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  s.settings.set('compactAt', 0.8);
+  s.router.send('dm-bartek', 'b');
+  await s.router.idle();
+  assert.equal(s.calls.length, 3);
+  s.settings.set('compactAt', 0.75);
+  s.router.send('dm-bartek', 'c');
+  await s.router.idle();
+  assert.equal(s.calls.length, 5);
+  assert.equal(s.log.list('dm-bartek').at(-1)!.text, "Compacted Bartek's context at 75%.");
+});
+
+test('a ticketTurnCap change applies to tickets opened after it; existing tickets keep theirs', () => {
+  const s = setup(() => ({}));
+  const first = s.router.openTicket('piotr', 'One');
+  s.settings.set('ticketTurnCap', 120);
+  const second = s.router.openTicket('piotr', 'Two');
+  assert.equal(second.turnCap, 120);
+  assert.equal(s.tickets.get(first.id)!.turnCap, 60);
+});
+
+test('turns are counted per persona and per ticket key; compaction runs are not turns', async () => {
+  const s = setup((o) => (o.input.startsWith('/compact') ? {} : { contextTokens: 150000 }));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.router.send(CH, 'go');
+  s.router.send('dm-piotr', 'hi');
+  await s.router.idle();
+  const r = s.stats.get('piotr');
+  assert.equal(r.turns, 2);
+  assert.deepEqual(r.tickets, { 'GIL-001': 1 });
+  assert.equal(r.compactions, 2);
+});
+
+test('a failed compaction records nothing', async () => {
+  const s = setup((_o, n) => (n === 1 ? { contextTokens: 150000 } : { ok: false, text: 'boom' }));
+  s.router.send('dm-bartek', 'a');
+  await s.router.idle();
+  assert.equal(s.stats.get('bartek').compactions, 0);
+});
+
+test('a question re-asked after a compaction counts as re-asked; asks to you count per ticket', async () => {
+  const s = setup((o) => (who(o) === 'ola' && !o.input.startsWith('/compact') ? { contextTokens: 150000 } : {}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'ola');
+  const text = 'Should gift wrapping cost extra for every order placed?';
+  posted(s.router.postTeam('ola', CH, { type: 'question', to: 'you', text, blocking: true }));
+  // A question to another persona is a team question but not an ask.
+  posted(s.router.postTeam('ola', CH, { type: 'question', to: 'piotr', text: 'Which spec template applies here?', blocking: false }));
+  assert.equal(s.stats.get('ola').reasked, 0);
+  s.router.send(CH, '@ola carry on');
+  await s.router.idle();
+  assert.equal(s.stats.get('ola').compactions, 1);
+  posted(s.router.postTeam('ola', CH, { type: 'question', to: 'you', text: 'Should gift wrapping cost extra for every order?', blocking: true }));
+  await s.router.idle();
+  const r = s.stats.get('ola');
+  assert.equal(r.reasked, 1);
+  assert.deepEqual(r.asks, { 'GIL-001': 2 });
+});
+
+test('an escalated question is one ask; system cards and developer messages record nothing', async () => {
+  const s = setup(() => ({}), { turnCap: 60 });
+  s.router.openTicket('piotr', 'Gift wrapping');
+  const q1 = posted(s.router.postTeam('piotr', CH, { type: 'question', to: 'ola', text: 'Per order or per item?', blocking: true }));
+  const q2 = posted(s.router.postTeam('ola', CH, { type: 'question', to: 'piotr', text: 'What does the customer see?', blocking: true, replyTo: q1.id }));
+  const r3 = s.router.postTeam('piotr', CH, { type: 'question', to: 'ola', text: 'Still: per order or per item?', blocking: true, replyTo: q2.id });
+  assert.ok(r3.ok && r3.escalated);
+  await s.router.idle();
+  assert.deepEqual(s.stats.get('piotr').asks, { 'GIL-001': 1 });
+  assert.deepEqual(s.stats.get('ola').asks, {});
+  assert.ok(s.stats.all().every((r) => r.persona !== 'system' && r.persona !== 'you'));
+});
+
+test('a cap stop is counted for the persona whose turn hit the cap', async () => {
+  const s = setup(() => ({}), { turnCap: 1 });
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.router.send(CH, 'one');
+  s.router.send(CH, 'two');
+  s.router.send(CH, 'three');
+  await s.router.idle();
+  assert.equal(s.stats.get('piotr').capStops, 1);
+  assert.equal(s.stats.get('piotr').turns, 1);
+});
+
+test('a turn ended by turnsPerTask is counted, in any channel', async () => {
+  const s = setup((_o, n) => (n === 1 ? { ok: false, text: 'Stopped: turn cap of 20 reached.' } : {}));
+  s.router.send('dm-bartek', 'go');
+  s.router.send('dm-bartek', 'again');
+  await s.router.idle();
+  assert.equal(s.stats.get('bartek').turnsPerTaskStops, 1);
+  assert.equal(s.stats.get('bartek').turns, 2);
 });

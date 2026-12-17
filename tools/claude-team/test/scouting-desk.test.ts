@@ -14,6 +14,8 @@ import { FeedbackStore } from '../src/state/feedback.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
+import { SettingsStore } from '../src/state/settings.ts';
+import { StatsStore } from '../src/state/stats.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
@@ -57,11 +59,12 @@ function setup(o: { runner?: Runner; roles?: string[]; scoutMaxKb?: number } = {
     runner: o.runner ?? (() => Promise.reject(new ScoutError('not used'))), scoutCache: path.join(root, 'cache'),
     ...(o.scoutMaxKb !== undefined ? { scoutMaxKb: o.scoutMaxKb } : {}),
     git: { create: () => { throw new Error('not used'); }, openDraftPr: () => Promise.reject(new Error('not used')), knownKeys: () => [] },
-    pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
+    pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL',
+    settings: new SettingsStore(path.join(root, 'settings.json'), { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 }), stats: new StatsStore(path.join(root, 'stats.json')),
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async (r: RunOptions): Promise<RunResult> => { calls.push(r); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
-    bin: 'claude', contextWindow: 200000, compactAt: 0.7, turnTimeoutMs: 60000,
+    bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
   return { router, log, scouting, feedback, changes, events, calls, personasDir, root, personas };

@@ -14,6 +14,8 @@ import type { ScoutingStore } from './state/scouting.ts';
 import type { SnapshotStore } from './state/snapshots.ts';
 import type { Runner } from './scout/run.ts';
 import type { SessionMap } from './state/sessions.ts';
+import type { SettingsStore } from './state/settings.ts';
+import type { StatsStore } from './state/stats.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
@@ -62,7 +64,10 @@ export interface RouterDeps {
   /** `<repo>/Docs/Specs`, read for ticket key allocation. */
   specsDir: string;
   ticketPrefix: string;
-  ticketTurnCap: number;
+  /** Live team settings (`compactAt`, `ticketTurnCap`, `sweepHours`), read at each use; the flags are its defaults. */
+  settings: SettingsStore;
+  /** Per-persona counters the AI Engineer reads. */
+  stats: StatsStore;
   runDir: string;
   notesFile: string;
   repoRoot: string;
@@ -71,7 +76,6 @@ export interface RouterDeps {
   run: typeof runTurn;
   bin: string;
   contextWindow: number;
-  compactAt: number;
   turnTimeoutMs: number;
   emit: (e: TeamEvent) => void;
 }
@@ -540,7 +544,9 @@ export class Router {
     const requeue = () => this.notes.restore(key, taken);
 
     try {
+      d.stats.turn(persona.id, ticket?.key);
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
+      if (!r.ok && r.text.startsWith(PER_TURN_LIMIT)) d.stats.turnsPerTaskStop(persona.id);
       // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.
       for (const den of r.denials ?? []) {
         const line = `${persona.name} was denied ${den.tool}: ${den.input.slice(0, 120)}`;
@@ -564,10 +570,13 @@ export class Router {
       }
 
       const ratio = r.contextTokens / d.contextWindow;
-      if (ratio >= d.compactAt) {
+      if (ratio >= d.settings.get().compactAt) {
         try {
           const c = await exec(compactInstruction(persona));
-          if (c.ok) author('status', `Compacted ${persona.name}'s context at ${Math.round(ratio * 100)}%.`, 'system');
+          if (c.ok) {
+            d.stats.compaction(persona.id, channel);
+            author('status', `Compacted ${persona.name}'s context at ${Math.round(ratio * 100)}%.`, 'system');
+          }
           else author('system', `${persona.name} could not compact: ${c.text || 'no output'}`, 'system');
         } catch (e) {
           author('system', `${persona.name} could not compact: ${errText(e)}`, 'system');

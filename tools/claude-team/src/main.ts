@@ -19,6 +19,8 @@ import { FeedbackStore } from './state/feedback.ts';
 import { OfferStore } from './state/offers.ts';
 import { ScoutingStore } from './state/scouting.ts';
 import { SnapshotStore } from './state/snapshots.ts';
+import { SettingsStore, watchSettings } from './state/settings.ts';
+import { StatsStore } from './state/stats.ts';
 import { startSweep } from './scout/github.ts';
 import { realRunner } from './scout/run.ts';
 import { ChangeLog } from './state/changes.ts';
@@ -136,8 +138,11 @@ const git = createTicketGit({
 let api = '';
 
 const changes = new ChangeLog(paths.memoryDir);
+// The flags are the defaults; a value the AI Engineer's tuning card applied overrides them, live.
+const settings = new SettingsStore(path.join(stateRoot, 'settings.json'), { compactAt, ticketTurnCap, sweepHours });
+const stats = new StatsStore(path.join(stateRoot, 'stats.json'));
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,
@@ -153,13 +158,12 @@ const router = new Router({
   run: runTurn,
   bin: process.env.CLAUDE_BIN || 'claude',
   contextWindow,
-  compactAt,
   turnTimeoutMs: Math.round(turnTimeoutMin * 60000),
   emit,
 });
 
 const runs = new RunStore(values['runs-dir'] ? path.resolve(values['runs-dir']) : path.join(os.homedir(), '.northmill-harness', 'runs'));
-const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, changes, personasDir, uiDir, emitter });
+const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, changes, personasDir, uiDir, emitter, settings, stats });
 server.on('error', (e) => {
   console.error(`claude-team: could not start server: ${e.message}`);
   process.exit(1);
@@ -171,10 +175,11 @@ server.listen(port, '127.0.0.1', () => {
   console.log(`claude-team: base ${base}`);
 });
 
-// Star snapshots for growth, every --sweep-hours; off by default.
-const stopSweep = sweepHours > 0
-  ? startSweep({ run: realRunner, snapshots, topics: scoutTopics, everyHours: sweepHours, log: (s) => console.error(`claude-team: ${s}`) })
-  : () => {};
+// Star snapshots for growth, every `sweepHours` (the --sweep-hours flag unless tuned); off at 0. A change restarts it.
+const stopSweep = watchSettings(settings, {
+  emit,
+  startSweep: (everyHours) => startSweep({ run: realRunner, snapshots, topics: scoutTopics, everyHours, log: (s) => console.error(`claude-team: ${s}`) }),
+});
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => { stopSweep(); server.close(); server.closeAllConnections(); process.exit(0); });
