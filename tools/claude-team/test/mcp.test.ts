@@ -477,14 +477,14 @@ test('AI Engineer scouting tools call the backend', async () => {
   const sha = 'a'.repeat(40);
   await withServer(200, async (client, seen) => {
     const r: any = await client.callTool({ name: 'fetch_source', arguments: { repo: 'acme/skills' } });
-    assert.equal(r.content[0].text, `Fetched acme/skills@${sha} into /c/x.\nMarketplace: acme (lint, fmt)\nRisky files: hooks/run.sh`);
+    assert.equal(r.content[0].text, `Fetched acme/skills@${sha} into /c/x.\nMarketplace: acme (lint, fmt)\nExternal plugins (installed from outside this repository): far\nLinks (symlinks and gitlinks): vendor, docs/link\nRisky files: hooks/run.sh`);
     assert.equal(seen.url, '/internal/scouting/fetch');
     assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', repo: 'acme/skills' });
-  }, undefined, { path: '/c/x', sha, marketplace: { name: 'acme', plugins: ['lint', 'fmt'] }, risky: ['hooks/run.sh'] });
+  }, undefined, { path: '/c/x', sha, marketplace: { name: 'acme', plugins: ['lint', 'fmt'] }, external: ['far'], links: ['vendor', 'docs/link'], risky: ['hooks/run.sh'] });
   await withServer(200, async (client) => {
     const r: any = await client.callTool({ name: 'fetch_source', arguments: { repo: 'acme/skills' } });
-    assert.equal(r.content[0].text, `Fetched acme/skills@${sha} into /c/x.\nMarketplace: none\nRisky files: none`);
-  }, undefined, { path: '/c/x', sha, marketplace: null, risky: [] });
+    assert.equal(r.content[0].text, `Fetched acme/skills@${sha} into /c/x.\nMarketplace: none\nExternal plugins (installed from outside this repository): none\nLinks (symlinks and gitlinks): none\nRisky files: none`);
+  }, undefined, { path: '/c/x', sha, marketplace: null, external: [], links: [], risky: [] });
   await withServer(201, async (client, seen) => {
     const r: any = await client.callTool({ name: 'record_review', arguments: { repo: 'acme/skills', sha, verdict: 'reject', notes: 'runs curl in a hook' } });
     assert.equal(r.content[0].text, 'Recorded reject for acme/skills@aaaaaaa.');

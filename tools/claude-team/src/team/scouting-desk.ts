@@ -23,6 +23,7 @@ const MAX_REASON = 300;
 const MAX_NOTES = 600;
 const MAX_QUERY = 200;
 const CARD_TURN_LIMIT = 'Turn limit reached; decide the suggestion cards.';
+const SCOUTING_DONE = 'Scouting done.';
 
 type Failure = { ok: false; status: 400 | 403; error: string };
 export type CardResult = { ok: true; card: SuggestionCard } | Failure;
@@ -31,7 +32,9 @@ export type StartScoutingResult = { ok: true; session: ScoutingSession } | { ok:
 export type GithubResult = { ok: true; hits: RepoHit[] } | Failure;
 export type RepoListResult = { ok: true; repos: string[] } | Failure;
 export type MarketplaceResult = { ok: true; plugins: MarketplacePlugin[] } | Failure;
-export type FetchResult = { ok: true; path: string; sha: string; marketplace: SourceFetch['marketplace'] | null; risky: string[] } | Failure;
+export type FetchResult = {
+  ok: true; path: string; sha: string; marketplace: SourceFetch['marketplace'] | null; external: string[]; links: string[]; risky: string[];
+} | Failure;
 export type ReviewResult = { ok: true } | Failure;
 
 /** Who the three scouting members are, by role. */
@@ -95,7 +98,8 @@ export class ScoutingDesk {
 
   /**
    * Opens a session for 1-6 personas and wakes HR. Throws `BadRequest`, `NotFound` (unknown persona) or `Conflict`
-   * (HR, R&D or the AI Engineer not hired). `hr` picks the HR persona when HR itself starts it.
+   * (HR, R&D or the AI Engineer not hired, or a persona already in a live session). `hr` picks the HR persona when HR
+   * itself starts it.
    */
   start(o: { personas: string[]; request: string; origin: ScoutingSession['origin']; includeSkipped?: boolean; hr?: string }): ScoutingSession {
     if (!Array.isArray(o.personas) || o.personas.length < 1 || o.personas.length > MAX_PERSONAS || o.personas.some((p) => typeof p !== 'string')) {
@@ -105,6 +109,11 @@ export class ScoutingDesk {
     for (const id of ids) if (!this.persona(id)) throw new NotFound(id);
     const request = typeof o.request === 'string' ? o.request.trim() : '';
     if (request.length < 1 || request.length > MAX_REQUEST) throw new BadRequest(`request must be 1 to ${MAX_REQUEST} characters`);
+    const live = this.d.scouting.all().filter(isLive);
+    for (const id of ids) {
+      const busy = live.find((s) => s.personas.includes(id));
+      if (busy) throw new Conflict(`${this.name(id)} already has scouting session ${busy.key}`);
+    }
     const [hr, rnd, aie] = ROLES.map((r) => (r.role === 'HR' && o.hr ? this.persona(o.hr) : this.d.personas.find((p) => p.role === r.role)));
     const missing = ROLES.filter((_, i) => ![hr, rnd, aie][i]).map((r) => r.article);
     if (missing.length > 0) throw new Conflict(`hire ${andList(missing)} persona first`);
@@ -288,13 +297,16 @@ export class ScoutingDesk {
     if (!session) return { ok: false, status: 403, error: 'only the AI Engineer can fetch a source, in its open scouting session' };
     let f: SourceFetch;
     try {
-      f = await fetchSource({ run: this.d.runner, cacheDir: this.d.scoutCache, repo: typeof repo === 'string' ? repo : '', by: author });
+      f = await fetchSource({
+        run: this.d.runner, cacheDir: this.d.scoutCache, repo: typeof repo === 'string' ? repo : '', by: author,
+        ...(this.d.scoutMaxKb !== undefined ? { maxKb: this.d.scoutMaxKb } : {}),
+      });
     } catch (e) {
       return asFailure(e);
     }
     this.d.scouting.noteFetch(f);
     this.host.post({ channel, author: 'system', kind: 'status', text: `${this.name(author)} fetched ${f.repo}@${f.sha.slice(0, 7)} for review.` });
-    return { ok: true, path: f.path, sha: f.sha, marketplace: f.marketplace ?? null, risky: f.risky };
+    return { ok: true, path: f.path, sha: f.sha, marketplace: f.marketplace ?? null, external: f.external ?? [], links: f.links ?? [], risky: f.risky };
   }
 
   /** The AI Engineer's record_review: a verdict on exactly the latest fetched sha. */
@@ -365,7 +377,22 @@ export class ScoutingDesk {
       throw e;
     }
     this.emit(this.existing(session.id), decided);
+    this.closeIfDone(session.id);
     return decided;
+  }
+
+  /**
+   * Closes a live session once every persona in it has a card that is not superseded and none of those cards has a
+   * pending item. A superseded card's items can no longer be decided, so they do not hold the session open.
+   */
+  private closeIfDone(id: string): void {
+    const s = this.existing(id);
+    if (!isLive(s)) return;
+    const cards = this.d.scouting.allCards().filter((c) => c.session === id && c.status !== 'superseded');
+    const done = s.personas.every((p) => cards.some((c) => c.persona === p)) && cards.every((c) => c.items.every((i) => i.status !== 'pending'));
+    if (!done) return;
+    this.emit(this.d.scouting.setStatus(id, 'closed'));
+    this.host.post({ channel: id, author: 'system', kind: 'system', text: SCOUTING_DONE });
   }
 
   /** Called at the start of every session turn; false when the turn must not run. */
@@ -405,6 +432,10 @@ export class ScoutingDesk {
 
   pendingCards(): SuggestionCard[] {
     return this.d.scouting.pendingCards();
+  }
+
+  cards(): SuggestionCard[] {
+    return this.d.scouting.allCards();
   }
 
   session(id: string): ScoutingSession | undefined {

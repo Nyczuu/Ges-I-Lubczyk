@@ -53,6 +53,8 @@ export interface RouterDeps {
   runner: Runner;
   /** Where fetched sources are cloned; outside the repo. */
   scoutCache: string;
+  /** `--scout-max-kb`: the largest repository `fetch_source` clones, by GitHub's size. Default 20000. */
+  scoutMaxKb?: number;
   /** Where installed plugins live (`~/.claude/plugins`); read for the skill catalog. */
   pluginsDir: string;
   /** Folder of the persona files; a hire writes `<personasDir>/<id>.md` there. */
@@ -196,6 +198,11 @@ export class Router {
   /** Suggestion cards waiting on the developer. */
   pendingCards(): SuggestionCard[] {
     return this.scoutingDesk.pendingCards();
+  }
+
+  /** Every suggestion card, decided and superseded ones included. */
+  scoutingCards(): SuggestionCard[] {
+    return this.scoutingDesk.cards();
   }
 
   /** The developer adds or skips one suggestion; throws `NotFound`, `Conflict` or `UnsupportedLayout`. */

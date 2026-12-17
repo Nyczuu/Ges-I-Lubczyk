@@ -34,7 +34,7 @@ points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft 
 <owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree),
 `--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from) and `--personas-dir` (default:
 the repo's `personas/`; point it at a copy to try profile edits without touching the real files). `--plugins-dir`,
-`--scout-cache`, `--sweep-hours` and `--scout-topics`: see [Hiring](#hiring-through-hr-slice-4a) and
+`--scout-cache`, `--scout-max-kb`, `--sweep-hours` and `--scout-topics`: see [Hiring](#hiring-through-hr-slice-4a) and
 [Skill scouting](#skill-scouting-slice-4c).
 
 Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides the `gh` executable.
@@ -217,12 +217,14 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   (1-6 personas, 1-1000 characters, optional `"includeSkipped":true`). Hania can also start one herself
   (`start_scouting`) from `dm-hania`, or from a feedback session when the gap is that the persona does not know how to
   do something. This opens `sc-<NNN>` (key `SC-<NNN>`) with Hania (HR), Rafał (R&D) and Marta (AI Engineer); it needs
-  one persona of each role. The personas being scouted for are not members.
+  one persona of each role. The personas being scouted for are not members. A persona can be in one live (`open` or
+  `proposed`) session at a time; a second start for it is refused with `<name> already has scouting session SC-<NNN>`.
 - **Routing.** HR runs the session: she asks R&D for candidates, asks the AI Engineer to check them, and posts the
   card. Messages are typed as in ticket channels. Your messages go to Hania unless they answer an open question (to its
   asker) or start with `@<member-id>`. Only HR addresses you; a message from R&D or the AI Engineer to you is refused
   (an unresolved question still escalates to you after two rounds). Questions to you are in Needs you and mirrored
-  into `dm-hania`. A session stops at 30 persona turns; pending cards stay yours to decide.
+  into `dm-hania`. A session stops at 30 persona turns; pending cards stay yours to decide. Once every persona in the
+  session has a card and you have decided every item on them, the session closes itself with `Scouting done.`
 - **Tools.** Every call to GitHub is made by the backend, never by a persona, and each tool checks the caller's role
   and session again.
   - R&D: `search_marketplaces` (the plugins of every marketplace in `<plugins-dir>/known_marketplaces.json`; local,
@@ -230,12 +232,12 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
     `search_marketplace_repos` (`gh search code` for repositories carrying `.claude-plugin/marketplace.json`), and the
     built-in `WebSearch` and `WebFetch`.
   - AI Engineer: `list_skills` for the overlap check, `fetch_source` and `record_review`. `fetch_source` makes a
-    shallow clone into the scout cache: at most 20,000 KB by GitHub's size, hooks off, symlinks checked out as plain
-    files, the `ext` transport and LFS off, and nothing from it is run. It returns the clone's path and sha, the
-    marketplace it carries, and the files a reviewer must read (hooks, `.mcp.json`, `.claude-plugin/plugin.json` and
-    `marketplace.json`, `package.json` with scripts, scripts, markdown with a `` !` `` shell command, links,
-    `.gitmodules`). `record_review` stores `ok` or `reject` with notes for exactly the latest fetched
-    sha.
+    shallow clone into the scout cache: at most `--scout-max-kb` (a positive integer, default 20000) KB by GitHub's
+    size, hooks off, symlinks checked out as plain files, the `ext` transport and LFS off, and nothing from it is
+    run. It returns the clone's path and sha, the marketplace it carries, its external plugins and links, and the
+    files a reviewer must read (hooks, `.mcp.json`, `.claude-plugin/plugin.json` and `marketplace.json`,
+    `package.json` with scripts, scripts, markdown with a `` !` `` shell command, links, `.gitmodules`).
+    `record_review` stores `ok` or `reject` with notes for exactly the latest fetched sha.
   - HR: `propose_skills` (one card per persona; a new card supersedes the previous one) and `close_scouting`
     (`No suggestions: <reason>`).
 - **The card.** Each item shows the `uses` entry, what it adds, why the role needs it, the overlap result, a trust

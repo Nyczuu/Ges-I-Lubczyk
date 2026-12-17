@@ -81,6 +81,11 @@ export class ScoutingStore {
     return c && structuredClone(c);
   }
 
+  /** Every card, oldest first. */
+  allCards(): SuggestionCard[] {
+    return this.cards();
+  }
+
   /** Every card still waiting on the developer, oldest first. */
   pendingCards(): SuggestionCard[] {
     return this.cards().filter((c) => c.status === 'pending');

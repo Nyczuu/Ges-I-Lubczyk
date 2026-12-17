@@ -46,6 +46,7 @@ const { values } = parseArgs({
     'personas-dir': { type: 'string' },
     'plugins-dir': { type: 'string' },
     'scout-cache': { type: 'string' },
+    'scout-max-kb': { type: 'string', default: '20000' },
     'sweep-hours': { type: 'string', default: '0' },
     'scout-topics': { type: 'string', default: 'claude-code-plugin,claude-code-skills,claude-skills' },
   },
@@ -65,6 +66,7 @@ const contextWindow = num('context-window', values['context-window']!, (n) => Nu
 const compactAt = num('compact-at', values['compact-at']!, (n) => n > 0 && n <= 1, 'a number above 0 and at most 1');
 const turnTimeoutMin = num('turn-timeout-min', values['turn-timeout-min']!, (n) => n > 0, 'a positive number');
 const ticketTurnCap = num('ticket-turn-cap', values['ticket-turn-cap']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
+const scoutMaxKb = num('scout-max-kb', values['scout-max-kb']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const sweepHours = num('sweep-hours', values['sweep-hours']!, (n) => n >= 0, 'a number of hours, 0 or more');
 const scoutTopics = values['scout-topics']!.split(',').map((t) => t.trim()).filter((t) => t !== '');
 
@@ -135,7 +137,7 @@ let api = '';
 
 const changes = new ChangeLog(paths.memoryDir);
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

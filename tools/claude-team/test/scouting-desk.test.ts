@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,7 +28,7 @@ const REAL = fileURLToPath(new URL('../personas', import.meta.url));
 const SHA = 'c'.repeat(40);
 
 /** A router over temp copies of the persona files, plus Rafał (R&D) and Marta (AI Engineer) in memory. */
-function setup(o: { runner?: Runner; roles?: string[] } = {}) {
+function setup(o: { runner?: Runner; roles?: string[]; scoutMaxKb?: number } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scouting-'));
   const p = statePaths(root);
   const personasDir = path.join(root, 'personas');
@@ -54,6 +55,7 @@ function setup(o: { runner?: Runner; roles?: string[] } = {}) {
     tickets: new TicketStore(p.ticketsFile), offers: new OfferStore(p.offersFile), feedback, changes,
     scouting, snapshots: new SnapshotStore(path.join(root, 'sc', 'snapshots.json')),
     runner: o.runner ?? (() => Promise.reject(new ScoutError('not used'))), scoutCache: path.join(root, 'cache'),
+    ...(o.scoutMaxKb !== undefined ? { scoutMaxKb: o.scoutMaxKb } : {}),
     git: { create: () => { throw new Error('not used'); }, openDraftPr: () => Promise.reject(new Error('not used')), knownKeys: () => [] },
     pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
@@ -293,8 +295,12 @@ test('a skipped uses is refused on a new card unless the session includes skippe
   const card = s.router.decideItem(r.card.id, 'i1', 'skip');
   assert.equal(card.items[0]!.status, 'skipped');
   assert.doesNotMatch(fs.readFileSync(path.join(s.personasDir, 'bartek.md'), 'utf8'), /test-driven-development/);
-  const again = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  // The only card is decided, so sc-001 closed itself; a new session is needed.
+  assert.equal(s.scouting.get('sc-001')!.status, 'closed');
+  const later = s.router.startScouting({ personas: ['bartek'], request: 'Look again.', origin: 'developer' });
+  const again = s.router.proposeSkills('hania', later.id, { persona: 'bartek', items: [installedItem] });
   assert.deepEqual(again.ok ? null : [again.status, again.error], [400, 'superpowers:test-driven-development was skipped; the developer has to ask for it']);
+  assert.ok(s.router.closeScouting('hania', later.id, 'nothing new').ok);
   const asked = s.router.startScouting({ personas: ['bartek'], request: 'Look again, skipped too.', origin: 'developer', includeSkipped: true });
   assert.ok(s.router.proposeSkills('hania', asked.id, { persona: 'bartek', items: [installedItem] }).ok);
 });
@@ -472,4 +478,85 @@ test('a turn queued before closeSession is dropped', async () => {
   // The first turn had already started before the close; the queued one never runs.
   assert.equal(s.calls.length, runs + 1);
   assert.ok(s.log.list('sc-001').some((m) => m.kind === 'system' && m.text === 'Dropped a turn for Rafał: SC-001 is closed.'));
+});
+
+test('a session closes itself once every persona has a decided card', () => {
+  const s = setup();
+  installSkill(s.root);
+  s.router.startScouting({ personas: ['bartek', 'kasia'], request: 'Edge cases.', origin: 'developer' });
+  const b = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem] });
+  assert.ok(b.ok);
+  if (!b.ok) return;
+  s.router.decideItem(b.card.id, 'i1', 'skip');
+  // Kasia has no card yet: the session stays live.
+  assert.equal(s.scouting.get('sc-001')!.status, 'proposed');
+  const k = s.router.proposeSkills('hania', 'sc-001', { persona: 'kasia', items: [installedItem] });
+  assert.ok(k.ok);
+  if (!k.ok) return;
+  s.router.decideItem(k.card.id, 'i1', 'add');
+  assert.equal(s.scouting.get('sc-001')!.status, 'closed');
+  assert.ok(s.events.some((e) => e.type === 'scouting' && e.session.id === 'sc-001' && e.session.status === 'closed'));
+  // A repeated click does not post the line again.
+  s.router.decideItem(k.card.id, 'i1', 'add');
+  const done = s.log.list('sc-001').filter((m) => m.text === 'Scouting done.');
+  assert.deepEqual(done.map((m) => [m.author, m.kind]), [['system', 'system']]);
+  assert.throws(() => s.router.send('sc-001', 'late'), Conflict);
+});
+
+test('a superseded card with pending items does not keep the session open', () => {
+  const s = setup();
+  installSkill(s.root);
+  const beta = path.join(s.root, '.claude', 'skills', 'beta-check', 'SKILL.md');
+  fs.mkdirSync(path.dirname(beta), { recursive: true });
+  fs.writeFileSync(beta, '---\nname: beta-check\ndescription: x\n---\nbody\n');
+  start(s);
+  assert.ok(s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [installedItem, { ...installedItem, uses: 'beta-check' }] }).ok);
+  const r = s.router.proposeSkills('hania', 'sc-001', { persona: 'bartek', items: [{ ...installedItem, uses: 'beta-check' }] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  s.router.decideItem(r.card.id, 'i1', 'skip');
+  assert.equal(s.scouting.get('sc-001')!.status, 'closed');
+});
+
+test('start refuses a persona that already has a live scouting session', () => {
+  const s = setup();
+  start(s);
+  assert.throws(() => s.router.startScouting({ personas: ['kasia', 'bartek'], request: 'x', origin: 'developer' }),
+    (e) => e instanceof Conflict && e.message === 'Bartek already has scouting session SC-001');
+  const own = s.router.startScoutingFrom('hania', 'dm-hania', { persona: 'bartek', gap: 'x' });
+  assert.deepEqual(own.ok ? null : [own.status, own.error], [409, 'Bartek already has scouting session SC-001']);
+  assert.ok(s.router.closeScouting('hania', 'sc-001', 'later').ok);
+  assert.equal(start(s).key, 'SC-002');
+});
+
+test('fetch_source uses the configured size limit and returns external and links', async () => {
+  const s = setup({ scoutMaxKb: 50, runner: async (bin) => (bin === 'gh' ? '120\n' : '') });
+  start(s);
+  const r = await s.router.fetchSource('marta', 'sc-001', 'acme/skills');
+  assert.deepEqual(r.ok ? null : [r.status, r.error], [400, 'repository is 120 KB, over the 50 KB limit']);
+  const runner: Runner = async (bin, args) => {
+    if (bin === 'gh') return '10\n';
+    if (args.includes('clone')) {
+      const dest = args.at(-1)!;
+      fs.mkdirSync(path.join(dest, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(dest, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'acme', plugins: [{ name: 'far', source: { source: 'github', repo: 'x/y' } }] }));
+      return '';
+    }
+    if (args[0] === 'ls-files') return `120000 ${SHA} 0\tlinked\x00`;
+    return `${SHA}\n`;
+  };
+  const t = setup({ runner });
+  start(t);
+  const f = await t.router.fetchSource('marta', 'sc-001', 'acme/skills');
+  assert.ok(f.ok, f.ok ? '' : f.error);
+  if (f.ok) assert.deepEqual([f.external, f.links], [['far'], ['linked']]);
+});
+
+test('--scout-max-kb must be a positive integer', () => {
+  const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
+  for (const bad of ['0', '-1', '1.5', 'x', '']) {
+    const r = spawnSync(process.execPath, [main, `--scout-max-kb=${bad}`], { encoding: 'utf8', windowsHide: true });
+    assert.equal(r.status, 1, bad);
+    assert.match(r.stderr, /claude-team: --scout-max-kb must be a positive integer/, bad);
+  }
 });

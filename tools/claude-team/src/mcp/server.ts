@@ -391,18 +391,20 @@ if (offered('search_marketplace_repos')) server.registerTool(
 if (offered('fetch_source')) server.registerTool(
   'fetch_source',
   {
-    description: 'Shallow-clone a GitHub repository (owner/name) for review into a cache outside the repo. Nothing in it is run. Returns its path, commit sha, marketplace and the files to read first.',
+    description: 'Shallow-clone a GitHub repository (owner/name) for review into a cache outside the repo. Nothing in it is run. Returns its path, commit sha, marketplace, external plugins, links and the files to read first.',
     inputSchema: { repo: short.describe('owner/name') },
   },
   async ({ repo }) => {
     const r = await callBackend('/internal/scouting/fetch', { method: 'POST', body: { persona, channel, repo }, timeoutMs: SCOUT_TIMEOUT_MS });
     if (!r.ok) return r.result;
     const m = r.json?.marketplace;
-    const risky = Array.isArray(r.json?.risky) ? r.json.risky : [];
+    const list = (v: unknown): string => (Array.isArray(v) && v.length > 0 ? v.join(', ') : 'none');
     return text([
       `Fetched ${repo}@${r.json?.sha} into ${r.json?.path}.`,
       `Marketplace: ${m ? `${m.name} (${(Array.isArray(m.plugins) ? m.plugins : []).join(', ')})` : 'none'}`,
-      `Risky files: ${risky.length > 0 ? risky.join(', ') : 'none'}`,
+      `External plugins (installed from outside this repository): ${list(r.json?.external)}`,
+      `Links (symlinks and gitlinks): ${list(r.json?.links)}`,
+      `Risky files: ${list(r.json?.risky)}`,
     ].join('\n'));
   },
 );
