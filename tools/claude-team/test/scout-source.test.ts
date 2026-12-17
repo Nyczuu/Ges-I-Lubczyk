@@ -70,7 +70,7 @@ test('fetchSource clones with the hardened args, caches by sha, and scans the tr
   const cacheDir = tmpDir('src-');
   const { run, calls } = fakeRunner();
   const r = await fetchSource({ run, cacheDir, repo: 'own/name', by: 'aie' });
-  const dest = path.join(cacheDir, 'own__name@0123456');
+  const dest = path.join(cacheDir, 'repos', 'own', 'name@0123456');
   assert.equal(r.path, dest);
   assert.equal(r.sha, SHA);
   assert.equal(r.repo, 'own/name');
@@ -89,7 +89,8 @@ test('fetchSource clones with the hardened args, caches by sha, and scans the tr
   assert.match(path.basename(tmp), /^tmp-[0-9a-f-]{36}$/);
   assert.deepEqual(clone.args, [
     '-c', `core.hooksPath=${path.join(cacheDir, 'no-hooks')}`, '-c', 'core.symlinks=false', '-c', 'protocol.ext.allow=never',
-    'clone', '--depth', '1', '--no-tags', '--single-branch', 'https://github.com/own/name.git', tmp,
+    '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.required=false', '-c', 'credential.helper=',
+    'clone', '--depth', '1', '--no-tags', '--single-branch', '--', 'https://github.com/own/name.git', tmp,
   ]);
   const rev = calls.find((c) => c.args[0] === 'rev-parse')!;
   assert.deepEqual(rev.args, ['rev-parse', 'HEAD']);
@@ -141,7 +142,7 @@ test('a bad rev-parse output fails and leaves no tmp dir', async () => {
 
 test('an existing cache dir is reused and the fresh clone discarded', async () => {
   const cacheDir = tmpDir('src-');
-  const dest = path.join(cacheDir, 'a__b@0123456');
+  const dest = path.join(cacheDir, 'repos', 'a', 'b@0123456');
   write(dest, 'hooks/old.json', 'kept');
   const r = await fetchSource({ run: fakeRunner().run, cacheDir, repo: 'a/b', by: 'aie' });
   assert.equal(r.path, dest);
@@ -194,5 +195,47 @@ test('real git: a symlink in the source is checked out as a plain file, hooksPat
   const clone = calls.find((c) => c.args.includes('clone'))!;
   assert.ok(clone.args.includes(`core.hooksPath=${path.join(cacheDir, 'no-hooks')}`));
   assert.ok(clone.args.includes('core.symlinks=false'));
+  assert.equal(r.path, path.join(cacheDir, 'repos', 'local', `fixture@${head.slice(0, 7)}`));
   assert.deepEqual(tmpLeft(cacheDir), []);
+});
+
+test('a failing tmp cleanup still rethrows the original error', async () => {
+  const cacheDir = tmpDir('src-');
+  const run: Runner = async (bin, args) => {
+    if (bin === 'gh') return '10';
+    if (args.includes('clone')) throw new ScoutError('timed out after 120s');
+    return SHA;
+  };
+  const removeDir = () => { throw new Error('EBUSY: resource busy or locked'); };
+  await assert.rejects(fetchSource({ run, cacheDir, repo: 'a/b', by: 'aie', removeDir }),
+    (e: unknown) => e instanceof ScoutError && e.message === 'timed out after 120s');
+});
+
+test('fetchSource removes tmp-* dirs older than an hour and keeps fresh ones', async () => {
+  const cacheDir = tmpDir('src-');
+  const old = path.join(cacheDir, 'tmp-old');
+  const fresh = path.join(cacheDir, 'tmp-fresh');
+  write(old, 'x', '');
+  write(fresh, 'x', '');
+  const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000);
+  fs.utimesSync(old, twoHoursAgo, twoHoursAgo);
+  await fetchSource({ run: fakeRunner().run, cacheDir, repo: 'a/b', by: 'aie' });
+  assert.ok(!fs.existsSync(old));
+  assert.ok(fs.existsSync(fresh));
+});
+
+test('fetchSource refuses a maxKb or timeoutMs that is not a positive finite number', async () => {
+  const { run, calls } = fakeRunner();
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await assert.rejects(fetchSource({ run, cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie', maxKb: bad }), BadRequest);
+    await assert.rejects(fetchSource({ run, cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie', timeoutMs: bad }), BadRequest);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('owners are separate cache dirs, so a__b/c and a/b__c do not collide', async () => {
+  const cacheDir = tmpDir('src-');
+  const r1 = await fetchSource({ run: fakeRunner().run, cacheDir, repo: 'a__b/c', by: 'aie' });
+  const r2 = await fetchSource({ run: fakeRunner().run, cacheDir, repo: 'a/b__c', by: 'aie' });
+  assert.notEqual(r1.path, r2.path);
 });

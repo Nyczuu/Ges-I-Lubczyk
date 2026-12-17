@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { isSafeRepo, SAFE_NAME } from '../hr/marketplaces.ts';
 import { BadRequest } from '../team/ticket-router.ts';
@@ -13,7 +13,31 @@ const RISKY_FILES = new Set(['hooks.json', '.mcp.json']);
 const RISKY_EXT = new Set(['.sh', '.ps1', '.py', '.js', '.ts']);
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
-const removeDir = (dir: string) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+const STALE_TMP_MS = 3_600_000;
+
+const defaultRemoveDir = (dir: string) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+
+/** Best effort: a leftover dir must never hide the error that caused it. */
+function tryRemove(remove: (dir: string) => void, dir: string): void {
+  try { remove(dir); } catch { /* left for the stale sweep */ }
+}
+
+/** Removes `tmp-*` dirs older than an hour, left by a crashed or killed earlier fetch. Best effort. */
+function removeStaleTmp(cacheDir: string, remove: (dir: string) => void, now = Date.now()): void {
+  let names: string[];
+  try { names = readdirSync(cacheDir); } catch { return; }
+  for (const n of names) {
+    if (!n.startsWith('tmp-')) continue;
+    const dir = path.join(cacheDir, n);
+    try {
+      if (now - statSync(dir).mtimeMs > STALE_TMP_MS) tryRemove(remove, dir);
+    } catch { /* gone already */ }
+  }
+}
+
+const positive = (v: number | undefined, name: string): void => {
+  if (v !== undefined && !(Number.isFinite(v) && v > 0)) throw new BadRequest(`${name} must be a positive number`);
+};
 
 /** Parsed JSON object from a regular file of at most 1 MB inside the clone; null otherwise. Never follows a link. */
 function readJsonObject(file: string): Record<string, unknown> | null {
@@ -64,8 +88,13 @@ function scanRisky(root: string): string[] {
 export async function fetchSource(o: {
   run: Runner; cacheDir: string; repo: string; by: string;
   maxKb?: number; timeoutMs?: number; url?: (repo: string) => string;
+  /** Test seam; defaults to a recursive rmSync with retries. */
+  removeDir?: (dir: string) => void;
 }): Promise<SourceFetch> {
   if (!isSafeRepo(o.repo)) throw new BadRequest(`invalid repository: ${JSON.stringify(o.repo)}`);
+  positive(o.maxKb, 'maxKb');
+  positive(o.timeoutMs, 'timeoutMs');
+  const remove = o.removeDir ?? defaultRemoveDir;
   const maxKb = o.maxKb ?? 20_000;
   const url = (o.url ?? ((r: string) => `https://github.com/${r}.git`))(o.repo);
   if (url === '' || url.startsWith('-')) throw new BadRequest(`invalid clone url: ${JSON.stringify(url)}`);
@@ -78,22 +107,37 @@ export async function fetchSource(o: {
   const cacheDir = path.resolve(o.cacheDir);
   const noHooks = path.join(cacheDir, 'no-hooks');
   mkdirSync(noHooks, { recursive: true });
+  removeStaleTmp(cacheDir, remove);
   const tmp = path.join(cacheDir, `tmp-${randomUUID()}`);
   let dest: string;
   let sha: string;
   try {
     await o.run('git', [
       '-c', `core.hooksPath=${noHooks}`, '-c', 'core.symlinks=false', '-c', 'protocol.ext.allow=never',
-      'clone', '--depth', '1', '--no-tags', '--single-branch', url, tmp,
+      '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.required=false',
+      '-c', 'credential.helper=',
+      'clone', '--depth', '1', '--no-tags', '--single-branch', '--', url, tmp,
     ], { cwd: cacheDir, timeoutMs: o.timeoutMs ?? 120_000 });
     sha = (await o.run('git', ['rev-parse', 'HEAD'], { cwd: tmp, timeoutMs: SIZE_TIMEOUT_MS })).trim();
     if (!SHA.test(sha)) throw new ScoutError(`git rev-parse gave no commit sha for ${o.repo}`);
     const [owner, name] = o.repo.split('/');
-    dest = path.join(cacheDir, `${owner}__${name}@${sha.slice(0, 7)}`);
-    if (existsSync(dest)) removeDir(tmp);
-    else renameSync(tmp, dest);
+    // Nested per owner, so `<owner>/<name>` cannot collide the way a flattened `<owner>__<name>` can; under
+    // `repos/`, so an owner named `no-hooks` or `tmp-x` never lands among the fetcher's own dirs.
+    const ownerDir = path.join(cacheDir, 'repos', owner);
+    mkdirSync(ownerDir, { recursive: true });
+    dest = path.join(ownerDir, `${name}@${sha.slice(0, 7)}`);
+    if (existsSync(dest)) {
+      tryRemove(remove, tmp);
+    } else {
+      try {
+        renameSync(tmp, dest);
+      } catch (e) {
+        if (!existsSync(dest)) throw e;
+        tryRemove(remove, tmp); // a concurrent fetch of the same sha won the rename
+      }
+    }
   } catch (e) {
-    removeDir(tmp);
+    tryRemove(remove, tmp);
     throw e;
   }
 

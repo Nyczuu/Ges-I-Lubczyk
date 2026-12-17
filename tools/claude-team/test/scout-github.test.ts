@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classifyRunError, realRunner, ScoutError, type Runner } from '../src/scout/run.ts';
+import { classifyRunError, killTree, makeRunner, realRunner, ScoutError, type Runner } from '../src/scout/run.ts';
 import { scout, searchMarketplaceRepos, searchRepos, startSweep } from '../src/scout/github.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { BadRequest } from '../src/team/ticket-router.ts';
@@ -112,6 +112,7 @@ test('scout records snapshots and fills growth on a call one day later', async (
 test('classifyRunError names the cause', () => {
   assert.equal(classifyRunError('ENOENT', '', false), 'gh is not installed');
   assert.equal(classifyRunError('ENOENT', '', false, 0, 'git'), 'git is not installed');
+  assert.equal(classifyRunError('ENOENT', '', false, 0, 'git', true), 'working directory missing');
   assert.equal(classifyRunError(4, 'To get started with GitHub CLI, please run:  gh auth login\n', false),
     'gh is not logged in (run gh auth login)');
   assert.equal(classifyRunError(1, 'HTTP 403: API rate limit exceeded for user ID 1.', false), 'GitHub rate limit reached');
@@ -163,4 +164,42 @@ test('startSweep logs a failing topic once and records the good one', async () =
   assert.match(logs[0], /bad.*GitHub rate limit reached/);
   const recorded = JSON.parse(fs.readFileSync((snaps as unknown as { file: string }).file, 'utf8')) as { repo: string; stars: number }[];
   assert.deepEqual(recorded.map((s) => [s.repo, s.stars]), [['a/b', 7]]);
+});
+
+test('realRunner reports a missing cwd, not a missing binary', async () => {
+  await assert.rejects(realRunner(process.execPath, ['-e', ''], { cwd: path.join(os.tmpdir(), 'no-such-dir-xyz-123') }),
+    (e: unknown) => e instanceof ScoutError && e.message === 'working directory missing');
+});
+
+test('realRunner disables prompts and LFS downloads in the child environment', async () => {
+  const out = await realRunner(process.execPath, ['-e',
+    'const e = process.env; process.stdout.write(JSON.stringify([e.GIT_TERMINAL_PROMPT, e.GH_PROMPT_DISABLED, e.GCM_INTERACTIVE, e.GIT_LFS_SKIP_SMUDGE]))']);
+  assert.deepEqual(JSON.parse(out), ['0', '1', 'never', '1']);
+});
+
+test('a timeout invokes the tree kill with the child pid', async () => {
+  const killed: number[] = [];
+  const run = makeRunner((pid) => { killed.push(pid); killTree(pid); });
+  await assert.rejects(run(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { timeoutMs: 200 }),
+    (e: unknown) => e instanceof ScoutError && e.message === 'timed out after 1s');
+  assert.equal(killed.length, 1);
+  assert.ok(Number.isInteger(killed[0]) && killed[0] > 0);
+});
+
+// On Windows the grandchild is detached: otherwise libuv's job object takes it down with its parent and a
+// parent-only kill would pass this test too. On POSIX it stays in the parent's group, which is what is killed.
+test('a timeout kills grandchildren too', async () => {
+  const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tree-')), 'marker');
+  const grandchild = `setTimeout(() => require('fs').writeFileSync(${JSON.stringify(marker)}, 'x'), 1500)`;
+  const parent = `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore', detached: process.platform === 'win32' }); setTimeout(() => {}, 20000)`;
+  await assert.rejects(realRunner(process.execPath, ['-e', parent], { timeoutMs: 400 }), /timed out/);
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.ok(!fs.existsSync(marker), 'the grandchild outlived the timeout');
+});
+
+test('startSweep keeps going when the logger throws', async () => {
+  const { run, calls } = fakeRunner(() => new ScoutError('nope'));
+  const stop = startSweep({ run, snapshots: store(), topics: ['a', 'b'], everyHours: 1, log: () => { throw new Error('log broke'); } });
+  await waitFor(() => calls.length === 2);
+  stop();
 });

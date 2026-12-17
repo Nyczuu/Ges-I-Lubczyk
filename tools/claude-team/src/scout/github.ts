@@ -11,6 +11,7 @@ const SEARCH_TIMEOUT_MS = 30_000;
 const REPO_FIELDS = 'fullName,description,stargazersCount,pushedAt,url,isArchived';
 const MARKETPLACE_PATH = '.claude-plugin/marketplace.json';
 const MAX_LIMIT = 1000;
+const MIN_SWEEP_MS = 60_000;
 
 function parseArray(stdout: string): unknown[] {
   let data: unknown;
@@ -89,6 +90,9 @@ export function startSweep(o: {
   if (!(o.everyHours > 0)) return () => {};
   let stopped = false;
   let running = false;
+  const log = (s: string) => {
+    try { o.log(s); } catch { /* a broken logger must not stop the sweep */ }
+  };
   const sweep = async () => {
     if (running || stopped) return;
     running = true;
@@ -98,16 +102,20 @@ export function startSweep(o: {
         try {
           await scout(o.run, o.snapshots, { topic });
         } catch (e) {
-          o.log(`scout sweep: topic ${topic} failed: ${e instanceof Error ? e.message : String(e)}`);
+          log(`scout sweep: topic ${topic} failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
     } finally {
       running = false;
     }
   };
-  void sweep();
-  // setInterval treats a delay above 2^31-1 ms as 1 ms, which would turn a long period into a hot loop.
-  const timer = setInterval(() => void sweep(), Math.min(o.everyHours * 3_600_000, 2 ** 31 - 1));
+  const start = () => {
+    sweep().catch((e: unknown) => log(`scout sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+  };
+  start();
+  // At least a minute apart; and setInterval treats a delay above 2^31-1 ms as 1 ms (a hot loop).
+  const period = Math.min(Math.max(o.everyHours * 3_600_000, MIN_SWEEP_MS), 2 ** 31 - 1);
+  const timer = setInterval(start, period);
   timer.unref();
   return () => {
     stopped = true;
