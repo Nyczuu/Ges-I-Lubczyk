@@ -163,13 +163,16 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   [Profile editing](#board-run-details-and-profile-editing-slice-3), a `uses` entry with no reason, duplicate ids, names
   or skill sets, mixed roles, an id already taken, a forbidden tool) is refused and Hania has to fix it. Warnings do
   not block a hire: a `uses` entry that is not installed, duties over 800 characters, duties without a
-  `Handoff contract:` line. **Hiring tool allowlist:** the [tool approval](#gate-worktree-and-draft-pr-slice-2b) rules
-  plus `Skill`, `Agent` and `TodoWrite`; never `git push`, `gh` or network tools.
+  `Handoff contract:` line, a bare `Edit`, `Write` or `NotebookEdit` on a role other than `Developer`.
+  **Hiring tool allowlist:** the [tool approval](#gate-worktree-and-draft-pr-slice-2b) rules plus `Skill`, `Agent` and
+  `TodoWrite`; never `git push`, `gh` or network tools. File-tool patterns must be repo-relative (no leading `/`, `~`,
+  `\` or drive letter, no `..` segment), for hires and approvals alike.
 - **The file.** A hire writes `<personas-dir>/<id>.md` (never overwriting an existing file), adds the persona live
   with its `dm-<id>` channel, and posts which candidates were not hired. Nothing is written for the others. The backend
   does not commit: **commit the new persona file** to keep it.
-- **Clone.** Ask Hania to clone a persona: the candidates keep its role and duties and get a different name and
-  different traits.
+- **Clone.** The `clone` button on a persona's profile sends Hania a clone request and opens her channel; the
+  candidates keep the persona's role and duties and get a different name and different traits. The button shows only
+  when an HR persona exists and the profile is not HR itself.
 
 ## Limits
 
