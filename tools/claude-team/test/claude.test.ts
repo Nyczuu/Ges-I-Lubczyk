@@ -179,3 +179,9 @@ test('ola and tomek may dispatch agents', async () => {
   const all = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
   for (const id of ['ola', 'tomek']) assert.ok(all.find((p) => p.id === id)!.tools.includes('Agent'), id);
 });
+
+test('team tools by role: only the Developer declares files', () => {
+  assert.ok(teamTools({ ...persona, role: 'Developer' }).includes('mcp__team__declare_files'));
+  assert.ok(!teamTools({ ...persona, role: 'PM' }).includes('mcp__team__declare_files'));
+  assert.ok(!teamTools({ ...persona, role: 'QA' }).includes('mcp__team__declare_files'));
+});

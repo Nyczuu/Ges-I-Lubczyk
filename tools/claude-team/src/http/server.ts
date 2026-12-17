@@ -206,6 +206,17 @@ export function createServer(deps: ServerDeps): http.Server {
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 201, { message: r.message, escalated: r.escalated });
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'files') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const ticket = typeof b.channel === 'string' ? ticketOf(b.channel) : undefined;
+        if (!ticket) throw new HttpError(400, 'unknown channel');
+        const r = deps.router.declareFiles(persona.id, ticket.id, b.files);
+        if (!r.ok) return send(res, r.status, { error: r.error });
+        // The key lets the MCP tool name this ticket in its hold message.
+        return send(res, 200, { ...r, key: ticket.key });
+      }
       if (method === 'GET' && seg.length === 3 && seg[1] === 'channels') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
         if (!persona) throw new HttpError(400, 'unknown persona');
@@ -254,6 +265,12 @@ export function createServer(deps: ServerDeps): http.Server {
       if (object(await readBody(req)).action !== 'approve') throw new HttpError(400, 'action must be approve');
       return send(res, 200, deps.router.approveGate(seg[2]!));
     }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'tickets' && seg[3] === 'overlap') {
+      if (!ticketOf(seg[2]!)) return send(res, 404, { error: 'unknown ticket' });
+      const action = object(await readBody(req)).action;
+      if (action !== 'parallel' && action !== 'hold') throw new HttpError(400, 'action must be parallel or hold');
+      return send(res, 200, deps.router.resolveOverlap(seg[2]!, action));
+    }
     if (seg.length === 4 && seg[1] === 'channels' && seg[3] === 'messages') {
       const channel = seg[2]!;
       if (!channelExists(channel)) return send(res, 404, { error: 'unknown channel' });
@@ -268,6 +285,9 @@ export function createServer(deps: ServerDeps): http.Server {
           if (!ref) throw new HttpError(400, 'replyTo must be a message in this channel');
           if (isCapCard(ref)) {
             throw new HttpError(400, 'use continue or stop for the turn cap');
+          }
+          if (ref.card === 'overlap' && isOpenQuestionToYou(ref, deps.log.list(channel))) {
+            throw new HttpError(400, 'use parallel or hold for the overlap question');
           }
           replyTo = b.replyTo;
         }

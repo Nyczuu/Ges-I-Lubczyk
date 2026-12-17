@@ -1,5 +1,5 @@
 import { NotFound } from '../state/agreements.ts';
-import { isActive, nextTicketKey } from '../state/tickets.ts';
+import { inImplementation, isActive, nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Message, Persona, Ticket } from '../types.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
@@ -32,13 +32,41 @@ export interface DeskHost {
   enqueue(persona: Persona, channel: string, input: string): void;
 }
 
+export type DeclareFilesResult =
+  | { ok: true; held: boolean; overlap: { ticket: string; files: string[] }[] }
+  | { ok: false; status: 400 | 403; error: string };
+
 const CAP_EXTENSION = 30;
+const MAX_FILES = 200;
+const MAX_PATH = 300;
 /** Roles that only join a ticket once the developer has approved its spec. */
 const GATED_ROLES = ['Developer', 'QA'];
 const SPEC_DIR = 'Docs/Specs/';
 const READY_FOR_GATE = 'Ready for the spec gate';
 // `@ola`, `@Ola,` or `@ola:` at the start; the id is matched case-insensitively.
 const MENTION = /^@([a-z0-9][a-z0-9-]*)[,:]?(?:\s+|$)/i;
+
+/** Validates and normalises declared paths: `\` becomes `/`, a leading `./` goes; null when any entry is bad. */
+function normaliseFiles(input: unknown): string[] | null {
+  if (!Array.isArray(input) || input.length < 1 || input.length > MAX_FILES) return null;
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string' || raw.length < 1 || raw.length > MAX_PATH || /[\r\n]/.test(raw)) return null;
+    let f = raw.replace(/\\/g, '/');
+    while (f.startsWith('./')) f = f.slice(2);
+    if (f === '' || f.startsWith('/') || /^[A-Za-z]:/.test(f) || f.split('/').includes('..')) return null;
+    out.push(f);
+  }
+  return out;
+}
+
+/** Equal, or one is a directory (ends with `/`) that is a prefix of the other; returns the more specific one. */
+function overlapOf(a: string, b: string): string | undefined {
+  if (a === b) return a;
+  if (a.endsWith('/') && b.startsWith(a)) return b;
+  if (b.endsWith('/') && a.startsWith(b)) return a;
+  return undefined;
+}
 
 /** Ticket-channel rules: who a message goes to, membership, questions to the developer, and the turn cap. */
 export class TicketDesk {
@@ -217,6 +245,11 @@ export class TicketDesk {
    */
   admit(persona: Persona, ticketId: string): boolean {
     const t = this.existing(ticketId);
+    if (t.status === 'held') {
+      const by = (t.heldBy ? this.d.tickets.get(t.heldBy)?.key : undefined) ?? t.heldBy ?? 'another ticket';
+      this.system(t.id, 'system', `Dropped a turn for ${persona.name}: ${t.key} is held until ${by} has its draft PR.`);
+      return false;
+    }
     if (t.status !== 'stopped' && t.turnsUsed < t.turnCap) return true;
     if (t.status !== 'stopped') {
       const stopped = this.d.tickets.setStatus(t.id, 'stopped');
@@ -227,6 +260,7 @@ export class TicketDesk {
       });
       this.mirror(t, 'Turn cap', card.text);
       this.emitTicket(stopped);
+      this.releaseHeldBy(t.id);
     }
     this.system(t.id, 'system', `Dropped a turn for ${persona.name}: the ticket is stopped.`);
     return false;
@@ -262,6 +296,7 @@ export class TicketDesk {
     const stopped = t.status === 'stopped' ? t : this.d.tickets.setStatus(id, 'stopped');
     this.system(id, 'status', 'Ticket stopped by the developer.', card);
     this.emitTicket(stopped);
+    this.releaseHeldBy(id);
     return stopped;
   }
 
@@ -275,5 +310,90 @@ export class TicketDesk {
   private openCapCard(id: string): string | undefined {
     const log = this.d.log.list(id);
     return log.findLast((m) => isCapCard(m) && isOpenQuestionToYou(m, log))?.id;
+  }
+
+  /** A Developer declares the files the ticket will change; an overlap with a running ticket holds this one. */
+  declareFiles(author: string, channel: string, input: unknown): DeclareFilesResult {
+    const ticket = this.d.tickets.get(channel);
+    if (!ticket) return { ok: false, status: 400, error: `unknown channel ${channel}` };
+    const persona = this.persona(author);
+    if (!persona || persona.role !== 'Developer' || !ticket.members.includes(author)) {
+      return { ok: false, status: 403, error: `only a Developer on ${ticket.key} can declare files` };
+    }
+    if (ticket.gate !== 'approved') return { ok: false, status: 403, error: `the spec gate of ${ticket.key} is not approved yet` };
+    const files = normaliseFiles(input);
+    if (!files) {
+      return { ok: false, status: 400, error: `files must be 1 to ${MAX_FILES} relative paths of at most ${MAX_PATH} characters, without '..'` };
+    }
+    let current = this.d.tickets.setFiles(ticket.id, files);
+    this.emitTicket(current);
+
+    const overlap: { ticket: string; files: string[] }[] = [];
+    let blocker: Ticket | undefined;
+    for (const other of this.d.tickets.list()) {
+      if (other.id === ticket.id || !inImplementation(other) || !other.files) continue;
+      const shared = new Set<string>();
+      for (const a of files) for (const b of other.files) {
+        const hit = overlapOf(a, b);
+        if (hit) shared.add(hit);
+      }
+      if (shared.size === 0) continue;
+      overlap.push({ ticket: other.key, files: [...shared] });
+      blocker ??= other;
+    }
+
+    // A ticket that is already waiting keeps its blocker and its open card.
+    if (blocker && current.status !== 'held') {
+      current = this.d.tickets.hold(ticket.id, blocker.id);
+      const shown = overlap[0]!.files.slice(0, 5).join(', ');
+      const card = this.host.post({
+        channel: ticket.id, author: 'system', kind: 'team', type: 'question', to: 'you', blocking: true,
+        card: 'overlap', options: ['parallel', 'hold'],
+        text: `${ticket.key} touches files ${blocker.key} is changing: ${shown}. Run both in parallel, or hold ${ticket.key} until ${blocker.key} has its draft PR?`,
+      });
+      this.mirror(current, 'File overlap', card.text);
+      this.emitTicket(current);
+    }
+    return { ok: true, held: current.status === 'held', overlap };
+  }
+
+  /** Answers an open overlap card: `parallel` releases the ticket and wakes its Developers; `hold` keeps it waiting. */
+  resolveOverlap(id: string, action: 'parallel' | 'hold'): Ticket {
+    const t = this.existing(id);
+    const log = this.d.log.list(id);
+    const card = log.findLast((m) => m.card === 'overlap' && isOpenQuestionToYou(m, log));
+    if (!card || t.status !== 'held') throw new Conflict(`${t.key} has no open overlap question`);
+    const blocker = (t.heldBy ? this.d.tickets.get(t.heldBy)?.key : undefined) ?? t.heldBy ?? 'another ticket';
+    if (action === 'hold') {
+      this.system(id, 'status', `Held: ${t.key} waits for ${blocker}.`, card.id);
+      return t;
+    }
+    const released = this.d.tickets.release(id);
+    this.system(id, 'status', `Parallel: ${t.key} runs alongside ${blocker}.`, card.id);
+    this.emitTicket(released);
+    this.wakeDevelopers(released, `The developer let ${t.key} run in parallel with ${blocker}. Continue.`);
+    return released;
+  }
+
+  /** Releases every ticket waiting for `blockerId` (it opened a PR or stopped) and wakes their Developers. */
+  releaseHeldBy(blockerId: string): void {
+    const blocker = this.d.tickets.get(blockerId);
+    for (const t of this.d.tickets.list()) {
+      if (t.status !== 'held' || t.heldBy !== blockerId) continue;
+      const log = this.d.log.list(t.id);
+      const card = log.findLast((m) => m.card === 'overlap' && isOpenQuestionToYou(m, log));
+      const key = blocker?.key ?? blockerId;
+      const released = this.d.tickets.release(t.id);
+      if (card) this.system(t.id, 'system', `Released: ${key} no longer blocks.`, card.id);
+      this.emitTicket(released);
+      this.wakeDevelopers(released, `${key} is done or stopped; ${t.key} is released. Continue.`);
+    }
+  }
+
+  private wakeDevelopers(ticket: Ticket, note: string): void {
+    for (const id of ticket.members) {
+      const p = this.persona(id);
+      if (p?.role === 'Developer') this.host.enqueue(p, ticket.id, `[${ticket.key} · team note] ${note}`);
+    }
   }
 }

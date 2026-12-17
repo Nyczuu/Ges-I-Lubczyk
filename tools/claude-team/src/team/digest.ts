@@ -27,7 +27,8 @@ export function buildDigest(
         // Collapsed to one line: a snippet must not be able to start a heading in the system prompt.
         ? `last ${last.type ?? 'status'} by ${nameOf(last.author)}: ${last.text.replace(/\s+/g, ' ').trim().slice(0, 100)}`
         : 'no messages yet';
-      return `- ${t.key} ${t.title} (${t.status}): ${tail}`;
+      const files = t.files?.length ? `; files: ${t.files.slice(0, 5).join(', ')}` : '';
+      return `- ${t.key} ${t.title} (${t.status}): ${tail}${files}`;
     });
   return lines.length > 0 ? lines.join('\n') : '- none';
 }

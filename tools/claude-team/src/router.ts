@@ -10,7 +10,7 @@ import { NoteStore } from './state/notes.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildDigest } from './team/digest.ts';
-import { TicketDesk, type PostTeamResult } from './team/ticket-router.ts';
+import { TicketDesk, type DeclareFilesResult, type PostTeamResult } from './team/ticket-router.ts';
 import type { Agreement, Message, Persona, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -94,6 +94,21 @@ export class Router {
   /** Approves the spec gate. Throws `Conflict` unless the ticket is ready for the gate with its gate card open. */
   approveGate(id: string): Ticket {
     return this.desk.approveGate(id);
+  }
+
+  /** A Developer's declare_files, from `/internal/files`. */
+  declareFiles(author: string, channel: string, files: unknown): DeclareFilesResult {
+    return this.desk.declareFiles(author, channel, files);
+  }
+
+  /** Answers an open overlap card. Throws `Conflict` when none is open. */
+  resolveOverlap(id: string, action: 'parallel' | 'hold'): Ticket {
+    return this.desk.resolveOverlap(id, action);
+  }
+
+  /** Releases every ticket held by `ticketId`; also called when its draft PR is opened. */
+  releaseHeldBy(ticketId: string): void {
+    this.desk.releaseHeldBy(ticketId);
   }
 
   /** Queues a one-line note about a decided agreement, prefixed to that persona's next direct-channel turn (persisted in the state dir). */

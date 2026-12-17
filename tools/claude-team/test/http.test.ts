@@ -480,3 +480,35 @@ test('open ticket returns 409 on a git error', async () => {
     assert.deepEqual(t.tickets.list(), []);
   } finally { await t.close(); }
 });
+
+test('internal files and the overlap API', async () => {
+  const t = await setupTeam();
+  try {
+    const a = await t.open();
+    const b = await t.open();
+    for (const x of [a, b]) { t.tickets.addMember(x.id, 'bartek'); t.tickets.approveGate(x.id); }
+    const files = (persona: string, channel: string, f: unknown) => t.call('POST', '/internal/files', { persona, channel, files: f });
+    assert.equal((await files('nobody', a.id, ['x'])).status, 400);
+    assert.equal((await files('bartek', 'gil-999', ['x'])).status, 400);
+    assert.equal((await files('bartek', a.id, ['../x'])).status, 400);
+    assert.equal((await files('ola', a.id, ['x'])).status, 403);
+    const first = await files('bartek', a.id, ['src/a.cs']);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { ok: true, held: false, overlap: [], key: a.key });
+    const second = await files('bartek', b.id, ['src/']);
+    assert.equal(second.status, 200);
+    assert.deepEqual(await second.json(), { ok: true, held: true, overlap: [{ ticket: a.key, files: ['src/a.cs'] }], key: b.key });
+
+    const overlap = (id: string, action: unknown) => t.call('POST', `/api/tickets/${id}/overlap`, { action });
+    assert.equal((await overlap('gil-999', 'parallel')).status, 404);
+    assert.equal((await overlap(b.id, 'later')).status, 400);
+    assert.equal((await overlap(a.id, 'parallel')).status, 409);
+    // A plain reply to the overlap card must use the overlap API.
+    const card = t.log.list(b.id).find((m) => m.card === 'overlap')!;
+    assert.equal((await t.call('POST', `/api/channels/${b.id}/messages`, { text: 'ok', replyTo: card.id })).status, 400);
+    const r = await overlap(b.id, 'parallel');
+    assert.equal(r.status, 200);
+    assert.equal(((await r.json()) as { status: string }).status, 'open');
+    assert.equal((await overlap(b.id, 'parallel')).status, 409);
+  } finally { await t.close(); }
+});

@@ -139,4 +139,22 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  'declare_files',
+  {
+    description: 'Declare the files or directories (a trailing / means a directory) you will change in this ticket, before changing any. The backend holds the ticket when another running ticket touches the same files.',
+    inputSchema: { files: z.array(z.string().min(1).max(300)).min(1).max(200) },
+  },
+  async ({ files }) => {
+    const r = await callBackend('/internal/files', { method: 'POST', body: { persona, channel, files } });
+    if (!r.ok) return r.result;
+    if (r.json?.held === true) {
+      const first = Array.isArray(r.json.overlap) ? r.json.overlap[0] : undefined;
+      const on = Array.isArray(first?.files) ? first.files.join(', ') : '';
+      return text(`Held: ${r.json.key ?? channel} overlaps ${first?.ticket ?? 'another ticket'} on ${on}. The developer decides; stop here.`);
+    }
+    return text(`Declared ${files.length} files.`);
+  },
+);
+
 await server.connect(new StdioServerTransport());

@@ -214,3 +214,23 @@ test('open_ticket rejects a title over 120 chars', async () => {
     assert.equal(seen.url, undefined);
   });
 });
+
+test('declare_files posts to /internal/files and reports a hold', async () => {
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'declare_files', arguments: { files: ['src/a.cs', 'src/b/'] } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Declared 2 files.');
+    assert.equal(seen.url, '/internal/files');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', files: ['src/a.cs', 'src/b/'] });
+  }, undefined, { ok: true, held: false, overlap: [] });
+  await withServer(200, async (client) => {
+    const r: any = await client.callTool({ name: 'declare_files', arguments: { files: ['src/'] } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Held: GIL-002 overlaps GIL-001 on src/a.cs, src/b.cs. The developer decides; stop here.');
+  }, undefined, { ok: true, held: true, key: 'GIL-002', overlap: [{ ticket: 'GIL-001', files: ['src/a.cs', 'src/b.cs'] }] });
+  await withServer(403, async (client) => {
+    const r: any = await client.callTool({ name: 'declare_files', arguments: { files: ['x'] } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'not approved');
+  }, undefined, { error: 'not approved' });
+});

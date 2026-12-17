@@ -1007,3 +1007,167 @@ test('a member of the ticket is never refused', () => {
   fillTickets(s.tickets, 'tomek', 5);
   posted(s.router.postTeam('piotr', CH, { type: 'handoff', to: 'tomek', text: 'Back to you.', ref: 'Docs/Specs' }));
 });
+
+// Two approved tickets, Bartek in both; GIL-001 declares src/a.cs.
+function twoApproved(s: ReturnType<typeof setup>) {
+  for (const id of ['gil-001', 'gil-002']) {
+    s.router.openTicket('piotr', `Ticket ${id}`);
+    s.tickets.addMember(id, 'bartek');
+    s.tickets.approveGate(id);
+  }
+  const first = s.router.declareFiles('bartek', 'gil-001', ['src/a.cs']);
+  assert.ok(first.ok && !first.held);
+}
+
+test('declared files are stored and normalised', () => {
+  const s = setup(() => ({}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'bartek');
+  s.tickets.approveGate(CH);
+  const r = s.router.declareFiles('bartek', CH, ['.\\src\\a.cs', 'src/b/']);
+  assert.deepEqual(r, { ok: true, held: false, overlap: [] });
+  assert.deepEqual(s.tickets.get(CH)!.files, ['src/a.cs', 'src/b/']);
+});
+
+test('declare_files rejects bad input and non-developers', () => {
+  const s = setup(() => ({}));
+  s.router.openTicket('piotr', 'Gift wrapping');
+  s.tickets.addMember(CH, 'bartek');
+  s.tickets.addMember(CH, 'ola');
+  // Not approved yet.
+  assert.deepEqual(s.router.declareFiles('bartek', CH, ['a.cs']), { ok: false, status: 403, error: 'the spec gate of GIL-001 is not approved yet' });
+  s.tickets.approveGate(CH);
+  const status = (files: unknown, who = 'bartek') => {
+    const r = s.router.declareFiles(who, CH, files);
+    return r.ok ? 200 : r.status;
+  };
+  assert.equal(status(['../x']), 400);
+  assert.equal(status(['a/../x']), 400);
+  assert.equal(status(['/etc/x']), 400);
+  assert.equal(status(['C:\\x']), 400);
+  assert.equal(status(['a\nb']), 400);
+  assert.equal(status([]), 400);
+  assert.equal(status('a.cs'), 400);
+  assert.equal(status([1]), 400);
+  assert.equal(status(['x'.repeat(301)]), 400);
+  assert.equal(status(Array.from({ length: 201 }, (_, i) => `f${i}.cs`)), 400);
+  assert.equal(status(Array.from({ length: 200 }, (_, i) => `f${i}.cs`)), 200);
+  assert.equal(status(['a.cs'], 'ola'), 403);
+  assert.equal(status(['a.cs'], 'kasia'), 403);
+  assert.equal(s.router.declareFiles('bartek', 'gil-999', ['a.cs']).ok, false);
+});
+
+test('overlap holds the ticket and asks the developer', () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  const r = s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  assert.deepEqual(r, { ok: true, held: true, overlap: [{ ticket: 'GIL-001', files: ['src/a.cs'] }] });
+  const t = s.tickets.get('gil-002')!;
+  assert.equal(t.status, 'held');
+  assert.equal(t.heldBy, 'gil-001');
+  const card = s.log.list('gil-002').find((m) => m.card === 'overlap')!;
+  assert.equal(card.to, 'you');
+  assert.equal(card.blocking, true);
+  assert.deepEqual(card.options, ['parallel', 'hold']);
+  assert.equal(card.text, 'GIL-002 touches files GIL-001 is changing: src/a.cs. Run both in parallel, or hold GIL-002 until GIL-001 has its draft PR?');
+  const mirror = s.log.list('dm-piotr').find((m) => m.text.includes('GIL-002 touches files'));
+  assert.ok(mirror);
+  assert.ok(s.events.some((e) => e.type === 'ticket' && e.ticket.id === 'gil-002' && e.ticket.status === 'held'));
+});
+
+test('only the first overlapping ticket holds it, and tickets still waiting do not count', () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.openTicket('piotr', 'Third');
+  s.tickets.addMember('gil-003', 'bartek');
+  s.tickets.approveGate('gil-003');
+  const held = s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  assert.ok(held.ok && held.held);
+  // GIL-002 is held, so it is not in implementation: GIL-003 only meets GIL-001.
+  const r = s.router.declareFiles('bartek', 'gil-003', ['src/', 'lib/']);
+  assert.deepEqual(r, { ok: true, held: true, overlap: [{ ticket: 'GIL-001', files: ['src/a.cs'] }] });
+  assert.equal(s.tickets.get('gil-003')!.heldBy, 'gil-001');
+  // No overlap, no hold.
+  s.router.openTicket('piotr', 'Fourth');
+  s.tickets.addMember('gil-004', 'bartek');
+  s.tickets.approveGate('gil-004');
+  assert.deepEqual(s.router.declareFiles('bartek', 'gil-004', ['docs/']), { ok: true, held: false, overlap: [] });
+});
+
+test('turns of a held ticket are dropped', async () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  await s.router.idle();
+  const before = s.calls.length;
+  // Posting into a held ticket is allowed; only the turn is dropped.
+  s.router.send('gil-002', '@bartek hello');
+  await s.router.idle();
+  assert.equal(s.calls.length, before);
+  assert.ok(s.log.list('gil-002').some((m) => m.text === 'Dropped a turn for Bartek: GIL-002 is held until GIL-001 has its draft PR.'));
+  assert.equal(s.log.list('gil-002').filter((m) => m.card === 'cap').length, 0);
+});
+
+test('parallel releases and wakes the developer persona', async () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  await s.router.idle();
+  const before = s.calls.length;
+  const card = s.log.list('gil-002').find((m) => m.card === 'overlap')!;
+  const t = s.router.resolveOverlap('gil-002', 'parallel');
+  assert.equal(t.status, 'open');
+  assert.equal(t.heldBy, undefined);
+  const line = s.log.list('gil-002').find((m) => m.replyTo === card.id)!;
+  assert.equal(line.kind, 'status');
+  await s.router.idle();
+  assert.equal(s.calls.length, before + 1);
+  assert.equal(who(s.calls[before]), 'bartek');
+  assert.ok(s.calls[before].input.includes('[GIL-002 · team note] The developer let GIL-002 run in parallel with GIL-001. Continue.'));
+  // The card is answered now.
+  assert.throws(() => s.router.resolveOverlap('gil-002', 'parallel'), Conflict);
+});
+
+test('hold only answers the overlap card', async () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  await s.router.idle();
+  const before = s.calls.length;
+  const t = s.router.resolveOverlap('gil-002', 'hold');
+  assert.equal(t.status, 'held');
+  await s.router.idle();
+  assert.equal(s.calls.length, before);
+  assert.throws(() => s.router.resolveOverlap('gil-002', 'hold'), Conflict);
+  assert.throws(() => s.router.resolveOverlap('gil-001', 'parallel'), Conflict);
+});
+
+test('held ticket is released when its blocker stops or opens a PR', async () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  await s.router.idle();
+  const before = s.calls.length;
+  const card = s.log.list('gil-002').find((m) => m.card === 'overlap')!;
+  s.router.stopTicket('gil-001');
+  const t = s.tickets.get('gil-002')!;
+  assert.equal(t.status, 'open');
+  assert.equal(t.heldBy, undefined);
+  // The card was still open: it gets the system line.
+  assert.ok(s.log.list('gil-002').some((m) => m.replyTo === card.id && m.text === 'Released: GIL-001 no longer blocks.'));
+  await s.router.idle();
+  assert.equal(s.calls.length, before + 1);
+  assert.equal(who(s.calls[before]), 'bartek');
+  assert.ok(s.calls[before].input.includes('[GIL-002 · team note] GIL-001 is done or stopped; GIL-002 is released. Continue.'));
+});
+
+test('a blocker that hits its turn cap releases the held ticket', async () => {
+  const s = setup(() => ({}), { turnCap: 1 });
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  s.tickets.countTurn('gil-001');
+  s.router.send('gil-001', '@bartek go');
+  await s.router.idle();
+  assert.equal(s.tickets.get('gil-001')!.status, 'stopped');
+  assert.equal(s.tickets.get('gil-002')!.status, 'open');
+});
