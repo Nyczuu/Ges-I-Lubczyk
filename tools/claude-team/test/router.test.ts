@@ -1511,6 +1511,6 @@ test('a note for a ticket channel carries the ticket key; an unknown persona is 
   await router.idle();
   const note = calls.find((c) => c.input.includes('approved Read'));
   assert.ok(note);
-  assert.ok(note.input.startsWith(`[${t.key} · team note] The developer approved Read`));
+  assert.ok(note.input.startsWith(`[${t.key} Â· team note] The developer approved Read`));
   assert.ok(!calls.some((c) => c.input.includes('ghost')));
 });

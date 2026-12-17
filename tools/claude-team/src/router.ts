@@ -153,7 +153,7 @@ export class Router {
     if (!a.channel.startsWith('dm-')) {
       const ticket = this.deps.tickets.get(a.channel);
       if (!ticket) return;
-      prefix = `[${ticket.key} · team note]`;
+      prefix = `[${ticket.key} Â· team note]`;
     }
     const text = a.status === 'approved'
       ? `${prefix} The developer approved ${a.tool} for this channel. Retry what needed it.`
