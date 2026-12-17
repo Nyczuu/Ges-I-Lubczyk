@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { teamTools } from './claude/args.ts';
 import { runTurn } from './claude/runner.ts';
 import { createTicketGit, resolveBase } from './git/ticket-git.ts';
 import { createServer } from './http/server.ts';
@@ -107,7 +108,10 @@ const router = new Router({
   mcpConfig: (persona, channel) => {
     fs.mkdirSync(paths.runDir, { recursive: true });
     const file = path.join(paths.runDir, `${persona}-${channel}.mcp.json`);
-    fs.writeFileSync(file, JSON.stringify(mcpConfigFor({ api, token: internalToken, persona, channel, serverPath })), { mode: 0o600 });
+    const p = personas.find((x) => x.id === persona);
+    if (!p) throw new Error(`unknown persona: ${persona}`);
+    const tools = teamTools(p);
+    fs.writeFileSync(file, JSON.stringify(mcpConfigFor({ api, token: internalToken, persona, channel, serverPath, tools })), { mode: 0o600 });
     return file;
   },
   run: runTurn,

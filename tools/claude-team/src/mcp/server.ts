@@ -53,7 +53,12 @@ async function callBackend(path: string, init: { method: 'GET' | 'POST'; body?: 
 
 const server = new McpServer({ name: 'team', version: '0.1.0' });
 
-server.registerTool(
+// TEAM_TOOLS: the short names this persona may call (from teamTools); unset offers every tool (tests).
+const toolList = process.env.TEAM_TOOLS;
+const offeredTools = toolList === undefined ? undefined : new Set(toolList.split(',').map((t) => t.trim()).filter((t) => t !== ''));
+const offered = (name: string): boolean => offeredTools === undefined || offeredTools.has(name);
+
+if (offered('propose_agreement')) server.registerTool(
   'propose_agreement',
   {
     description: 'Propose a working agreement (a rule) for the developer to accept or reject.',
@@ -77,7 +82,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+if (offered('post_message')) server.registerTool(
   'post_message',
   {
     description: 'Post a typed message into a ticket channel (default: the current one; pass `channel` when you are in a direct channel, e.g. right after open_ticket). The only way to pass anything to another persona or the developer.',
@@ -110,7 +115,7 @@ const hhmm = (iso: string): string => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-server.registerTool(
+if (offered('read_channel')) server.registerTool(
   'read_channel',
   {
     description: 'Read recent messages of a channel (default: the current one), oldest first. Each line starts with the message id, for replyTo.',
@@ -129,7 +134,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+if (offered('open_ticket')) server.registerTool(
   'open_ticket',
   {
     description: 'Open a new ticket and its channel (PM only; the backend enforces this).',
@@ -142,7 +147,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+if (offered('declare_files')) server.registerTool(
   'declare_files',
   {
     description: 'Declare the files or directories (a trailing / means a directory) you will change in this ticket, before changing any. The backend holds the ticket when another running ticket touches the same files.',
@@ -160,7 +165,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+if (offered('open_draft_pr')) server.registerTool(
   'open_draft_pr',
   {
     description: 'Open the draft pull request for this ticket (PM only, after the spec gate). The backend pushes the branch and creates the PR; give a short description of the change.',
@@ -173,7 +178,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+if (offered('request_approval')) server.registerTool(
   'request_approval',
   {
     description: 'Ask the developer to allow a tool you need but are not allowed to use. Give the exact tool pattern (e.g. Bash(npm test:*)) and why. The grant applies to this channel once approved.',
@@ -186,7 +191,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
+if (offered('note_direct_task')) server.registerTool(
   'note_direct_task',
   {
     description: 'When the developer gives you a task directly in your own channel and you accept it, note it to the PM so the team stays informed. Give a one-line summary. Not for the PM.',

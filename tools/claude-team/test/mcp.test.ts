@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mcpConfigFor } from '../src/mcp/config.ts';
+import { teamTools } from '../src/claude/args.ts';
+import { loadPersonas } from '../src/personas.ts';
 
 const SERVER = fileURLToPath(new URL('../src/mcp/server.ts', import.meta.url));
 
@@ -52,15 +54,42 @@ async function withServer(
 }
 
 test('config points at server with env', () => {
-  const cfg = mcpConfigFor({ api: 'http://127.0.0.1:1', token: 't', persona: 'bartek', channel: 'dm-bartek', serverPath: '/x/server.ts' }) as any;
+  const cfg = mcpConfigFor({
+    api: 'http://127.0.0.1:1', token: 't', persona: 'bartek', channel: 'dm-bartek', serverPath: '/x/server.ts',
+    tools: ['mcp__team__post_message', 'mcp__team__declare_files'],
+  }) as any;
   assert.deepEqual(cfg, {
     mcpServers: {
       team: {
         command: process.execPath,
         args: ['/x/server.ts'],
-        env: { TEAM_API: 'http://127.0.0.1:1', TEAM_TOKEN: 't', TEAM_PERSONA: 'bartek', TEAM_CHANNEL: 'dm-bartek' },
+        env: {
+          TEAM_API: 'http://127.0.0.1:1', TEAM_TOKEN: 't', TEAM_PERSONA: 'bartek', TEAM_CHANNEL: 'dm-bartek',
+          TEAM_TOOLS: 'post_message,declare_files',
+        },
       },
     },
+  });
+});
+
+const ALL_TOOLS = ['declare_files', 'note_direct_task', 'open_draft_pr', 'open_ticket', 'post_message', 'propose_agreement', 'read_channel', 'request_approval'];
+
+test('the server offers only the tools in TEAM_TOOLS', async () => {
+  const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+  const qa = personas.find((p) => p.role === 'QA')!;
+  const env = (mcpConfigFor({ api: 'x', token: 't', persona: qa.id, channel: 'c', serverPath: 's', tools: teamTools(qa) }) as any)
+    .mcpServers.team.env as Record<string, string>;
+  await withServer(200, async (client) => {
+    const names = (await client.listTools()).tools.map((t) => t.name).sort();
+    assert.ok(!names.includes('declare_files'));
+    assert.ok(!names.includes('open_ticket'));
+    assert.deepEqual(names, teamTools(qa).map((t) => t.replace('mcp__team__', '')).sort());
+  }, undefined, {}, { env: { TEAM_TOOLS: env.TEAM_TOOLS! } });
+});
+
+test('without TEAM_TOOLS the server offers every tool', async () => {
+  await withServer(200, async (client) => {
+    assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), ALL_TOOLS);
   });
 });
 
