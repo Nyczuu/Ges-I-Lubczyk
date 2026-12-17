@@ -7,6 +7,7 @@ import type { TicketGit } from './git/ticket-git.ts';
 import { NotFound, type AgreementStore } from './state/agreements.ts';
 import type { ApprovalStore } from './state/approvals.ts';
 import type { ChannelLog } from './state/channels.ts';
+import type { FeedbackStore } from './state/feedback.ts';
 import { NoteStore } from './state/notes.ts';
 import type { OfferStore } from './state/offers.ts';
 import type { SessionMap } from './state/sessions.ts';
@@ -15,8 +16,9 @@ import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
 import { parsePersona } from './personas.ts';
 import { buildDigest } from './team/digest.ts';
+import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
 import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
-import type { Agreement, Approval, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
+import type { Agreement, Approval, FeedbackSession, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
 
@@ -28,6 +30,7 @@ export interface RouterDeps {
   approvals: ApprovalStore;
   tickets: TicketStore;
   offers: OfferStore;
+  feedback: FeedbackStore;
   /** Where installed plugins live (`~/.claude/plugins`); read for the skill catalog. */
   pluginsDir: string;
   /** Folder of the persona files; a hire writes `<personasDir>/<id>.md` there. */
@@ -58,19 +61,27 @@ export class Router {
   private inFlight = new Map<string, number>();
   private notes: NoteStore;
   private desk: TicketDesk;
+  private feedbackDesk: FeedbackDesk;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
     this.notes = new NoteStore(deps.notesFile);
-    this.desk = new TicketDesk({
+    const host = {
       deps,
-      post: (m) => this.post(m),
-      enqueue: (persona, channel, input) => this.enqueue(persona, channel, input),
-    });
+      post: (m: Omit<Message, 'id' | 'at'>) => this.post(m),
+      enqueue: (persona: Persona, channel: string, input: string) => this.enqueue(persona, channel, input),
+    };
+    this.desk = new TicketDesk(host);
+    this.feedbackDesk = new FeedbackDesk(host);
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
   send(channel: string, text: string, replyTo?: string): Message {
+    if (channel.startsWith('fb-')) {
+      const session = this.feedbackDesk.session(channel);
+      if (!session) throw new Error(`unknown channel: ${channel}`);
+      return this.feedbackDesk.developerMessage(session, text, replyTo);
+    }
     if (!channel.startsWith('dm-')) {
       const ticket = this.deps.tickets.get(channel);
       if (!ticket) throw new Error(`unknown channel: ${channel}`);
@@ -84,7 +95,38 @@ export class Router {
 
   /** A persona's post_message, from `/internal/messages`. */
   postTeam(author: string, channel: string, input: unknown): PostTeamResult {
+    if (channel.startsWith('fb-')) return this.feedbackDesk.postFeedback(author, channel, input);
     return this.desk.postTeam(author, channel, input);
+  }
+
+  /** The developer's feedback about a persona: opens a session with HR. Throws `NotFound`, or `Conflict` (no HR, HR itself, one already open). */
+  startFeedback(persona: string, text: string): FeedbackSession {
+    return this.feedbackDesk.start(persona, text);
+  }
+
+  feedbackSessions(): FeedbackSession[] {
+    return this.feedbackDesk.sessions();
+  }
+
+  feedbackSession(id: string): FeedbackSession | undefined {
+    return this.feedbackDesk.session(id);
+  }
+
+  /** HR's propose_change, from `/internal/proposals`. */
+  proposeChange(persona: string, channel: string, input: unknown): ProposeResult {
+    return this.feedbackDesk.propose(persona, channel, input);
+  }
+
+  /** HR's close_feedback, from `/internal/feedback-close`. */
+  closeFeedback(persona: string, channel: string, reason: unknown): CloseResult {
+    return this.feedbackDesk.close(persona, channel, reason);
+  }
+
+  /** Whether `persona` may read `channel` (its own direct channel, a ticket it is on, a session it is in, or what HR may see). */
+  canRead(persona: string, channel: string): boolean {
+    if (channel === `dm-${persona}`) return true;
+    if (this.deps.tickets.get(channel)?.members.includes(persona)) return true;
+    return this.feedbackDesk.canRead(persona, channel);
   }
 
   /** PM only; throws `Forbidden` otherwise. */
@@ -325,7 +367,11 @@ export class Router {
   private async turn(persona: Persona, channel: string, input: string, auto: boolean): Promise<void> {
     const d = this.deps;
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
+    const session = channel.startsWith('fb-') ? this.feedbackDesk.session(channel) : undefined;
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
+    if (session && !this.feedbackDesk.admit(persona, session.id)) return;
+    // Ticket and session channels keep a transcript: activity lines, and the final reply as activity.
+    const team = ticket !== undefined || session !== undefined;
     const cwd = ticket?.worktree ?? d.repoRoot;
     if (ticket?.worktree && !fs.existsSync(cwd)) {
       this.post({
@@ -348,6 +394,7 @@ export class Router {
     const exec = (text: string) => {
       // Counted when the run starts, in the same tick as admit(), so parallel turns cannot overshoot the cap.
       if (ticket) this.desk.countTurn(ticket.id);
+      if (session) this.feedbackDesk.countTurn(session.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,
@@ -364,7 +411,7 @@ export class Router {
           if (e.kind === 'init') d.sessions.markStarted(persona.id, channel);
           if (e.kind === 'activity') {
             d.emit({ type: 'activity', persona: persona.id, channel, text: e.text });
-            if (ticket) author('activity', e.text);
+            if (team) author('activity', e.text);
           }
         },
       });
@@ -379,7 +426,7 @@ export class Router {
       // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.
       for (const den of r.denials ?? []) {
         const line = `${persona.name} was denied ${den.tool}: ${den.input.slice(0, 120)}`;
-        if (ticket) author('activity', line);
+        if (team) author('activity', line);
         else author('system', line, 'system');
       }
       if (!r.ok && !r.sessionCreated) requeue();
@@ -391,7 +438,7 @@ export class Router {
       if (r.ok) {
         d.sessions.markStarted(persona.id, channel);
         // In a ticket the final reply is transcript only: everything that matters went through post_message.
-        if (ticket) author('activity', `${persona.name} finished: ${r.text.slice(0, 300)}`);
+        if (team) author('activity', `${persona.name} finished: ${r.text.slice(0, 300)}`);
         else author('text', r.text);
       } else {
         if (r.sessionCreated) d.sessions.markStarted(persona.id, channel);

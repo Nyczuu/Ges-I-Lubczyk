@@ -3,6 +3,7 @@ import { NotFound } from '../state/agreements.ts';
 import { inImplementation, isActive, nextTicketKey } from '../state/tickets.ts';
 import type { RouterDeps } from '../router.ts';
 import type { Message, Persona, Ticket } from '../types.ts';
+import { splitMention } from './mention.ts';
 import { renderForInput, validateTeamMessage } from './messages.ts';
 import { isCapCard, isOpenQuestionToYou } from './questions.ts';
 
@@ -49,8 +50,6 @@ const MAX_PATH = 300;
 const GATED_ROLES = ['Developer', 'QA'];
 const SPEC_DIR = 'Docs/Specs/';
 const READY_FOR_GATE = 'Ready for the spec gate';
-// `@ola`, `@Ola,` or `@ola:` at the start; the id is matched case-insensitively.
-const MENTION = /^@([a-z0-9][a-z0-9-]*)[,:]?(?:\s+|$)/i;
 
 /** Validates and normalises declared paths: `\` becomes `/`, a leading `./` goes; null when any entry is bad. */
 function normaliseFiles(input: unknown): string[] | null {
@@ -147,11 +146,10 @@ export class TicketDesk {
     if (question) {
       to = question.author;
     } else {
-      const m = MENTION.exec(text);
-      const id = m?.[1]!.toLowerCase();
-      if (m && id && this.persona(id)) {
-        to = id;
-        body = text.slice(m[0].length);
+      const m = splitMention(text, (id) => this.persona(id) !== undefined);
+      if (m) {
+        to = m.id;
+        body = m.body;
       }
     }
     const persona = this.persona(to);

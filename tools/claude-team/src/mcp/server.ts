@@ -246,4 +246,39 @@ if (offered('make_candidates')) server.registerTool(
   },
 );
 
+// Permissive on purpose: the backend validates against the persona's file and its error text is what HR needs to fix the card.
+if (offered('propose_change')) server.registerTool(
+  'propose_change',
+  {
+    description: 'End a feedback session with one change card for the developer: a knob edit, new Character or Duties text, or one agreement, with the situation, behaviour and impact that justify it. A new card replaces the previous one.',
+    inputSchema: {
+      edit: z.object({}).passthrough().describe('Knobs: { model?, effort?, traits?: { plan, selfReview, tests, asksWhen, turnsPerTask, maxActiveTickets } } with only the values that change.').optional(),
+      character: z.string().max(4000).describe('Full replacement text of the Character section.').optional(),
+      duties: z.string().max(4000).describe('Full replacement text of the Duties section.').optional(),
+      agreement: z.object({ rule: z.string(), why: z.string() }).passthrough().describe('One working agreement: rule and why (single lines, at most 300 characters).').optional(),
+      situation: z.string().describe('SBI: the concrete situation (single line, at most 300 characters).'),
+      behaviour: z.string().describe('SBI: what the persona did (single line, at most 300 characters).'),
+      impact: z.string().describe('SBI: what it caused (single line, at most 300 characters).'),
+    },
+  },
+  async (proposal) => {
+    const r = await callBackend('/internal/proposals', { method: 'POST', body: { persona, channel, proposal } });
+    if (!r.ok) return r.result;
+    return text('Posted the change card.');
+  },
+);
+
+if (offered('close_feedback')) server.registerTool(
+  'close_feedback',
+  {
+    description: 'End a feedback session without a change, when the feedback maps to no knob, section or agreement. Say why in one line; the developer sees it.',
+    inputSchema: { reason: field },
+  },
+  async ({ reason }) => {
+    const r = await callBackend('/internal/feedback-close', { method: 'POST', body: { persona, channel, reason } });
+    if (!r.ok) return r.result;
+    return text('Closed without a change.');
+  },
+);
+
 await server.connect(new StdioServerTransport());

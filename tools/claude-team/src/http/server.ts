@@ -43,6 +43,7 @@ const UUID = /^[0-9a-f-]{36}$/;
 const TICKET_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
 const TICKET_ID = /^[a-z][a-z0-9]*-\d{3,}$/;
 const MAX_TITLE = 120;
+const MAX_FEEDBACK = 1000;
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
 
@@ -95,9 +96,12 @@ export function createServer(deps: ServerDeps): http.Server {
   };
 
   const personaById = (id: string): Persona | undefined => deps.personas.find((p) => p.id === id);
-  /** A channel id is valid when it is `dm-<loaded persona>` or an existing ticket; checked before any log access. */
-  const channelExists = (channel: string): boolean =>
-    channel.startsWith('dm-') ? personaById(channel.slice(3)) !== undefined : ticketOf(channel) !== undefined;
+  /** A channel id is valid when it is `dm-<loaded persona>`, an existing ticket or a feedback session; checked before any log access. */
+  const channelExists = (channel: string): boolean => {
+    if (channel.startsWith('dm-')) return personaById(channel.slice(3)) !== undefined;
+    if (channel.startsWith('fb-')) return deps.router.feedbackSession(channel) !== undefined;
+    return ticketOf(channel) !== undefined;
+  };
   const ticketOf = (id: string): Ticket | undefined => (TICKET_ID.test(id) ? deps.tickets.get(id) : undefined);
   const object = (v: unknown): Record<string, unknown> => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'body must be an object');
@@ -241,7 +245,7 @@ export function createServer(deps: ServerDeps): http.Server {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
         if (!persona) throw new HttpError(400, 'unknown persona');
-        if (typeof b.channel !== 'string' || !ticketOf(b.channel)) throw new HttpError(400, 'unknown channel');
+        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel))) throw new HttpError(400, 'unknown channel');
         const r = deps.router.postTeam(persona.id, b.channel, b.message);
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 201, { message: r.message, escalated: r.escalated });
@@ -256,6 +260,22 @@ export function createServer(deps: ServerDeps): http.Server {
         if (!r.ok) return send(res, r.status, { error: r.error });
         // The key lets the MCP tool name this ticket in its hold message.
         return send(res, 200, { ...r, key: ticket.key });
+      }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'proposals') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const r = deps.router.proposeChange(persona.id, typeof b.channel === 'string' ? b.channel : '', b.proposal);
+        if (!r.ok) return send(res, r.status, { error: r.error });
+        return send(res, 201, { proposal: r.proposal });
+      }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'feedback-close') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const r = deps.router.closeFeedback(persona.id, typeof b.channel === 'string' ? b.channel : '', b.reason);
+        if (!r.ok) return send(res, r.status, { error: r.error });
+        return send(res, 200, { session: r.session });
       }
       if (method === 'GET' && seg.length === 2 && seg[1] === 'skills') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
@@ -289,8 +309,7 @@ export function createServer(deps: ServerDeps): http.Server {
         if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new HttpError(400, `limit must be an integer from 1 to ${MAX_LIMIT}`);
         const channel = seg[2]!;
         if (!channelExists(channel)) return send(res, 404, { error: 'unknown channel' });
-        const own = channel === `dm-${persona.id}`;
-        if (!own && !ticketOf(channel)?.members.includes(persona.id)) return send(res, 403, { error: 'not a member' });
+        if (!deps.router.canRead(persona.id, channel)) return send(res, 403, { error: 'not a member' });
         return send(res, 200, deps.log.list(channel).filter((m) => m.kind !== 'activity').slice(-limit));
       }
       if (method === 'POST' && seg.length === 2 && seg[1] === 'tickets') {
@@ -334,6 +353,15 @@ export function createServer(deps: ServerDeps): http.Server {
       return send(res, 200, deps.changes.list(seg[2]!));
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'tickets') return send(res, 200, deps.tickets.list());
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'feedback') return send(res, 200, deps.router.feedbackSessions());
+    if (method === 'POST' && seg.length === 2 && seg[1] === 'feedback') {
+      const b = object(await readBody(req));
+      if (typeof b.persona !== 'string' || !personaById(b.persona)) return send(res, 404, { error: 'unknown persona' });
+      if (typeof b.text !== 'string' || b.text.trim() === '' || b.text.length > MAX_FEEDBACK) {
+        throw new HttpError(400, `text must be 1 to ${MAX_FEEDBACK} characters`);
+      }
+      return send(res, 201, deps.router.startFeedback(b.persona, b.text));
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'runs') {
       const key = url.searchParams.get('ticket') ?? '';
       if (!TICKET_KEY.test(key)) throw new HttpError(400, 'ticket must be a ticket key such as GIL-12');
@@ -348,6 +376,11 @@ export function createServer(deps: ServerDeps): http.Server {
       const open: Message[] = [];
       for (const t of deps.tickets.list()) {
         const log = deps.log.list(t.id);
+        open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
+      }
+      for (const s of deps.router.feedbackSessions()) {
+        if (s.status !== 'open' && s.status !== 'proposed') continue;
+        const log = deps.log.list(s.id);
         open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
       }
       return send(res, 200, open);

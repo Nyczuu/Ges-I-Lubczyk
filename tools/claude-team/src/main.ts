@@ -15,6 +15,7 @@ import { loadPersonas } from './personas.ts';
 import { Router } from './router.ts';
 import { AgreementStore } from './state/agreements.ts';
 import { ApprovalStore } from './state/approvals.ts';
+import { FeedbackStore } from './state/feedback.ts';
 import { OfferStore } from './state/offers.ts';
 import { ChangeLog } from './state/changes.ts';
 import { ChannelLog } from './state/channels.ts';
@@ -91,12 +92,13 @@ const agreements = new AgreementStore(paths.memoryDir);
 const approvals = new ApprovalStore(paths.approvalsFile);
 const tickets = new TicketStore(paths.ticketsFile);
 const offers = new OfferStore(paths.offersFile);
+const feedback = new FeedbackStore(paths.feedbackFile);
 const pluginsDir = values['plugins-dir'] ? path.resolve(values['plugins-dir']) : path.join(os.homedir(), '.claude', 'plugins');
 const specsDir = path.join(repoRoot, 'Docs', 'Specs');
-// `DM` is reserved: a ticket channel id such as `dm-001` would collide with the `dm-<persona>` direct channels.
+// `DM` and `FB` are reserved: ids such as `dm-001` or `fb-001` would collide with the direct and feedback channels.
 const ticketPrefix = values['ticket-prefix'] ?? inferPrefix(specsDir) ?? 'T';
-if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ticketPrefix === 'DM') {
-  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM');
+if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ticketPrefix === 'DM' || ticketPrefix === 'FB') {
+  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM or FB');
   process.exit(1);
 }
 
@@ -110,7 +112,7 @@ const git = createTicketGit({
 let api = '';
 
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

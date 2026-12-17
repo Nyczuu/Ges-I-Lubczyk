@@ -72,7 +72,7 @@ test('config points at server with env', () => {
   });
 });
 
-const ALL_TOOLS = ['declare_files', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr', 'open_ticket', 'post_message', 'propose_agreement', 'read_channel', 'request_approval'];
+const ALL_TOOLS = ['close_feedback', 'declare_files', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr', 'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'read_channel', 'request_approval'];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
   const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
@@ -369,4 +369,34 @@ test('make_candidates and list_skills call the backend', async () => {
     assert.equal(r.isError, true);
     assert.equal(r.content[0].text, 'group: needs 2-3 candidates');
   }, undefined, { error: 'group: needs 2-3 candidates' });
+});
+
+test('propose_change and close_feedback call the backend', async () => {
+  const proposal = { agreement: { rule: 'r', why: 'w' }, situation: 's', behaviour: 'b', impact: 'i' };
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_change', arguments: proposal });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Posted the change card.');
+    assert.equal(seen.url, '/internal/proposals');
+    assert.equal(seen.token, 'tok');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', proposal });
+  }, undefined, { proposal: { id: 'p1' } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'propose_change', arguments: proposal });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'the edit changes nothing');
+  }, undefined, { error: 'the edit changes nothing' });
+
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'close_feedback', arguments: { reason: 'maps to no knob' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Closed without a change.');
+    assert.equal(seen.url, '/internal/feedback-close');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', reason: 'maps to no knob' });
+  });
+  await withServer(403, async (client) => {
+    const r: any = await client.callTool({ name: 'close_feedback', arguments: { reason: 'x' } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'only HR can close its own open feedback session');
+  }, undefined, { error: 'only HR can close its own open feedback session' });
 });

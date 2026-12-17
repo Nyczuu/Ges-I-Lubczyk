@@ -11,6 +11,7 @@ import { loadPersonas } from '../src/personas.ts';
 import { ChannelLog } from '../src/state/channels.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
+import { FeedbackStore } from '../src/state/feedback.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import { statePaths } from '../src/state/paths.ts';
@@ -285,7 +286,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
-    offers: new OfferStore(p.offersFile), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
+    offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -874,5 +875,70 @@ test('offers API lists pending, hires one, discards, 404s and 409s', async () =>
     assert.equal(gone.status, 200);
     assert.equal(((await gone.json()) as { status: string }).status, 'discarded');
     assert.equal(fs.existsSync(path.join(t.root, 'personas', 'qa-four.md')), false);
+  } finally { await t.close(); }
+});
+
+// ---- feedback sessions (slice 4b) ----
+
+test('feedback API starts, lists and rejects sessions', async () => {
+  const t = await setupTeam();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/feedback')).json(), []);
+    for (const text of ['', '   ', 'x'.repeat(1001), 5]) {
+      assert.equal((await t.call('POST', '/api/feedback', { persona: 'bartek', text })).status, 400, String(text).slice(0, 5));
+    }
+    assert.equal((await t.call('POST', '/api/feedback', { persona: 'nobody', text: 'hi' })).status, 404);
+    const ok = await t.call('POST', '/api/feedback', { persona: 'bartek', text: 'He skipped the review.' });
+    assert.equal(ok.status, 201);
+    const session = await ok.json() as { id: string; hr: string; persona: string };
+    assert.deepEqual([session.id, session.hr, session.persona], ['fb-001', 'hania', 'bartek']);
+    assert.equal((await t.call('POST', '/api/feedback', { persona: 'bartek', text: 'again' })).status, 409);
+    assert.equal((await t.call('POST', '/api/feedback', { persona: 'hania', text: 'about HR' })).status, 409);
+    assert.deepEqual(((await (await t.call('GET', '/api/feedback')).json()) as { id: string }[]).map((s) => s.id), ['fb-001']);
+
+    // The session channel is served and takes developer messages while open.
+    const msgs = await (await t.call('GET', '/api/channels/fb-001/messages')).json() as Message[];
+    assert.equal(msgs[0]!.text, 'He skipped the review.');
+    assert.equal((await t.call('POST', '/api/channels/fb-001/messages', { text: 'more' })).status, 202);
+    assert.equal((await t.call('GET', '/api/channels/fb-999/messages')).status, 404);
+  } finally { await t.close(); }
+});
+
+test('internal feedback routes: messages, proposals, close, reads and questions', async () => {
+  const t = await setupTeam();
+  try {
+    await t.call('POST', '/api/feedback', { persona: 'bartek', text: 'He skipped the review.' });
+    const post = (persona: string, message: unknown) => t.call('POST', '/internal/messages', { persona, channel: 'fb-001', message });
+    assert.equal((await post('kasia', { type: 'status', text: 'hi' })).status, 403);
+    assert.equal((await t.call('POST', '/internal/messages', { persona: 'hania', channel: 'fb-999', message: {} })).status, 400);
+    const ask = await post('hania', { type: 'question', to: 'you', text: 'Which day?', blocking: true });
+    assert.equal(ask.status, 201);
+    const askId = ((await ask.json()) as { message: { id: string } }).message.id;
+    const open = await (await t.call('GET', '/api/questions?status=open')).json() as { id: string }[];
+    assert.deepEqual(open.map((m) => m.id), [askId]);
+
+    // Reads: HR sees the subject's channels while the session is open.
+    const read = (persona: string, channel: string) => t.call('GET', `/internal/channels/${channel}?persona=${persona}`);
+    assert.equal((await read('hania', 'dm-bartek')).status, 200);
+    assert.equal((await read('hania', 'dm-kasia')).status, 403);
+    assert.equal((await read('bartek', 'fb-001')).status, 200);
+    assert.equal((await read('kasia', 'fb-001')).status, 403);
+
+    const proposal = { agreement: { rule: 'Run the build first', why: 'QA lost a day' }, situation: 's', behaviour: 'b', impact: 'i' };
+    const proposals = (persona: string, body: unknown) => t.call('POST', '/internal/proposals', { persona, channel: 'fb-001', proposal: body });
+    assert.equal((await proposals('bartek', proposal)).status, 403);
+    assert.equal((await proposals('hania', { situation: 's', behaviour: 'b', impact: 'i' })).status, 400);
+    const card = await proposals('hania', proposal);
+    assert.equal(card.status, 201);
+    assert.equal(((await card.json()) as { proposal: { status: string } }).proposal.status, 'pending');
+
+    const close = (persona: string, reason: unknown) => t.call('POST', '/internal/feedback-close', { persona, channel: 'fb-001', reason });
+    assert.equal((await close('bartek', 'x')).status, 403);
+    assert.equal((await close('hania', '')).status, 400);
+    assert.equal((await close('hania', 'maps to no knob')).status, 200);
+    assert.equal((await close('hania', 'again')).status, 403);
+    assert.equal((await read('hania', 'dm-bartek')).status, 403);
+    assert.equal((await t.call('POST', '/api/channels/fb-001/messages', { text: 'late' })).status, 409);
+    assert.deepEqual(await (await t.call('GET', '/api/questions?status=open')).json(), []);
   } finally { await t.close(); }
 });

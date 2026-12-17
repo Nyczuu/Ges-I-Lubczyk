@@ -9,6 +9,7 @@ import { ChannelLog } from '../src/state/channels.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
+import { FeedbackStore } from '../src/state/feedback.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
@@ -34,6 +35,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const approvals = new ApprovalStore(p.approvalsFile);
   const tickets = new TicketStore(p.ticketsFile);
   const offers = new OfferStore(p.offersFile);
+  const feedback = new FeedbackStore(p.feedbackFile);
   const events: TeamEvent[] = [];
   const calls: RunOptions[] = [];
   const run = async (o: RunOptions): Promise<RunResult> => {
@@ -51,14 +53,14 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     knownKeys: () => [],
   };
   const router = new Router({
-    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
+    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, approvals, tickets, offers, events, calls, p, root, git };
+  return { router, log, sessions, agreements, approvals, tickets, offers, feedback, events, calls, p, root, git };
 }
 
 test('queues turns per channel', async () => {
@@ -251,7 +253,7 @@ test('notes survive a router restart', async () => {
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
-    offers: first.offers, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
+    offers: first.offers, feedback: first.feedback, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -273,7 +275,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
-    tickets: first.tickets, offers: first.offers, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    tickets: first.tickets, offers: first.offers, feedback: first.feedback, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
@@ -1728,4 +1730,205 @@ test('discard closes the group', () => {
   assert.equal((s.events.filter((e) => e.type === 'offer').at(-1) as { group: { status: string } }).group.status, 'discarded');
   assert.throws(() => s.router.discardGroup(g.id), Conflict);
   assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
+});
+
+// ---- feedback sessions (slice 4b) ----
+
+const fbProposal = { agreement: { rule: 'Run the build before a handoff', why: 'a broken build reached QA' }, situation: 'FB ticket', behaviour: 'skipped the build', impact: 'QA lost a day' };
+
+function feedbackSetup(opts: { personas?: typeof personas } = {}) {
+  const s = setup(() => ({}), opts);
+  const session = s.router.startFeedback('bartek', 'He skipped the review.');
+  return { ...s, session };
+}
+
+test('starting a session posts the feedback and wakes HR', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  assert.deepEqual([s.session.id, s.session.key, s.session.persona, s.session.hr, s.session.status], ['fb-001', 'FB-001', 'bartek', 'hania', 'open']);
+  const first = s.log.list('fb-001')[0]!;
+  assert.deepEqual([first.author, first.kind, first.text, first.to], ['you', 'text', 'He skipped the review.', 'hania']);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls[0]!.input, '[FB-001 · feedback] Feedback about Bartek from the developer: He skipped the review.');
+  assert.ok(s.events.some((e) => e.type === 'feedback' && e.session.id === 'fb-001'));
+  assert.equal(s.feedback.get('fb-001')!.turnsUsed, 1);
+});
+
+test('one open session per persona', () => {
+  const s = feedbackSetup();
+  assert.throws(() => s.router.startFeedback('bartek', 'again'), Conflict);
+  assert.equal(s.log.list('fb-001').length, 1);
+  assert.equal(s.router.startFeedback('kasia', 'other').id, 'fb-002');
+});
+
+test('no HR persona, no session', () => {
+  const s = setup(() => ({}), { personas: personas.filter((p) => p.role !== 'HR') });
+  assert.throws(() => s.router.startFeedback('bartek', 'x'), (e) => e instanceof Conflict && e.message === 'hire an HR persona first');
+  assert.deepEqual(s.feedback.list(), []);
+  const t = setup(() => ({}));
+  assert.throws(() => t.router.startFeedback('hania', 'x'), Conflict);
+  assert.throws(() => t.router.startFeedback('nobody', 'x'), /nobody/);
+});
+
+test('developer messages go to HR unless @subject', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const a = s.router.send('fb-001', 'More context: it happened twice.');
+  const b = s.router.send('fb-001', '@bartek what happened?');
+  await s.router.idle();
+  assert.deepEqual([a.to, b.to, b.text], ['hania', 'bartek', 'what happened?']);
+  const inputs = s.calls.map((c) => c.input);
+  assert.ok(inputs.some((i) => i.startsWith(`[FB-001 · id ${a.id} · from the developer]\nMore context`)));
+  assert.ok(inputs.some((i) => i.startsWith(`[FB-001 · id ${b.id} · from the developer]\nwhat happened?`)));
+  s.router.closeFeedback('hania', 'fb-001', 'nothing to change');
+  assert.throws(() => s.router.send('fb-001', 'late'), Conflict);
+});
+
+test('HR and the subject talk through post_message; others are refused', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const before = s.calls.length;
+  const q = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: 'Which ticket was it?', blocking: true });
+  assert.ok(q.ok);
+  if (!q.ok) return;
+  await s.router.idle();
+  assert.equal(s.calls.length, before + 1);
+  assert.ok(s.calls.at(-1)!.input.startsWith(`[FB-001 · id ${q.message.id} · from Hania (HR) · question]`));
+  const a = s.router.postTeam('bartek', 'fb-001', { type: 'answer', replyTo: q.message.id, text: 'GIL-004.' });
+  assert.ok(a.ok);
+  await s.router.idle();
+  assert.equal(s.calls.length, before + 2);
+  const r = s.router.postTeam('kasia', 'fb-001', { type: 'status', text: 'hi' });
+  assert.deepEqual(r.ok ? null : r.status, 403);
+  const bad = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'kasia', text: 'x', blocking: false });
+  assert.deepEqual(bad.ok ? null : bad.status, 400);
+  assert.equal(s.log.list('fb-001').filter((m) => m.author === 'kasia').length, 0);
+  // A question to the developer is mirrored to HR's own channel.
+  const ask = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'you', text: 'Which day?', blocking: true });
+  assert.ok(ask.ok);
+  assert.ok(s.log.list('dm-hania').some((m) => m.kind === 'status' && m.text.startsWith('Hania asks you in FB-001: Which day?')));
+});
+
+test('a developer reply to an open question goes to the asker', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const ask = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'you', text: 'Which day?', blocking: true });
+  assert.ok(ask.ok);
+  if (!ask.ok) return;
+  const reply = s.router.send('fb-001', 'Monday', ask.message.id);
+  assert.equal(reply.to, 'hania');
+  await s.router.idle();
+  assert.ok(s.calls.at(-1)!.input.includes('the developer answered your question "Which day?"'));
+});
+
+test('the persona answers at most two rounds', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  for (let i = 1; i <= 2; i++) {
+    const q = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: `Q${i}`, blocking: true });
+    assert.ok(q.ok);
+    if (!q.ok) return;
+    assert.ok(s.router.postTeam('bartek', 'fb-001', { type: 'answer', replyTo: q.message.id, text: `A${i}` }).ok);
+  }
+  await s.router.idle();
+  const runs = s.calls.length;
+  const stored = s.log.list('fb-001').length;
+  const third = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: 'Q3', blocking: true });
+  assert.deepEqual(third, { ok: false, status: 403, error: 'two rounds are done; propose the change with propose_change or close with close_feedback' });
+  await s.router.idle();
+  assert.equal(s.calls.length, runs);
+  assert.equal(s.log.list('fb-001').length, stored);
+  // HR can still talk to the developer.
+  assert.ok(s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'you', text: 'Anything else?', blocking: false }).ok);
+});
+
+test('HR proposes a change card', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const r = s.router.proposeChange('hania', 'fb-001', fbProposal);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(s.feedback.pendingProposal(s.feedback.get('fb-001')!)?.id, r.proposal.id);
+  assert.equal(s.feedback.get('fb-001')!.status, 'proposed');
+  const card = s.log.list('fb-001').at(-1)!;
+  assert.deepEqual([card.author, card.kind, card.text, card.proposalId], ['hania', 'feedback', 'Change proposal for Bartek', r.proposal.id]);
+  const ev = s.events.findLast((e) => e.type === 'feedback') as { session: { status: string }; proposal?: { id: string } };
+  assert.deepEqual([ev.session.status, ev.proposal?.id], ['proposed', r.proposal.id]);
+  // Only HR, and only its own session.
+  const other = s.router.proposeChange('bartek', 'fb-001', fbProposal);
+  assert.deepEqual(other.ok ? null : other.status, 403);
+  assert.equal(s.router.proposeChange('hania', 'dm-hania', fbProposal).ok, false);
+  // A second card supersedes the first.
+  const again = s.router.proposeChange('hania', 'fb-001', fbProposal);
+  assert.ok(again.ok);
+  assert.equal(s.feedback.getProposal(r.proposal.id)!.status, 'superseded');
+});
+
+test('an invalid proposal posts nothing', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const stored = s.log.list('fb-001').length;
+  const r = s.router.proposeChange('hania', 'fb-001', { situation: 's', behaviour: 'b', impact: 'i' });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.ok ? null : r.status, 400);
+  assert.equal(s.log.list('fb-001').length, stored);
+  assert.equal(s.feedback.pendingProposal(s.feedback.get('fb-001')!), undefined);
+  assert.equal(s.feedback.get('fb-001')!.status, 'open');
+});
+
+test('HR closes without a change', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const p = s.router.proposeChange('hania', 'fb-001', fbProposal);
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  assert.equal(s.router.closeFeedback('bartek', 'fb-001', 'nope').ok, false);
+  assert.equal(s.router.closeFeedback('hania', 'fb-001', 'two\nlines').ok, false);
+  assert.equal(s.router.closeFeedback('hania', 'fb-001', '').ok, false);
+  const r = s.router.closeFeedback('hania', 'fb-001', 'it maps to no knob');
+  assert.ok(r.ok);
+  assert.equal(s.feedback.get('fb-001')!.status, 'closed');
+  assert.equal(s.feedback.getProposal(p.proposal.id)!.status, 'superseded');
+  const last = s.log.list('fb-001').at(-1)!;
+  assert.deepEqual([last.author, last.kind, last.text], ['system', 'status', 'No change: it maps to no knob']);
+  assert.equal((s.events.findLast((e) => e.type === 'feedback') as { session: { status: string } }).session.status, 'closed');
+  assert.deepEqual(s.router.closeFeedback('hania', 'fb-001', 'again').ok, false);
+  assert.equal(s.router.postTeam('bartek', 'fb-001', { type: 'status', text: 'late' }).ok, false);
+});
+
+test('HR reads only the subject persona\'s channels, only while the session is open', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const ticket = s.router.openTicket('piotr', 'A ticket');
+  const withBartek = s.router.openTicket('piotr', 'Another');
+  s.tickets.addMember(withBartek.id, 'bartek');
+  assert.equal(s.router.canRead('hania', 'dm-hania'), true);
+  assert.equal(s.router.canRead('hania', 'dm-bartek'), true);
+  assert.equal(s.router.canRead('hania', 'dm-kasia'), false);
+  assert.equal(s.router.canRead('hania', withBartek.id), true);
+  assert.equal(s.router.canRead('hania', ticket.id), false);
+  assert.equal(s.router.canRead('hania', 'fb-001'), true);
+  assert.equal(s.router.canRead('bartek', 'fb-001'), true);
+  assert.equal(s.router.canRead('kasia', 'fb-001'), false);
+  assert.equal(s.router.canRead('kasia', 'dm-bartek'), false);
+  assert.equal(s.router.canRead('bartek', 'dm-hania'), false);
+  s.router.closeFeedback('hania', 'fb-001', 'done');
+  assert.equal(s.router.canRead('hania', 'dm-bartek'), false);
+  assert.equal(s.router.canRead('hania', withBartek.id), false);
+  assert.equal(s.router.canRead('hania', 'dm-hania'), true);
+});
+
+test('the session stops at 16 turns', async () => {
+  const s = setup(() => ({}));
+  const session = s.router.startFeedback('bartek', 'x');
+  await s.router.idle();
+  for (let i = s.feedback.get(session.id)!.turnsUsed; i < 16; i++) s.feedback.countTurn(session.id);
+  const runs = s.calls.length;
+  s.router.send(session.id, 'one more');
+  s.router.send(session.id, '@bartek and you');
+  await s.router.idle();
+  assert.equal(s.calls.length, runs);
+  assert.equal(s.feedback.get(session.id)!.status, 'closed');
+  assert.equal(s.log.list(session.id).filter((m) => m.text === 'Feedback session closed: turn limit reached.').length, 1);
+  assert.equal(s.log.list(session.id).find((m) => m.text === 'Feedback session closed: turn limit reached.')!.kind, 'system');
 });
