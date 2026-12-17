@@ -52,8 +52,19 @@ export function Profile({ persona, agreements, stats, onMessage, onEdited }: Pro
     setChanges([]);
     setError('');
     setEffortDraft(null);
+  }, [persona.id]);
+
+  // Reload the log whenever the persona opens or its defaults or traits change, including from another tab.
+  const sig = JSON.stringify([persona.model, persona.effort, persona.traits]);
+  useEffect(() => {
     void loadChanges(persona.id);
-  }, [persona.id, loadChanges]);
+  }, [persona.id, sig, loadChanges]);
+
+  // The turns value last sent or shown; stops Enter followed by blur from sending the same edit twice.
+  const turnsSent = useRef(String(persona.traits.turnsPerTask));
+  useEffect(() => {
+    turnsSent.current = String(persona.traits.turnsPerTask);
+  }, [persona.id, persona.traits.turnsPerTask]);
 
   const edit = async (e: PersonaEdit): Promise<void> => {
     const id = persona.id;
@@ -62,10 +73,10 @@ export function Profile({ persona, agreements, stats, onMessage, onEdited }: Pro
       if (shown.current !== id) return;
       setError('');
       onEdited(view);
-      void loadChanges(id);
     } catch (err) {
       if (shown.current !== id) return;
       setError((err as Error).message);
+      turnsSent.current = String(persona.traits.turnsPerTask);
       setRev((r) => r + 1);
     } finally {
       if (shown.current === id) setEffortDraft(null);
@@ -77,7 +88,8 @@ export function Profile({ persona, agreements, stats, onMessage, onEdited }: Pro
   const effortShown = effortDraft ?? effortIdx;
   const maxActive = persona.traits.maxActiveTickets;
   const commitTurns = (el: HTMLInputElement): void => {
-    if (el.value === String(persona.traits.turnsPerTask)) return;
+    if (el.value === turnsSent.current) return;
+    turnsSent.current = el.value;
     void edit({ traits: { turnsPerTask: Number(el.value) } });
   };
 
@@ -150,7 +162,7 @@ export function Profile({ persona, agreements, stats, onMessage, onEdited }: Pro
         <div class="row">
           <label class="k" for="pf-turns">turns per task</label>
           <input
-            id="pf-turns" class="num" type="number" min={1} max={500} step={1} key={`turns-${rev}`}
+            id="pf-turns" class="num" type="number" min={1} max={500} step={1} key={`turns-${rev}-${persona.traits.turnsPerTask}`}
             defaultValue={persona.traits.turnsPerTask}
             onBlur={(e) => commitTurns(e.currentTarget)}
             onKeyDown={(e) => { if (e.key === 'Enter') commitTurns(e.currentTarget); }}
