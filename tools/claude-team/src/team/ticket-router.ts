@@ -293,6 +293,13 @@ export class TicketDesk {
     const t = this.existing(id);
     const card = this.openCapCard(id);
     if (t.status === 'stopped' && !card) throw new Conflict(`${t.key} is already stopped`);
+    // A held ticket loses its blocker link, and its overlap card is closed so it cannot get stuck open.
+    if (t.status === 'held') {
+      const log = this.d.log.list(id);
+      const overlapCard = log.findLast((m) => m.card === 'overlap' && isOpenQuestionToYou(m, log));
+      this.d.tickets.release(id);
+      if (overlapCard) this.system(id, 'system', 'Ticket stopped; overlap no longer pending.', overlapCard.id);
+    }
     const stopped = t.status === 'stopped' ? t : this.d.tickets.setStatus(id, 'stopped');
     this.system(id, 'status', 'Ticket stopped by the developer.', card);
     this.emitTicket(stopped);
@@ -320,6 +327,7 @@ export class TicketDesk {
     if (!persona || persona.role !== 'Developer' || !ticket.members.includes(author)) {
       return { ok: false, status: 403, error: `only a Developer on ${ticket.key} can declare files` };
     }
+    if (!isActive(ticket)) return { ok: false, status: 403, error: `${ticket.key} is not active` };
     if (ticket.gate !== 'approved') return { ok: false, status: 403, error: `the spec gate of ${ticket.key} is not approved yet` };
     const files = normaliseFiles(input);
     if (!files) {

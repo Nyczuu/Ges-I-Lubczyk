@@ -1170,4 +1170,35 @@ test('a blocker that hits its turn cap releases the held ticket', async () => {
   await s.router.idle();
   assert.equal(s.tickets.get('gil-001')!.status, 'stopped');
   assert.equal(s.tickets.get('gil-002')!.status, 'open');
+  assert.ok(s.log.list('gil-002').some((m) => m.text === 'Released: GIL-001 no longer blocks.'));
+  assert.ok(s.calls.some((c) => who(c) === 'bartek' && c.input.includes('[GIL-002 · team note] GIL-001 is done or stopped; GIL-002 is released. Continue.')));
+});
+
+test('declare_files is refused on a stopped ticket or one with a PR', () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.stopTicket('gil-002');
+  assert.deepEqual(s.router.declareFiles('bartek', 'gil-002', ['src/']), { ok: false, status: 403, error: 'GIL-002 is not active' });
+  assert.equal(s.tickets.get('gil-002')!.status, 'stopped');
+  s.router.openTicket('piotr', 'Third');
+  s.tickets.addMember('gil-003', 'bartek');
+  s.tickets.approveGate('gil-003');
+  s.tickets.setPr('gil-003', 'https://example.test/pr/1');
+  assert.deepEqual(s.router.declareFiles('bartek', 'gil-003', ['src/']), { ok: false, status: 403, error: 'GIL-003 is not active' });
+});
+
+test('stopping a held ticket closes its overlap card and clears the blocker', async () => {
+  const s = setup(() => ({}));
+  twoApproved(s);
+  s.router.declareFiles('bartek', 'gil-002', ['src/']);
+  const card = s.log.list('gil-002').find((m) => m.card === 'overlap')!;
+  const t = s.router.stopTicket('gil-002');
+  assert.equal(t.status, 'stopped');
+  assert.equal(s.tickets.get('gil-002')!.heldBy, undefined);
+  assert.ok(s.log.list('gil-002').some((m) => m.replyTo === card.id && m.text === 'Ticket stopped; overlap no longer pending.'));
+  s.router.continueTicket('gil-002');
+  assert.equal(s.tickets.get('gil-002')!.status, 'open');
+  assert.equal(s.tickets.get('gil-002')!.heldBy, undefined);
+  assert.throws(() => s.router.resolveOverlap('gil-002', 'parallel'), Conflict);
+  await s.router.idle();
 });
