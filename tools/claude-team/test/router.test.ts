@@ -27,6 +27,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
+  fs.mkdirSync(path.join(root, 'personas'));
   const log = new ChannelLog(p.channelsDir);
   const sessions = new SessionMap(p.sessionsFile);
   const agreements = new AgreementStore(p.memoryDir);
@@ -50,7 +51,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     knownKeys: () => [],
   };
   const router = new Router({
-    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, pluginsDir: path.join(root, 'plugins'),
+    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -250,7 +251,7 @@ test('notes survive a router restart', async () => {
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
-    offers: first.offers, pluginsDir: path.join(first.root, 'plugins'),
+    offers: first.offers, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -272,7 +273,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
-    tickets: first.tickets, offers: first.offers, pluginsDir: path.join(first.root, 'plugins'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    tickets: first.tickets, offers: first.offers, pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
@@ -1598,4 +1599,79 @@ test('invalid candidates post nothing', () => {
   assert.deepEqual(log.list('dm-hania'), []);
   assert.deepEqual(offers.pending(), []);
   assert.deepEqual(events, []);
+});
+
+function pendingGroup(s: ReturnType<typeof setup>) {
+  const r = s.router.makeCandidates('hania', 'dm-hania', group());
+  assert.ok(r.ok);
+  return r.ok ? r.group : (undefined as never);
+}
+
+test('hiring one candidate declines the rest and the hire can be messaged', async () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const g = pendingGroup(s);
+  const persona = s.router.hireCandidate(g.id, 'qa-two');
+  assert.equal(persona.id, 'qa-two');
+  assert.equal(persona.file, 'qa-two.md');
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), ['qa-two.md']);
+  const live = (s.router as unknown as { deps: { personas: { id: string }[] } }).deps.personas;
+  assert.ok(live.some((p) => p.id === 'qa-two'));
+  assert.deepEqual([s.offers.get(g.id)!.status, s.offers.get(g.id)!.hired], ['hired', 'qa-two']);
+  const ev = s.events.filter((e) => e.type === 'persona');
+  assert.equal(ev.length, 1);
+  const view = (ev[0] as unknown as { persona: Record<string, unknown> }).persona;
+  assert.equal(view.channel, 'dm-qa-two');
+  assert.equal('file' in view, false);
+  assert.equal(s.events.filter((e) => e.type === 'offer').at(-1) && (s.events.filter((e) => e.type === 'offer').at(-1) as { group: { status: string } }).group.status, 'hired');
+  assert.equal(
+    s.log.list('dm-hania').at(-1)!.text,
+    'Hired Zosia (QA). personas/qa-two.md is written; commit it to keep Zosia. Not hired: Basia.',
+  );
+  s.router.send('dm-qa-two', 'hi');
+  await s.router.idle();
+  const args = s.calls[0]!.args;
+  assert.equal(args[args.indexOf('--model') + 1], 'sonnet');
+});
+
+test('hire refuses an existing file', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const g = pendingGroup(s);
+  const file = path.join(s.root, 'personas', 'qa-two.md');
+  fs.writeFileSync(file, 'mine');
+  assert.throws(() => s.router.hireCandidate(g.id, 'qa-two'), (e) => e instanceof Conflict && /already exists/.test(e.message));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
+  assert.equal(s.offers.get(g.id)!.status, 'pending');
+});
+
+test('hiring a superseded or decided group, or a stranger, is a conflict', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const a = pendingGroup(s);
+  assert.throws(() => s.router.hireCandidate(a.id, 'nobody'), Conflict);
+  const b = pendingGroup(s);
+  assert.throws(() => s.router.hireCandidate(a.id, 'qa-two'), Conflict);
+  s.router.hireCandidate(b.id, 'qa-three');
+  assert.throws(() => s.router.hireCandidate(b.id, 'qa-two'), Conflict);
+  assert.throws(() => s.router.discardGroup(b.id), Conflict);
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), ['qa-three.md']);
+});
+
+test('hire re-validates the whole group: a taken id is a conflict', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const g = pendingGroup(s);
+  (s.router as unknown as { deps: { personas: unknown[] } }).deps.personas.push({ ...hania, id: 'qa-three', file: 'qa-three.md' });
+  assert.throws(() => s.router.hireCandidate(g.id, 'qa-two'), (e) => e instanceof Conflict && /offer is no longer valid: /.test(e.message));
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
+  assert.equal(s.offers.get(g.id)!.status, 'pending');
+});
+
+test('discard closes the group', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const g = pendingGroup(s);
+  const r = s.router.discardGroup(g.id);
+  assert.equal(r.status, 'discarded');
+  assert.equal(s.offers.get(g.id)!.status, 'discarded');
+  assert.equal(s.log.list('dm-hania').at(-1)!.text, 'Candidates for QA discarded.');
+  assert.equal((s.events.filter((e) => e.type === 'offer').at(-1) as { group: { status: string } }).group.status, 'discarded');
+  assert.throws(() => s.router.discardGroup(g.id), Conflict);
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
 });

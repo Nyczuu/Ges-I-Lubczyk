@@ -4,7 +4,7 @@ import { buildArgs } from './claude/args.ts';
 import type { runTurn } from './claude/runner.ts';
 import { buildSystemPrompt, compactInstruction } from './prompt.ts';
 import type { TicketGit } from './git/ticket-git.ts';
-import type { AgreementStore } from './state/agreements.ts';
+import { NotFound, type AgreementStore } from './state/agreements.ts';
 import type { ApprovalStore } from './state/approvals.ts';
 import type { ChannelLog } from './state/channels.ts';
 import { NoteStore } from './state/notes.ts';
@@ -12,9 +12,10 @@ import type { OfferStore } from './state/offers.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
-import { validateCandidates } from './hr/offer.ts';
+import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
+import { parsePersona } from './personas.ts';
 import { buildDigest } from './team/digest.ts';
-import { Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
+import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type { Agreement, Approval, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -29,6 +30,8 @@ export interface RouterDeps {
   offers: OfferStore;
   /** Where installed plugins live (`~/.claude/plugins`); read for the skill catalog. */
   pluginsDir: string;
+  /** Folder of the persona files; a hire writes `<personasDir>/<id>.md` there. */
+  personasDir: string;
   /** `<repo>/Docs/Specs`, read for ticket key allocation. */
   specsDir: string;
   ticketPrefix: string;
@@ -112,12 +115,7 @@ export class Router {
     if (!p || p.role !== 'HR' || channel !== `dm-${persona}`) {
       return { ok: false, status: 403, error: 'only HR can post candidates, in its own channel' };
     }
-    const existingIds = [
-      ...d.personas.map((x) => x.id),
-      // Drafts another HR channel has on the table are taken too; this channel's pending group is about to be superseded.
-      ...d.offers.pending().filter((g) => g.channel !== channel).flatMap((g) => g.candidates.map((c) => c.draft.id)),
-    ];
-    const v = validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }) });
+    const v = this.validateGroup(input, channel);
     if (!v.ok) return { ok: false, status: 400, error: v.errors.join('; ') };
     const request = [...d.log.list(channel)].reverse().find((m) => m.author === 'you')?.text.slice(0, 300) ?? '';
     const before = new Set(d.offers.pending().filter((g) => g.by === persona && g.channel === channel).map((g) => g.id));
@@ -129,6 +127,77 @@ export class Router {
       if (old) d.emit({ type: 'offer', group: old });
     }
     return { ok: true, group };
+  }
+
+  /** `validateCandidates` against the loaded personas and the drafts other HR channels have on the table. */
+  private validateGroup(input: unknown, channel: string): ReturnType<typeof validateCandidates> {
+    const d = this.deps;
+    const existingIds = [
+      ...d.personas.map((x) => x.id),
+      // Drafts another HR channel has on the table are taken too; this channel's pending group is about to be superseded.
+      ...d.offers.pending().filter((g) => g.channel !== channel).flatMap((g) => g.candidates.map((c) => c.draft.id)),
+    ];
+    return validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }) });
+  }
+
+  /**
+   * Hires one candidate of a pending group: writes `personas/<id>.md` (never overwriting), loads the persona into the
+   * live list, closes the group. The file is left uncommitted. Throws `Conflict` unless the group is pending, the
+   * candidate is in it, the group still validates and the file does not exist yet.
+   */
+  hireCandidate(groupId: string, draftId: string): Persona {
+    const d = this.deps;
+    const group = d.offers.get(groupId);
+    if (!group) throw new NotFound(groupId);
+    const chosen = group.status === 'pending' ? group.candidates.find((c) => c.draft.id === draftId) : undefined;
+    if (!chosen) throw new Conflict('the group is not pending or does not offer that candidate');
+    const v = this.validateGroup({ candidates: group.candidates.map((c) => ({ draft: c.draft, pitch: c.pitch, reasons: c.reasons })) }, group.channel);
+    if (!v.ok) throw new Conflict(`offer is no longer valid: ${v.errors.join('; ')}`);
+
+    const file = `${draftId}.md`;
+    const full = path.join(d.personasDir, file);
+    fs.mkdirSync(d.personasDir, { recursive: true });
+    try {
+      fs.writeFileSync(full, renderPersonaFile(chosen.draft), { flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new Conflict(`personas/${file} already exists`);
+      throw e;
+    }
+    let persona: Persona;
+    try {
+      persona = parsePersona(fs.readFileSync(full, 'utf8'), file);
+    } catch (e) {
+      fs.rmSync(full, { force: true });
+      throw new Error(`the rendered persona file did not parse: ${errText(e)}`);
+    }
+    d.personas.push(persona);
+    const decided = d.offers.decide(groupId, 'hired', draftId);
+    d.emit({ type: 'offer', group: decided });
+    const { file: _file, ...rest } = persona;
+    d.emit({ type: 'persona', persona: { ...rest, channel: `dm-${persona.id}` } as unknown as Persona });
+    const others = group.candidates.filter((c) => c !== chosen).map((c) => c.draft.name).join(', ');
+    this.post({
+      channel: group.channel, author: 'system', kind: 'status',
+      text: `Hired ${persona.name} (${persona.role}). personas/${file} is written; commit it to keep ${persona.name}. Not hired: ${others}.`,
+    });
+    return persona;
+  }
+
+  /** Groups still waiting for the developer. */
+  pendingOffers(): OfferGroup[] {
+    return this.deps.offers.pending();
+  }
+
+  /** Closes a pending group without hiring. Throws `Conflict` unless the group is pending. */
+  discardGroup(groupId: string): OfferGroup {
+    const d = this.deps;
+    const group = d.offers.get(groupId);
+    if (!group) throw new NotFound(groupId);
+    if (group.status !== 'pending') throw new Conflict(`the group is already ${group.status}`);
+    const decided = d.offers.decide(groupId, 'discarded');
+    d.emit({ type: 'offer', group: decided });
+    this.post({ channel: group.channel, author: 'system', kind: 'status', text: `Candidates for ${group.candidates[0]!.draft.role} discarded.` });
+    return decided;
   }
 
   /** HR's list_skills, from `/internal/skills`: the catalog entries matching `query`. */

@@ -392,6 +392,19 @@ export function createServer(deps: ServerDeps): http.Server {
         return send(res, 202, deps.router.send(channel, b.text, replyTo));
       }
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'offers') {
+      if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.router.pendingOffers());
+    }
+    if (method === 'POST' && seg.length === 3 && seg[1] === 'offers') {
+      if (!UUID.test(seg[2]!)) return send(res, 404, { error: 'unknown offer' });
+      const b = object(await readBody(req));
+      if (b.action !== 'hire' && b.action !== 'discard') throw new HttpError(400, 'action must be hire or discard');
+      if (b.action === 'discard') return send(res, 200, deps.router.discardGroup(seg[2]!));
+      if (typeof b.candidate !== 'string' || b.candidate === '') throw new HttpError(400, 'candidate must be a draft id');
+      const { file: _file, ...rest } = deps.router.hireCandidate(seg[2]!, b.candidate);
+      return send(res, 200, { ...rest, channel: `dm-${rest.id}` });
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'agreements') {
       if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
       return send(res, 200, deps.agreements.pending());

@@ -266,6 +266,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-team-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
+  fs.mkdirSync(path.join(root, 'personas'));
   const log = new ChannelLog(p.channelsDir);
   const agreements = new AgreementStore(p.memoryDir);
   const approvals = new ApprovalStore(p.approvalsFile);
@@ -284,7 +285,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
-    offers: new OfferStore(p.offersFile), pluginsDir: path.join(root, 'plugins'),
+    offers: new OfferStore(p.offersFile), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -820,5 +821,55 @@ test('internal offers are HR-only and post one card', async () => {
     const body = await ok.json() as { group: { id: string; candidates: unknown[] } };
     assert.equal(body.group.candidates.length, 2);
     assert.equal(t.log.list('dm-hania').at(-1)!.offerGroup, body.group.id);
+  } finally { await t.close(); }
+});
+
+test('offers API lists pending, hires one, discards, 404s and 409s', async () => {
+  const t = await setupTeam();
+  try {
+    const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
+    const cand = (id: string, name: string, use: string) => ({
+      draft: {
+        id, name, role: 'QA', model: 'sonnet', effort: 'medium', tools: ['Read'], uses: [use], traits,
+        compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
+      },
+      pitch: 'p', reasons: { [use]: 'needed' },
+    });
+    const make = async (a: string, b: string) => {
+      const r = await t.call('POST', '/internal/offers', { persona: 'hania', channel: 'dm-hania', candidates: [cand(a, 'Zosia', 'u-one'), cand(b, 'Basia', 'u-two')] });
+      assert.equal(r.status, 201);
+      return ((await r.json()) as { group: { id: string } }).group.id;
+    };
+    const id = await make('qa-two', 'qa-three');
+    assert.equal((await t.call('GET', '/api/offers')).status, 400);
+    const list = await (await t.call('GET', '/api/offers?status=pending')).json() as { id: string }[];
+    assert.deepEqual(list.map((g) => g.id), [id]);
+
+    const post = (gid: string, body: unknown) => t.call('POST', `/api/offers/${gid}`, body);
+    assert.equal((await post(id, { action: 'nope' })).status, 400);
+    assert.equal((await post(id, { action: 'hire' })).status, 400);
+    assert.equal((await post(id, { action: 'hire', candidate: 7 })).status, 400);
+    assert.equal((await post('00000000-0000-0000-0000-000000000000', { action: 'discard' })).status, 404);
+    assert.equal((await post('not-an-id', { action: 'discard' })).status, 404);
+    assert.equal((await post(id, { action: 'hire', candidate: 'stranger' })).status, 409);
+
+    const hired = await post(id, { action: 'hire', candidate: 'qa-two' });
+    assert.equal(hired.status, 200);
+    const view = await hired.json() as Record<string, unknown>;
+    assert.equal(view.id, 'qa-two');
+    assert.equal(view.channel, 'dm-qa-two');
+    assert.equal('file' in view, false);
+    assert.equal(fs.existsSync(path.join(t.root, 'personas', 'qa-two.md')), true);
+    const all = await (await t.call('GET', '/api/personas')).json() as { id: string }[];
+    assert.ok(all.some((p) => p.id === 'qa-two'));
+    assert.deepEqual(await (await t.call('GET', '/api/offers?status=pending')).json(), []);
+    assert.equal((await post(id, { action: 'hire', candidate: 'qa-three' })).status, 409);
+    assert.equal((await post(id, { action: 'discard' })).status, 409);
+
+    const id2 = await make('qa-four', 'qa-five');
+    const gone = await post(id2, { action: 'discard' });
+    assert.equal(gone.status, 200);
+    assert.equal(((await gone.json()) as { status: string }).status, 'discarded');
+    assert.equal(fs.existsSync(path.join(t.root, 'personas', 'qa-four.md')), false);
   } finally { await t.close(); }
 });

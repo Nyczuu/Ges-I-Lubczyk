@@ -110,7 +110,7 @@ const git = createTicketGit({
 let api = '';
 
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, pluginsDir, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, pluginsDir, personasDir, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,
