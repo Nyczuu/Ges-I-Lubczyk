@@ -89,28 +89,23 @@ Red flags that mean *stop and ask a human* are listed at the end of
 Every harness role (refinement, design, implementation, test check, review) applies these, whatever
 its brief carries:
 
-1. **The deviations in [`.harness/overrides.md`](.harness/overrides.md) are in force.** A shared rule
-   it replaces or disables is never a finding here. In particular, tests build entities inline
-   (`new Ingredient { ... }`) and through private `Create*` helpers on the test class; there is no
-   builder library and no `*.Tests.Unit` / `*.Tests.Integration` split (`TEST-2`, `TEST-6`,
-   [`framework/13-testing.md`](Docs/Architecture/framework/13-testing.md)).
+1. **The deviations in [`.harness/overrides.md`](.harness/overrides.md) are in force**, also when a
+   role runs without a brief: tests build entities inline and through private `Create*` helpers, with
+   no builder library and no Unit/Integration split ([`framework/13-testing.md`](Docs/Architecture/framework/13-testing.md)).
 2. **Skills:** load the skill each path above names for every area the change touches. The scope
    labels select most of them (`persistence` and `api` through the routers `database-standards-check`
    and `api-standards-enforcer`, the rest through `scope.skills` in
    [`.harness/config.yml`](.harness/config.yml)). The plugin-namespaced
    `northmill-engineering-harness:database-standards-check`, `:api-standards-enforcer` and
    `:testing-standards-check` (EF Core, Minimal API, TUnit/xUnit) are never loaded here.
-3. **Scope labels in nopCommerce shapes:** `persistence` = a `*Builder.cs` under `Data/Mapping`, a
-   migration, a service writing through `IRepository<T>`; `api` = an MVC controller, model, view or
-   `RouteProvider`. A `*CacheEventConsumer` alone is cache invalidation, not `events`.
-4. **Refinement and review also check
-   [`rules/06-technical-considerations.md`](Docs/Architecture/rules/06-technical-considerations.md)**,
-   the nopCommerce additions to the harness checklist.
-5. **Build and test** with the commands under [How to verify](#how-to-verify); there is no
+3. **Scope labels:** `scope.patterns` in [`.harness/config.yml`](.harness/config.yml) maps the
+   nopCommerce file shapes. Beyond them, a service writing through `IRepository<T>` is `persistence`,
+   and a `*CacheEventConsumer` alone is cache invalidation, not `events`.
+4. **Build and test** with the commands under [How to verify](#how-to-verify); there is no
    `test.ps1`. One plugin's tests:
    `dotnet test src/Tests/Nop.Tests --filter "FullyQualifiedName~Nop.Tests.Nop.Services.Tests.<Plugin>"`.
-6. **A Task's `Docs/Specs/<KEY>/` files travel in that Task's PR**, unlike other `Docs/*` changes.
-7. **Pull requests** go to the personal account's repository `Nyczuu/Ges-I-Lubczyk`; `gh` may default
+5. **A Task's `Docs/Specs/<KEY>/` files travel in that Task's PR**, unlike other `Docs/*` changes.
+6. **Pull requests** go to the personal account's repository `Nyczuu/Ges-I-Lubczyk`; `gh` may default
    to another account, so check the author before creating one.
 
 ## Harness and precedence

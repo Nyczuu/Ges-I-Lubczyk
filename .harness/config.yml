@@ -7,8 +7,8 @@ harness:
   # Skip the standards fetch when the cache is younger than this. 0 = always fetch.
   freshnessHours: 8
   # The plugin version and date this repo was last aligned to ($PIPELINE/references/repo-stamp.md).
-  syncedPluginVersion: 8.3.0-beta.1
-  syncedAt: 2026-12-16
+  syncedPluginVersion: 8.3.0-beta.2
+  syncedAt: 2026-12-17
   sources:
     commonDocs:
       repo: https://github.com/Northmill-Engineering/common-docs.git
@@ -45,10 +45,14 @@ release:
 # The nopCommerce skills under .claude/skills/, added to what each scope label selects
 # ($PIPELINE/references/task-scope.md §2). The persistence and api labels already reach them
 # through the shadowing routers database-standards-check and api-standards-enforcer. Plugins,
-# theming and deployment have no label of their own, and the api label's changed-file pattern
-# (app.Map*) never matches an MVC controller, so a missed api label is never added later: those
-# skills, and the admin-ui, localization and security checks, load for every Task. Each skill
-# says when it applies and is a no-op otherwise.
+# theming and deployment have no label of their own, so those skills, and the admin-ui,
+# localization and security checks, load for every Task. Each skill says when it applies and
+# is a no-op otherwise.
+# `patterns` adds the nopCommerce file shapes §2's changed-file patterns do not know (Linq2DB
+# builders, FluentMigrator migrations, MVC controllers, models, validators, views and route
+# providers, plain domain entities), so a later stage adds a label refinement missed. Events
+# has none: *EventConsumer.cs also matches the cache-invalidation consumers, which are not
+# events (AGENTS.md).
 scope:
   skills:
     all:
@@ -67,16 +71,29 @@ scope:
     events:
       before: [event-consumer-standards-check]
       after: [event-consumer-standards-check]
+  patterns:
+    domain:
+      - "src/Libraries/Nop.Core/Domain/**/*.cs"
+      - "src/Plugins/**/Domain/**/*.cs"
+    persistence:
+      - "src/**/Mapping/**/*Builder.cs"
+      - "src/**/Migrations/**/*.cs"
+    api:
+      - "src/**/Controllers/**/*Controller.cs"
+      - "src/**/Infrastructure/RouteProvider.cs"
+      - "src/Plugins/**/Models/**/*.cs"
+      - "src/Plugins/**/Validators/**/*.cs"
+      - "src/Plugins/**/Views/**/*.cshtml"
 
 architecture:
   # nopCommerce services perform the I/O through IRepository<T>; entities are plain records.
   profile: service-orchestrated
 
-# testing: no profile. The standards define only tunit | xunit; this repo tests with NUnit 4 +
-# AwesomeAssertions + Moq. The local testing-standards-check skill shadows the shared one and
-# Docs/Architecture/framework/13-testing.md is the mechanics document (.harness/overrides.md).
-# lint-config.py reports the missing axis; that finding is expected until the standards gain
-# an nunit profile.
+testing:
+  # custom: the standards define only tunit | xunit; this repo tests with NUnit 4 +
+  # AwesomeAssertions + Moq. The local testing-standards-check skill shadows the shared one and
+  # Docs/Architecture/framework/13-testing.md is the mechanics document (.harness/overrides.md).
+  profile: custom
 
 docs:
   root: Docs
@@ -90,5 +107,10 @@ optional:
   # auto | required | off
   superpowers: auto
   contextMode: auto
+
+# This repo's technical-considerations file, beside the plugin's checklist: refinement-verifier
+# checks the approach against it, reviewer the diff.
+refinement:
+  checklists: [Docs/Architecture/rules/06-technical-considerations.md]
 
 overrides: .harness/overrides.md
