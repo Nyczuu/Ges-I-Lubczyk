@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SettingsStore, watchSettings } from '../src/state/settings.ts';
+import { SettingsStore, overrideNotes, watchSettings } from '../src/state/settings.ts';
 import type { TeamEvent } from '../src/types.ts';
 
 const defaults = { compactAt: 0.8, ticketTurnCap: 60, sweepHours: 24 };
@@ -57,7 +57,8 @@ test('an unchanged value writes nothing and notifies nobody', () => {
   assert.equal(n, 1);
 });
 
-test('a bad settings file yields the defaults instead of crashing', () => {
+test('a bad settings file yields the defaults instead of crashing', (t) => {
+  t.mock.method(console, 'error', () => {});
   for (const body of ['{not json', '{"compactAt":5}', '[1,2]', 'null', '"x"', '{"compactAt":"0.7","bogus":1}']) {
     const f = file();
     fs.writeFileSync(f, body);
@@ -149,4 +150,68 @@ test('watchSettings emits before restarting, and a failed restart is logged, not
   s.set('sweepHours', 6);
   assert.deepEqual(order, ['start 24', 'emit', 'stop 24', 'start 6']);
   assert.deepEqual(logged, ['could not restart the scout sweep: boom']);
+});
+
+const eperm = (): never => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); };
+
+test('set refuses when the file cannot be read, and leaves it unchanged', (t) => {
+  const f = file();
+  fs.writeFileSync(f, '{"ticketTurnCap":99}');
+  const s = new SettingsStore(f, defaults);
+  t.mock.method(console, 'error', () => {});
+  const read = t.mock.method(fs, 'readFileSync', eperm);
+  let heard = 0;
+  s.onChange(() => heard++);
+  assert.throws(() => s.set('compactAt', 0.6), /EPERM/);
+  read.mock.restore();
+  assert.equal(fs.readFileSync(f, 'utf8'), '{"ticketTurnCap":99}');
+  assert.equal(heard, 0);
+});
+
+test('set moves a corrupt file aside with a log line, then writes', (t) => {
+  for (const body of ['{not json', '[1,2]', 'null']) {
+    const f = file();
+    fs.writeFileSync(f, body);
+    const err = t.mock.method(console, 'error', () => {});
+    new SettingsStore(f, defaults).set('compactAt', 0.6);
+    assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { compactAt: 0.6 }, body);
+    const aside = fs.readdirSync(path.dirname(f)).filter((n) => n.startsWith('settings.json.corrupt-'));
+    assert.equal(aside.length, 1, body);
+    assert.equal(fs.readFileSync(path.join(path.dirname(f), aside[0]!), 'utf8'), body);
+    assert.ok(err.mock.calls.some((c) => /settings\.json/.test(String(c.arguments[0])) && /moved aside/.test(String(c.arguments[0]))), body);
+    err.mock.restore();
+  }
+});
+
+test('get falls back to the defaults on a read or parse failure, logging once, and never throws', (t) => {
+  const f = file();
+  fs.writeFileSync(f, '{not json');
+  const s = new SettingsStore(f, defaults);
+  const err = t.mock.method(console, 'error', () => {});
+  assert.deepEqual(s.get(), defaults);
+  assert.deepEqual(s.get(), defaults);
+  assert.equal(err.mock.callCount(), 1);
+  assert.match(String(err.mock.calls[0]!.arguments[0]), /settings\.json/);
+  // A good read re-arms the log; a later read error logs again.
+  fs.writeFileSync(f, '{"compactAt":0.6}');
+  assert.equal(s.get().compactAt, 0.6);
+  const read = t.mock.method(fs, 'readFileSync', eperm);
+  assert.deepEqual(s.get(), defaults);
+  assert.deepEqual(s.get(), defaults);
+  read.mock.restore();
+  assert.equal(err.mock.callCount(), 2);
+  // A missing file is not a failure.
+  const quiet = new SettingsStore(file(), defaults);
+  assert.deepEqual(quiet.get(), defaults);
+  assert.equal(err.mock.callCount(), 2);
+});
+
+test('overrideNotes names each persisted value that differs from its flag', () => {
+  const f = file();
+  fs.writeFileSync(f, '{"compactAt":0.8,"ticketTurnCap":120,"sweepHours":24}');
+  assert.deepEqual(overrideNotes(new SettingsStore(f, { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 24 })), [
+    'settings.json overrides --compact-at (0.8 instead of 0.7)',
+    'settings.json overrides --ticket-turn-cap (120 instead of 60)',
+  ]);
+  assert.deepEqual(overrideNotes(new SettingsStore(file(), defaults)), []);
 });

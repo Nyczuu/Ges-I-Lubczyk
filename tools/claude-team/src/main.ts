@@ -20,7 +20,7 @@ import { FeedbackStore } from './state/feedback.ts';
 import { OfferStore } from './state/offers.ts';
 import { ScoutingStore } from './state/scouting.ts';
 import { SnapshotStore } from './state/snapshots.ts';
-import { SettingsStore, watchSettings } from './state/settings.ts';
+import { SettingsStore, overrideNotes, watchSettings } from './state/settings.ts';
 import { StatsStore } from './state/stats.ts';
 import { startSweep } from './scout/github.ts';
 import { realRunner } from './scout/run.ts';
@@ -144,6 +144,7 @@ let api = '';
 const changes = new ChangeLog(paths.memoryDir);
 // The flags are the defaults; a value the AI Engineer's tuning card applied overrides them, live.
 const settings = new SettingsStore(path.join(stateRoot, 'settings.json'), { compactAt, ticketTurnCap, sweepHours });
+for (const note of overrideNotes(settings)) console.error(`claude-team: ${note}`);
 const stats = new StatsStore(path.join(stateRoot, 'stats.json'));
 const aieCards = new AieCardStore(path.join(stateRoot, 'aie-cards.json'));
 const router = new Router({

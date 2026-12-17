@@ -1,5 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { TeamEvent, TeamSettings } from '../types.ts';
-import { readJson, writeJsonAtomic } from './atomic.ts';
+import { writeJsonAtomic } from './atomic.ts';
 
 /** The allowed range per key; `integer` keys reject fractions. */
 export const SETTING_RANGES: Record<keyof TeamSettings, { min: number; max: number; integer: boolean }> = {
@@ -18,6 +20,7 @@ export class SettingsStore {
   private file: string;
   private fallback: TeamSettings;
   private listeners: ((s: TeamSettings) => void)[] = [];
+  private warned = false;
   constructor(file: string, defaults: TeamSettings) {
     this.file = file;
     this.fallback = { ...defaults };
@@ -28,31 +31,59 @@ export class SettingsStore {
     return { ...this.fallback };
   }
 
-  /** The file's valid overrides only: a corrupt file, a non-object body, unknown keys and out-of-range values are ignored. */
-  private overrides(): Partial<TeamSettings> {
+  /**
+   * The file's valid overrides, read strictly: a missing file is `{}`, any other read error throws. Content that does
+   * not parse (invalid JSON, or JSON that is not an object) gives `{}` and `bad`, the reason. Unknown keys and
+   * out-of-range values are ignored.
+   */
+  private read(): { overrides: Partial<TeamSettings>; bad?: string } {
+    let text: string;
+    try {
+      text = fs.readFileSync(this.file, 'utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { overrides: {} };
+      throw e;
+    }
     let raw: unknown;
     try {
-      raw = readJson<unknown>(this.file, {});
-    } catch {
-      return {};
+      raw = JSON.parse(text);
+    } catch (e) {
+      return { overrides: {}, bad: `invalid JSON: ${e instanceof Error ? e.message : String(e)}` };
     }
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { overrides: {}, bad: 'not a JSON object' };
     const out: Partial<TeamSettings> = {};
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
     for (const key of Object.keys(SETTING_RANGES) as (keyof TeamSettings)[]) {
       const v = Object.hasOwn(raw, key) ? (raw as Record<string, unknown>)[key] : undefined;
       if (typeof v === 'number' && inRange(key, v)) out[key] = v;
     }
-    return out;
+    return { overrides: out };
   }
 
-  /** The file's overrides merged over the defaults. */
+  /** Logs one line per failure run: a good read re-arms it. */
+  private fallingBack(text: string): void {
+    if (!this.warned) console.error(`claude-team: ${text}; using the flag values`);
+    this.warned = true;
+  }
+
+  /** The file's overrides merged over the defaults. Never throws: a file it cannot read or parse gives the defaults (logged once). */
   get(): TeamSettings {
-    return { ...this.fallback, ...this.overrides() };
+    let r: { overrides: Partial<TeamSettings>; bad?: string };
+    try {
+      r = this.read();
+    } catch (e) {
+      this.fallingBack(`could not read ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
+      return { ...this.fallback };
+    }
+    if (r.bad) this.fallingBack(`${this.file} is unreadable (${r.bad})`);
+    else this.warned = false;
+    return { ...this.fallback, ...r.overrides };
   }
 
   /**
    * Validate against the range, persist, notify listeners and return the new settings. An unchanged value does
    * nothing. Only keys that were explicitly set are written, so every other key keeps following its default (flag).
+   * A file it cannot read makes it throw, so nothing overwrites it; a corrupt one is moved aside to
+   * `<file>.corrupt-<ms>` (logged) before the write.
    */
   set(key: keyof TeamSettings, value: number): TeamSettings {
     if (!Object.hasOwn(SETTING_RANGES, key)) throw new Error(`unknown setting: ${String(key)}`);
@@ -60,9 +91,15 @@ export class SettingsStore {
       const r = SETTING_RANGES[key];
       throw new Error(`${key} must be ${r.integer ? 'an integer ' : ''}between ${r.min} and ${r.max}`);
     }
-    const current = this.get();
+    const { overrides, bad } = this.read();
+    const current = { ...this.fallback, ...overrides };
     if (current[key] === value) return current;
-    writeJsonAtomic(this.file, { ...this.overrides(), [key]: value });
+    if (bad) {
+      const aside = `${this.file}.corrupt-${Date.now()}`;
+      console.error(`claude-team: ${this.file} is unreadable (${bad}); moved aside to ${path.basename(aside)}`);
+      fs.renameSync(this.file, aside);
+    }
+    writeJsonAtomic(this.file, { ...overrides, [key]: value });
     const next = { ...current, [key]: value };
     for (const l of this.listeners) {
       try { l({ ...next }); } catch { /* a listener's failure never undoes the change */ }
@@ -74,6 +111,17 @@ export class SettingsStore {
   onChange(listener: (s: TeamSettings) => void): void {
     this.listeners.push(listener);
   }
+}
+
+const FLAGS: Record<keyof TeamSettings, string> = { compactAt: 'compact-at', ticketTurnCap: 'ticket-turn-cap', sweepHours: 'sweep-hours' };
+
+/** One line for each persisted value that differs from its command-line flag, logged at startup. */
+export function overrideNotes(store: SettingsStore): string[] {
+  const now = store.get();
+  const flags = store.defaults();
+  return (Object.keys(FLAGS) as (keyof TeamSettings)[])
+    .filter((k) => now[k] !== flags[k])
+    .map((k) => `settings.json overrides --${FLAGS[k]} (${now[k]} instead of ${flags[k]})`);
 }
 
 /**
