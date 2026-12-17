@@ -72,7 +72,7 @@ test('config points at server with env', () => {
   });
 });
 
-const ALL_TOOLS = ['declare_files', 'note_direct_task', 'open_draft_pr', 'open_ticket', 'post_message', 'propose_agreement', 'read_channel', 'request_approval'];
+const ALL_TOOLS = ['declare_files', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr', 'open_ticket', 'post_message', 'propose_agreement', 'read_channel', 'request_approval'];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
   const personas = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
@@ -336,4 +336,37 @@ test('request_approval surfaces a backend rejection', async () => {
     const r: any = await client.callTool({ name: 'request_approval', arguments: { tool: 'bash(x)', why: 'w' } });
     assert.equal(r.isError, true);
   }, undefined, { error: 'tool must look like Bash or Bash(pattern)' });
+});
+
+test('make_candidates and list_skills call the backend', async () => {
+  const entry = { name: 'alpha', kind: 'skill', source: 'repo', description: 'Does alpha.' };
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'list_skills', arguments: { query: 'al pha' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'alpha (skill, repo): Does alpha.');
+    assert.equal(seen.url, '/internal/skills?persona=bartek&q=al%20pha');
+    assert.equal(seen.token, 'tok');
+  }, undefined, [entry]);
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'list_skills', arguments: {} });
+    assert.equal(r.content[0].text, 'No skills match.');
+    assert.equal(seen.url, '/internal/skills?persona=bartek&q=');
+  }, undefined, []);
+
+  const candidates = [{ draft: { id: 'a' }, pitch: 'p', reasons: { x: 'y' } }, { draft: { id: 'b' }, pitch: 'p', reasons: {} }];
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'make_candidates', arguments: { candidates } });
+    assert.notEqual(r.isError, true);
+    assert.equal(
+      r.content[0].text,
+      'Posted 2 candidates (group g1); the developer will hire one, ask for changes, or discard.\nCandidate 1 (a): uses "z" is not installed; install it or drop it',
+    );
+    assert.equal(seen.url, '/internal/offers');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', candidates });
+  }, undefined, { group: { id: 'g1', candidates: [{ draft: { id: 'a' }, warnings: ['uses "z" is not installed; install it or drop it'] }, { draft: { id: 'b' }, warnings: [] }] } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'make_candidates', arguments: { candidates } });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'group: needs 2-3 candidates');
+  }, undefined, { error: 'group: needs 2-3 candidates' });
 });

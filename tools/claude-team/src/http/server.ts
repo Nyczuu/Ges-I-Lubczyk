@@ -257,6 +257,20 @@ export function createServer(deps: ServerDeps): http.Server {
         // The key lets the MCP tool name this ticket in its hold message.
         return send(res, 200, { ...r, key: ticket.key });
       }
+      if (method === 'GET' && seg.length === 2 && seg[1] === 'skills') {
+        const persona = personaById(url.searchParams.get('persona') ?? '');
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        if (persona.role !== 'HR') throw new HttpError(403, 'only HR can search skills');
+        return send(res, 200, deps.router.skills(url.searchParams.get('q') ?? ''));
+      }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'offers') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const r = deps.router.makeCandidates(persona.id, typeof b.channel === 'string' ? b.channel : '', { candidates: b.candidates });
+        if (!r.ok) return send(res, r.status, { error: r.error });
+        return send(res, 201, { group: r.group });
+      }
       if (method === 'POST' && seg.length === 2 && seg[1] === 'pr') {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;

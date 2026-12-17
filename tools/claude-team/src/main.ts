@@ -15,6 +15,7 @@ import { loadPersonas } from './personas.ts';
 import { Router } from './router.ts';
 import { AgreementStore } from './state/agreements.ts';
 import { ApprovalStore } from './state/approvals.ts';
+import { OfferStore } from './state/offers.ts';
 import { ChangeLog } from './state/changes.ts';
 import { ChannelLog } from './state/channels.ts';
 import { repoId, statePaths } from './state/paths.ts';
@@ -38,6 +39,7 @@ const { values } = parseArgs({
     'pr-repo': { type: 'string' },
     'runs-dir': { type: 'string' },
     'personas-dir': { type: 'string' },
+    'plugins-dir': { type: 'string' },
   },
 });
 
@@ -88,6 +90,8 @@ const sessions = new SessionMap(paths.sessionsFile);
 const agreements = new AgreementStore(paths.memoryDir);
 const approvals = new ApprovalStore(paths.approvalsFile);
 const tickets = new TicketStore(paths.ticketsFile);
+const offers = new OfferStore(paths.offersFile);
+const pluginsDir = values['plugins-dir'] ? path.resolve(values['plugins-dir']) : path.join(os.homedir(), '.claude', 'plugins');
 const specsDir = path.join(repoRoot, 'Docs', 'Specs');
 // `DM` is reserved: a ticket channel id such as `dm-001` would collide with the `dm-<persona>` direct channels.
 const ticketPrefix = values['ticket-prefix'] ?? inferPrefix(specsDir) ?? 'T';
@@ -106,7 +110,7 @@ const git = createTicketGit({
 let api = '';
 
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, specsDir, ticketPrefix, ticketTurnCap,
+  personas, log, sessions, agreements, approvals, tickets, offers, pluginsDir, specsDir, ticketPrefix, ticketTurnCap,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

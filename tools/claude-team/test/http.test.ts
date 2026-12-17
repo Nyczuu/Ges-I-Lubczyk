@@ -11,6 +11,7 @@ import { loadPersonas } from '../src/personas.ts';
 import { ChannelLog } from '../src/state/channels.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
+import { OfferStore } from '../src/state/offers.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { createServer } from '../src/http/server.ts';
@@ -270,6 +271,8 @@ async function setupTeam(gitOverride?: TicketGit) {
   const approvals = new ApprovalStore(p.approvalsFile);
   const tickets = new TicketStore(p.ticketsFile);
   const emitter = new EventEmitter();
+  const hania = { ...realPersonas[0]!, id: 'hania', name: 'Hania', role: 'HR', file: 'hania.md' };
+  const personas = [...realPersonas, hania];
   const git: TicketGit = gitOverride ?? {
     create: (id) => {
       const worktree = path.join(root, 'worktrees', id);
@@ -281,6 +284,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
+    offers: new OfferStore(p.offersFile), pluginsDir: path.join(root, 'plugins'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
@@ -298,7 +302,7 @@ async function setupTeam(gitOverride?: TicketGit) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   const open = async (persona = 'piotr', title = 'A ticket') => (await (await call('POST', '/internal/tickets', { persona, title })).json()) as { id: string; key: string };
-  return { call, log, tickets, approvals, router, emitter, open, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
+  return { call, log, tickets, approvals, router, emitter, open, root, close: async () => { await router.idle(); server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); } };
 }
 
 test('lists tickets', async () => {
@@ -773,5 +777,48 @@ test('PATCH persona: unknown prototype key is 400, an unsupported file layout is
     assert.equal(bad.status, 422);
     assert.match(((await bad.json()) as { error: string }).error, /cannot edit traits\.plan: the persona file uses a layout this editor does not support/);
     assert.equal(fs.readFileSync(file, 'utf8'), flow);
+  } finally { await t.close(); }
+});
+
+test('list_skills is HR-only and searches the catalog', async () => {
+  const t = await setupTeam();
+  try {
+    const skill = path.join(t.root, '.claude', 'skills', 'alpha-check', 'SKILL.md');
+    fs.mkdirSync(path.dirname(skill), { recursive: true });
+    fs.writeFileSync(skill, '---\nname: alpha-check\ndescription: "Checks alpha things."\n---\nbody\n');
+    const get = (q: string, persona = 'hania') => t.call('GET', `/internal/skills?persona=${persona}&q=${encodeURIComponent(q)}`);
+    assert.equal((await get('alpha', 'bartek')).status, 403);
+    assert.equal((await get('alpha', 'nobody')).status, 400);
+    const r = await get('alpha');
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), [{ name: 'alpha-check', kind: 'skill', source: 'repo', description: 'Checks alpha things.' }]);
+    assert.deepEqual(await (await get('zzz-nothing')).json(), []);
+  } finally { await t.close(); }
+});
+
+test('internal offers are HR-only and post one card', async () => {
+  const t = await setupTeam();
+  try {
+    const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
+    const cand = (id: string, name: string, use: string) => ({
+      draft: {
+        id, name, role: 'QA', model: 'sonnet', effort: 'medium', tools: ['Read'], uses: [use], traits,
+        compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
+      },
+      pitch: 'p', reasons: { [use]: 'needed' },
+    });
+    const candidates = [cand('qa-two', 'Zosia', 'u-one'), cand('qa-three', 'Basia', 'u-two')];
+    const post = (persona: string, channel: string, body: unknown = candidates) => t.call('POST', '/internal/offers', { persona, channel, candidates: body });
+    assert.equal((await post('nobody', 'dm-hania')).status, 400);
+    assert.equal((await post('bartek', 'dm-bartek')).status, 403);
+    assert.equal((await post('hania', 'dm-bartek')).status, 403);
+    const bad = await post('hania', 'dm-hania', []);
+    assert.equal(bad.status, 400);
+    assert.match(((await bad.json()) as { error: string }).error, /needs 2-3 candidates/);
+    const ok = await post('hania', 'dm-hania');
+    assert.equal(ok.status, 201);
+    const body = await ok.json() as { group: { id: string; candidates: unknown[] } };
+    assert.equal(body.group.candidates.length, 2);
+    assert.equal(t.log.list('dm-hania').at(-1)!.offerGroup, body.group.id);
   } finally { await t.close(); }
 });

@@ -9,6 +9,7 @@ import { ChannelLog } from '../src/state/channels.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
+import { OfferStore } from '../src/state/offers.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
@@ -31,6 +32,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const agreements = new AgreementStore(p.memoryDir);
   const approvals = new ApprovalStore(p.approvalsFile);
   const tickets = new TicketStore(p.ticketsFile);
+  const offers = new OfferStore(p.offersFile);
   const events: TeamEvent[] = [];
   const calls: RunOptions[] = [];
   const run = async (o: RunOptions): Promise<RunResult> => {
@@ -48,14 +50,14 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     knownKeys: () => [],
   };
   const router = new Router({
-    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git,
+    personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, pluginsDir: path.join(root, 'plugins'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', ticketTurnCap: opts.turnCap ?? 60,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, compactAt: opts.compactAt ?? 0.7, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
-  return { router, log, sessions, agreements, approvals, tickets, events, calls, p, root, git };
+  return { router, log, sessions, agreements, approvals, tickets, offers, events, calls, p, root, git };
 }
 
 test('queues turns per channel', async () => {
@@ -248,6 +250,7 @@ test('notes survive a router restart', async () => {
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
+    offers: first.offers, pluginsDir: path.join(first.root, 'plugins'),
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
@@ -269,7 +272,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const calls: RunOptions[] = [];
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
-    tickets: first.tickets, specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
+    tickets: first.tickets, offers: first.offers, pluginsDir: path.join(first.root, 'plugins'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ticketTurnCap: 60,
     runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
@@ -1513,4 +1516,86 @@ test('a note for a ticket channel carries the ticket key; an unknown persona is 
   assert.ok(note);
   assert.ok(note.input.startsWith(`[${t.key} · team note] The developer approved Read`));
   assert.ok(!calls.some((c) => c.input.includes('ghost')));
+});
+
+const hania = { ...personas[0]!, id: 'hania', name: 'Hania', role: 'HR', file: 'hania.md' };
+const hela = { ...hania, id: 'hela', name: 'Hela', file: 'hela.md' };
+const hr = [...personas, hania, hela];
+const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
+const draft = (id: string, name: string, uses: string[]) => ({
+  id, name, role: 'QA', model: 'sonnet', effort: 'medium', tools: ['Read', 'Grep'], uses, traits,
+  compactFocus: { keep: ['critical paths'], drop: ['raw tool output'] },
+  character: 'Thinks in failure modes.', duties: 'Reviews tests. Handoff contract: to PM, the verdict.',
+});
+const cand = (d: ReturnType<typeof draft>) => ({ draft: d, pitch: 'differs', reasons: Object.fromEntries(d.uses.map((u) => [u, 'needed'])) });
+const group = (a = 'qa-two', b = 'qa-three') => ({
+  candidates: [cand(draft(a, 'Zosia', ['x-skill'])), cand(draft(b, 'Basia', ['y-skill']))],
+});
+
+test('only HR can make candidates, in its own channel', () => {
+  const { router, log, events } = setup(() => ({}), { personas: hr });
+  const nope = (who: string, channel: string) => {
+    const r = router.makeCandidates(who, channel, group());
+    assert.equal(r.ok, false);
+    return r.ok ? 0 : r.status;
+  };
+  assert.equal(nope('bartek', 'dm-bartek'), 403);
+  assert.equal(nope('hania', 'dm-bartek'), 403);
+  assert.equal(nope('hania', 'dm-hela'), 403);
+  assert.equal(events.some((e) => e.type === 'offer'), false);
+
+  router.send('dm-hania', 'x'.repeat(400));
+  router.send('dm-hania', 'need a second QA');
+  const r = router.makeCandidates('hania', 'dm-hania', group());
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(r.group.request, 'need a second QA');
+  assert.equal(r.group.status, 'pending');
+  assert.equal(r.group.candidates.length, 2);
+  const posted = log.list('dm-hania').at(-1)!;
+  assert.deepEqual([posted.kind, posted.author, posted.text, posted.offerGroup], ['offer', 'hania', '2 candidates for QA', r.group.id]);
+  assert.deepEqual(events.filter((e) => e.type === 'offer').map((e) => (e as { group: { id: string } }).group.id), [r.group.id]);
+});
+
+test('the request is the newest developer message cut to 300 chars, empty when none', () => {
+  const { router } = setup(() => ({}), { personas: hr });
+  const first = router.makeCandidates('hania', 'dm-hania', group());
+  assert.equal(first.ok && first.group.request, '');
+  router.send('dm-hania', 'y'.repeat(400));
+  const second = router.makeCandidates('hania', 'dm-hania', group('qa-four', 'qa-five'));
+  assert.equal(second.ok && second.group.request, 'y'.repeat(300));
+});
+
+test('a new group supersedes the previous one', () => {
+  const { router, offers, events } = setup(() => ({}), { personas: hr });
+  const a = router.makeCandidates('hania', 'dm-hania', group());
+  assert.ok(a.ok);
+  if (!a.ok) return;
+  // The same draft ids are fine: the first group is superseded.
+  const b = router.makeCandidates('hania', 'dm-hania', group());
+  assert.ok(b.ok);
+  if (!b.ok) return;
+  assert.equal(offers.get(a.group.id)!.status, 'superseded');
+  assert.equal(offers.get(b.group.id)!.status, 'pending');
+  const offerEvents = events.filter((e) => e.type === 'offer').map((e) => (e as { group: { id: string; status: string } }).group);
+  assert.deepEqual(offerEvents.map((g) => [g.id, g.status]), [
+    [a.group.id, 'pending'], [b.group.id, 'pending'], [a.group.id, 'superseded'],
+  ]);
+  // Another HR's pending draft ids are taken.
+  const other = router.makeCandidates('hela', 'dm-hela', group());
+  assert.equal(other.ok, false);
+  assert.match(other.ok ? '' : other.error, /already taken/);
+});
+
+test('invalid candidates post nothing', () => {
+  const { router, log, offers, events } = setup(() => ({}), { personas: hr });
+  const r = router.makeCandidates('hania', 'dm-hania', { candidates: [cand(draft('kasia', 'Zosia', ['x-skill']))] });
+  assert.equal(r.ok, false);
+  if (r.ok) return;
+  assert.equal(r.status, 400);
+  assert.match(r.error, /needs 2-3 candidates; /);
+  assert.match(r.error, /id "kasia" is already taken/);
+  assert.deepEqual(log.list('dm-hania'), []);
+  assert.deepEqual(offers.pending(), []);
+  assert.deepEqual(events, []);
 });

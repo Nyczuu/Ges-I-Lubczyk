@@ -204,4 +204,46 @@ if (offered('note_direct_task')) server.registerTool(
   },
 );
 
+if (offered('list_skills')) server.registerTool(
+  'list_skills',
+  {
+    description: 'Search the skills and agents a hired persona may name in `uses` (this repo\'s and every installed plugin\'s). Terms are matched against name and description. Returns one line per entry.',
+    inputSchema: { query: z.string().max(200).describe('Space-separated terms; omit to list the first entries.').optional() },
+  },
+  async ({ query }) => {
+    const r = await callBackend(`/internal/skills?persona=${encodeURIComponent(persona)}&q=${encodeURIComponent(query ?? '')}`, { method: 'GET' });
+    if (!r.ok) return r.result;
+    if (!Array.isArray(r.json)) return fail('Backend returned an unexpected response.');
+    const lines = r.json.map((e: any) => `${e.name} (${e.kind}, ${e.source}): ${e.description}`);
+    return text(lines.length > 0 ? lines.join('\n') : 'No skills match.');
+  },
+);
+
+// Permissive on purpose: the backend validates and its error text is what the persona needs to fix the group.
+const candidateShape = z.object({
+  draft: z.object({}).passthrough().describe('Persona: id (a-z0-9-), name, role, model (haiku|sonnet|opus), effort (low|medium|high|xhigh|max), tools[], uses[] (skills/agents/docs by name or path), traits {plan none|per-unit, selfReview none|checklist|full-reviewer, tests gates|edge-cases, asksWhen blocked|any-ambiguity, turnsPerTask 1-500, maxActiveTickets 1-20}, compactFocus {keep[], drop[]}, character, duties.'),
+  pitch: z.string().describe('One line: how this candidate differs from the others.'),
+  reasons: z.record(z.string(), z.string()).describe('One short reason per `uses` entry, keyed by the entry.'),
+});
+
+if (offered('make_candidates')) server.registerTool(
+  'make_candidates',
+  {
+    description: 'Post 2-3 candidate personas for one role as one card in your channel. They differ in skills and traits. The developer hires one, asks you for changes, or discards.',
+    inputSchema: { candidates: z.array(candidateShape).describe('2-3 candidates, same role, different id, name and skill set.') },
+  },
+  async ({ candidates }) => {
+    const r = await callBackend('/internal/offers', { method: 'POST', body: { persona, channel, candidates } });
+    if (!r.ok) return r.result;
+    const group = r.json?.group;
+    const lines = [`Posted ${candidates.length} candidates (group ${String(group?.id ?? '')}); the developer will hire one, ask for changes, or discard.`];
+    if (Array.isArray(group?.candidates)) {
+      group.candidates.forEach((c: any, i: number) => {
+        for (const w of Array.isArray(c?.warnings) ? c.warnings : []) lines.push(`Candidate ${i + 1} (${String(c?.draft?.id ?? '?')}): ${String(w)}`);
+      });
+    }
+    return text(lines.join('\n'));
+  },
+);
+
 await server.connect(new StdioServerTransport());

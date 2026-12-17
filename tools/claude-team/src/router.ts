@@ -8,11 +8,14 @@ import type { AgreementStore } from './state/agreements.ts';
 import type { ApprovalStore } from './state/approvals.ts';
 import type { ChannelLog } from './state/channels.ts';
 import { NoteStore } from './state/notes.ts';
+import type { OfferStore } from './state/offers.ts';
 import type { SessionMap } from './state/sessions.ts';
 import type { TicketStore } from './state/tickets.ts';
+import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
+import { validateCandidates } from './hr/offer.ts';
 import { buildDigest } from './team/digest.ts';
 import { Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
-import type { Agreement, Approval, Message, Persona, TeamEvent, Ticket } from './types.ts';
+import type { Agreement, Approval, Message, OfferGroup, Persona, SkillEntry, TeamEvent, Ticket } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
 
@@ -23,6 +26,9 @@ export interface RouterDeps {
   agreements: AgreementStore;
   approvals: ApprovalStore;
   tickets: TicketStore;
+  offers: OfferStore;
+  /** Where installed plugins live (`~/.claude/plugins`); read for the skill catalog. */
+  pluginsDir: string;
   /** `<repo>/Docs/Specs`, read for ticket key allocation. */
   specsDir: string;
   ticketPrefix: string;
@@ -96,6 +102,38 @@ export class Router {
   /** Approves the spec gate. Throws `Conflict` unless the ticket is ready for the gate with its gate card open. */
   approveGate(id: string): Ticket {
     return this.desk.approveGate(id);
+  }
+
+  /** HR's make_candidates, from `/internal/offers`: validates the group, stores it and posts one offer card. */
+  makeCandidates(persona: string, channel: string, input: unknown):
+    { ok: true; group: OfferGroup } | { ok: false; status: 400 | 403; error: string } {
+    const d = this.deps;
+    const p = d.personas.find((x) => x.id === persona);
+    if (!p || p.role !== 'HR' || channel !== `dm-${persona}`) {
+      return { ok: false, status: 403, error: 'only HR can post candidates, in its own channel' };
+    }
+    const existingIds = [
+      ...d.personas.map((x) => x.id),
+      // Drafts another HR channel has on the table are taken too; this channel's pending group is about to be superseded.
+      ...d.offers.pending().filter((g) => g.channel !== channel).flatMap((g) => g.candidates.map((c) => c.draft.id)),
+    ];
+    const v = validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }) });
+    if (!v.ok) return { ok: false, status: 400, error: v.errors.join('; ') };
+    const request = [...d.log.list(channel)].reverse().find((m) => m.author === 'you')?.text.slice(0, 300) ?? '';
+    const before = new Set(d.offers.pending().filter((g) => g.by === persona && g.channel === channel).map((g) => g.id));
+    const group = d.offers.create({ by: persona, channel, request, candidates: v.candidates });
+    this.post({ channel, author: persona, kind: 'offer', text: `${v.candidates.length} candidates for ${v.candidates[0]!.draft.role}`, offerGroup: group.id });
+    d.emit({ type: 'offer', group });
+    for (const id of before) {
+      const old = d.offers.get(id);
+      if (old) d.emit({ type: 'offer', group: old });
+    }
+    return { ok: true, group };
+  }
+
+  /** HR's list_skills, from `/internal/skills`: the catalog entries matching `query`. */
+  skills(query: string): SkillEntry[] {
+    return searchSkills(buildSkillCatalog({ repoRoot: this.deps.repoRoot, pluginsDir: this.deps.pluginsDir }), query);
   }
 
   /** A Developer's declare_files, from `/internal/files`. */

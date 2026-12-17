@@ -10,7 +10,7 @@ export interface ArgsInput {
   extraTools?: string[];
 }
 
-/** MCP tools every persona gets; the PM additionally opens tickets and its draft PR, and the Developer declares files. */
+/** MCP tools every persona gets; the PM additionally opens tickets and its draft PR, and the Developer declares files, and HR searches skills and posts candidates. */
 export function teamTools(p: Persona): string[] {
   return [
     'mcp__team__propose_agreement',
@@ -19,6 +19,7 @@ export function teamTools(p: Persona): string[] {
     'mcp__team__request_approval',
     ...(p.role === 'PM' ? ['mcp__team__open_ticket', 'mcp__team__open_draft_pr'] : ['mcp__team__note_direct_task']),
     ...(p.role === 'Developer' ? ['mcp__team__declare_files'] : []),
+    ...(p.role === 'HR' ? ['mcp__team__list_skills', 'mcp__team__make_candidates'] : []),
   ];
 }
 

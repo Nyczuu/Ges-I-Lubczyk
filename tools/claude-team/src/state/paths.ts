@@ -14,6 +14,7 @@ export interface StatePaths {
   sessionsFile: string;
   notesFile: string;
   approvalsFile: string;
+  offersFile: string;
   ticketsFile: string;
   memoryDir: string;
   runDir: string;
@@ -26,6 +27,7 @@ export function statePaths(root?: string): StatePaths {
     sessionsFile: path.join(base, 'sessions.json'),
     notesFile: path.join(base, 'notes.json'),
     approvalsFile: path.join(base, 'approvals.json'),
+    offersFile: path.join(base, 'offers.json'),
     ticketsFile: path.join(base, 'tickets.json'),
     memoryDir: path.join(base, 'memory'),
     runDir: path.join(base, 'run'),

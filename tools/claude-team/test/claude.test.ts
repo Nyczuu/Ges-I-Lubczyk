@@ -215,6 +215,9 @@ test('team tools by role', () => {
   assert.ok(!teamTools({ ...persona, role: 'PM' }).includes('mcp__team__note_direct_task'));
   for (const role of ['PO', 'TechLead', 'Architect', 'Developer', 'QA']) assert.ok(teamTools({ ...persona, role }).includes('mcp__team__note_direct_task'));
   for (const role of ['PM', 'Developer', 'QA']) assert.ok(teamTools({ ...persona, role }).includes('mcp__team__request_approval'));
+  assert.ok(teamTools({ ...persona, role: 'HR' }).includes('mcp__team__list_skills'));
+  assert.ok(teamTools({ ...persona, role: 'HR' }).includes('mcp__team__make_candidates'));
+  for (const role of ['PM', 'Developer', 'QA']) assert.ok(!teamTools({ ...persona, role }).includes('mcp__team__make_candidates'));
 });
 
 test('extraTools join --allowedTools and their stripped names join --tools', () => {
