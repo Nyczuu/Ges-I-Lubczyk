@@ -211,3 +211,15 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .offer .cand .pitch, .offer .cand .character { margin: 4px 0 0; }
 .offer .cand .skills li { margin-top: 4px; }
 .offer .cand .warn { color: var(--err); font-size: 12px; margin-top: 4px; }
+
+/* Change card (feedback sessions) */
+.change .fld .k { width: 76px; }
+.change .diffs { list-style: none; margin: 8px 0 0; padding: 0; }
+.change .textdiff { margin-top: 8px; display: grid; gap: 4px; }
+.change .textdiff .old, .change .textdiff .new { white-space: pre-wrap; padding: 6px 10px; background: var(--alt); border-radius: 8px; }
+.change .textdiff .old { color: var(--sub); }
+.change .agr { margin-top: 8px; }
+.list .st-word { margin-left: auto; color: var(--sub); font-size: 11px; }
+.pf textarea { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; background: var(--alt); border-radius: 8px; border: 0; resize: vertical; line-height: 1.5; }
+.pf .link { color: var(--main); text-align: left; }
+.pf .link:hover { text-decoration: underline; }

@@ -995,5 +995,10 @@ test('proposal API applies, drops, 404s and 409s', async () => {
     assert.match(((await broken.json()) as { error: string }).error, /^apply failed at sections: /);
     const list = await (await t.call('GET', '/api/feedback')).json() as { id: string; status: string }[];
     assert.equal(list.find((s) => s.id === 'fb-003')!.status, 'proposed');
+
+    // The pending list holds only the card still waiting on the developer.
+    assert.equal((await t.call('GET', '/api/feedback/proposals')).status, 400);
+    const waiting = await (await t.call('GET', '/api/feedback/proposals?status=pending')).json() as { id: string }[];
+    assert.deepEqual(waiting.map((x) => x.id), [third.proposal.id]);
   } finally { await t.close(); }
 });

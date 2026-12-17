@@ -1,12 +1,13 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import type { Message, OfferGroup } from '../../src/types.ts';
+import type { ChangeProposal, FeedbackSession, Message, OfferGroup } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, initialState, pendingApprovals, pendingOffers, personaStats, reduce, waitsOnYou } from './state.ts';
+import { feedMode, feedbackSessions, initialState, pendingApprovals, pendingOffers, pendingProposals, personaStats, reduce, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
 import { Board } from './components/Board.tsx';
+import type { ProposalAction } from './components/ChangeCard.tsx';
 import { Chat } from './components/Chat.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
@@ -35,16 +36,16 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers] = await Promise.all([
-        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(),
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals] = await Promise.all([
+        api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(),
       ]);
-      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id)];
+      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id)];
       const [lists, accepted] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
         Promise.all(personas.map((p) => api.accepted(p.id))),
       ]);
       const messages = Object.fromEntries(channels.map((c, i) => [c, lists[i]]));
-      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals, offers });
+      dispatch({ type: 'loaded', personas, messages, pending, accepted: accepted.flat(), tickets, questions, approvals, offers, feedback, proposals });
       setError('');
     } catch (e) {
       setError(`could not load: ${(e as Error).message}`);
@@ -65,14 +66,17 @@ function App() {
   }, [s.personas, channel, profileId]);
 
   const ticket = s.tickets[channel];
-  const chat = ticket ? undefined : s.personas.find((p) => p.channel === channel);
+  const session = ticket ? undefined : s.feedback[channel];
+  const chat = ticket || session ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
   const runsFor = s.tickets[runsTicket];
-  const openChannel = view === 'chats' && (chat || ticket) ? channel : '';
+  const openChannel = view === 'chats' && (chat || ticket || session) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
   const offers = useMemo(() => pendingOffers(s), [s.offers]);
+  const proposals = useMemo(() => pendingProposals(s), [s.proposals, s.feedback]);
+  const sessions = useMemo(() => feedbackSessions(s), [s.feedback]);
   const hr = s.personas.find((p) => p.role === 'HR');
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
@@ -191,6 +195,36 @@ function App() {
     }
   }, [hr, openChat]);
 
+  const decideProposal = useCallback(async (id: string, action: ProposalAction) => {
+    try {
+      // The WS `feedback` and `persona` events update state; nothing to apply here.
+      await api.decideProposal(id, action);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Decided elsewhere or its session ended: reload so the card drops its buttons.
+        setError(e.message);
+        void load();
+      } else {
+        // A 422 (the persona file layout cannot be edited) carries the step that failed; the card stays pending.
+        setError(`could not ${action}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
+  const startFeedback = useCallback(async (persona: string, text: string) => {
+    try {
+      const created = await api.startFeedback(persona, text);
+      setError('');
+      dispatch({ type: 'feedback', session: created });
+      openChat(created.id);
+    } catch (e) {
+      // Another tab may have opened the session: reload so the field turns into its link.
+      if (e instanceof ApiError && e.status === 409) void load();
+      throw e;
+    }
+  }, [load, openChat]);
+
   const send = useCallback(async (text: string, replyTo?: string) => {
     if (!openChannel) return;
     try {
@@ -233,13 +267,13 @@ function App() {
   const gate = useCallback(() => answerCard('approve', (id) => api.gate(id, 'approve')), [answerCard]);
   const overlap = useCallback((action: OverlapAction) => answerCard(action, (id) => api.overlap(id, action)), [answerCard]);
 
-  const working = ticket
-    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === ticket.id)
+  const working = ticket || session
+    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id))
     : chat !== undefined && s.status[chat.id]?.status === 'working' && s.status[chat.id]?.channel === chat.channel;
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && view !== 'board' && view !== 'runs' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
@@ -251,6 +285,8 @@ function App() {
           selected={view === 'team' ? `dm-${profileId}` : channel}
           onSelect={(p) => (view === 'team' ? setProfileId(p.id) : openChat(p.channel))}
           onSelectTicket={(t) => openChat(t.id)}
+          sessions={view === 'chats' ? sessions : []}
+          onSelectSession={(x: FeedbackSession) => openChat(x.id)}
           filterRef={filterRef}
         />
       )}
@@ -259,6 +295,8 @@ function App() {
           pending={s.pending}
           approvals={approvals}
           offers={offers}
+          proposals={proposals}
+          feedback={s.feedback}
           questions={s.questions}
           tickets={s.tickets}
           personas={s.personas}
@@ -267,6 +305,8 @@ function App() {
           onHire={hire}
           onDiscardOffer={discardOffer}
           onEditOffer={(g: OfferGroup) => openChat(g.channel)}
+          onDecideProposal={decideProposal}
+          onEditProposal={(p: ChangeProposal) => openChat(p.session)}
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
@@ -274,11 +314,12 @@ function App() {
       {view === 'runs' && (runsFor
         ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => (runsFrom.current === 'board' ? setView('board') : openChat(runsFor.id))} />
         : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}
-      {view === 'chats' && (chat || ticket) && (
+      {view === 'chats' && (chat || ticket || session) && (
         <Chat
           key={channel}
           persona={chat}
           ticket={ticket}
+          session={session}
           personas={s.personas}
           tickets={s.tickets}
           messages={s.messages[channel] ?? []}
@@ -289,6 +330,8 @@ function App() {
           agreements={s.agreements}
           approvals={s.approvals}
           offers={s.offers}
+          proposals={s.proposals}
+          feedback={s.feedback}
           loaded={s.loaded}
           openQuestions={openQuestions}
           focusId={focusId}
@@ -297,6 +340,7 @@ function App() {
           onDecideApproval={decideApproval}
           onHire={hire}
           onDiscardOffer={discardOffer}
+          onDecideProposal={decideProposal}
           onCap={cap}
           onGate={gate}
           onOverlap={overlap}
@@ -312,6 +356,9 @@ function App() {
           stats={personaStats(s, profile.id)}
           onMessage={() => openChat(profile.channel)}
           onClone={hr && hr.id !== profile.id ? () => void clone(profile.name, profile.role) : undefined}
+          onFeedback={hr && hr.id !== profile.id ? (text) => startFeedback(profile.id, text) : undefined}
+          session={sessions.find((x) => x.persona === profile.id && (x.status === 'open' || x.status === 'proposed'))}
+          onOpenSession={(id) => openChat(id)}
           onEdited={(p) => dispatch({ type: 'persona', persona: { ...p, file: '' } })}
         />
       )}

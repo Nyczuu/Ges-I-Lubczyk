@@ -1,7 +1,8 @@
-import type { Agreement, Approval, Message, OfferGroup, Ticket } from '../../../src/types.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../../../src/types.ts';
 import { isCapCard, time, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
+import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
 import { OfferGroupCard } from './OfferGroupCard.tsx';
 import { Icon } from './icons.tsx';
 
@@ -9,6 +10,9 @@ interface Props {
   pending: Agreement[];
   approvals: Approval[];
   offers: OfferGroup[];
+  /** Change cards waiting on the developer. */
+  proposals: ChangeProposal[];
+  feedback: Record<string, FeedbackSession>;
   questions: Message[];
   tickets: Record<string, Ticket>;
   personas: PersonaView[];
@@ -18,15 +22,18 @@ interface Props {
   onDiscardOffer: (groupId: string) => void | Promise<void>;
   /** Opens the channel of HR's group, where its composer is. */
   onEditOffer: (g: OfferGroup) => void;
+  onDecideProposal: (id: string, action: ProposalAction) => void | Promise<void>;
+  /** Opens the session channel of a change card, where its composer is. */
+  onEditProposal: (p: ChangeProposal) => void;
   onOpenQuestion: (q: Message) => void;
 }
 
 /** Needs you: pending agreements, then open questions grouped by ticket. */
-export function Inbox({ pending, approvals, offers, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onOpenQuestion }: Props) {
+export function Inbox({ pending, approvals, offers, proposals, feedback, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onOpenQuestion }: Props) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const groups = new Map<string, Message[]>();
   for (const q of questions) groups.set(q.channel, [...(groups.get(q.channel) ?? []), q]);
-  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && questions.length === 0;
+  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && questions.length === 0;
 
   return (
     <main class="chat inbox" aria-label="inbox">
@@ -67,6 +74,22 @@ export function Inbox({ pending, approvals, offers, questions, tickets, personas
                   <OfferGroupCard group={g} loaded onHire={onHire} onDiscard={onDiscardOffer} onEdit={() => onEditOffer(g)} />
                 </li>
               ))}
+            </ol>
+          </section>
+        )}
+        {proposals.length > 0 && (
+          <section aria-label="change cards">
+            <h2 class="h">change cards</h2>
+            <ol class="col" aria-live="polite">
+              {proposals.map((p) => {
+                const session = feedback[p.session];
+                const subject = personas.find((x) => x.id === session?.persona);
+                return (
+                  <li key={p.id}>
+                    <ChangeCard proposal={p} loaded subject={subject} source={`${session?.key ?? p.session} · ${subject?.name ?? ''}`} onDecide={onDecideProposal} onEdit={() => onEditProposal(p)} />
+                  </li>
+                );
+              })}
             </ol>
           </section>
         )}

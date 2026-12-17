@@ -354,6 +354,10 @@ export function createServer(deps: ServerDeps): http.Server {
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'tickets') return send(res, 200, deps.tickets.list());
     if (method === 'GET' && seg.length === 2 && seg[1] === 'feedback') return send(res, 200, deps.router.feedbackSessions());
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'feedback' && seg[2] === 'proposals') {
+      if (url.searchParams.get('status') !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.router.pendingProposals());
+    }
     if (method === 'POST' && seg.length === 2 && seg[1] === 'feedback') {
       const b = object(await readBody(req));
       if (typeof b.persona !== 'string' || !personaById(b.persona)) return send(res, 404, { error: 'unknown persona' });

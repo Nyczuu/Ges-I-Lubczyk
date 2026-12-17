@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Approval, Message, OfferGroup, Ticket } from '../../../src/types.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../../../src/types.ts';
 import { mirrorTicket, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
+import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
 import { Composer } from './Composer.tsx';
 import { OfferGroupCard } from './OfferGroupCard.tsx';
 import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
@@ -13,6 +14,8 @@ interface Props {
   persona?: PersonaView;
   /** The ticket of a ticket channel, or undefined in a direct channel. */
   ticket?: Ticket;
+  /** The session of a feedback channel (`fb-NNN`). */
+  session?: FeedbackSession;
   personas: PersonaView[];
   tickets: Record<string, Ticket>;
   messages: Message[];
@@ -24,6 +27,8 @@ interface Props {
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
   offers: Record<string, OfferGroup>;
+  proposals: Record<string, ChangeProposal>;
+  feedback: Record<string, FeedbackSession>;
   loaded: boolean;
   /** Ids of the open questions to the developer. */
   openQuestions: ReadonlySet<string>;
@@ -34,6 +39,7 @@ interface Props {
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
   onHire: (groupId: string, draftId: string) => void | Promise<void>;
   onDiscardOffer: (groupId: string) => void | Promise<void>;
+  onDecideProposal: (id: string, action: ProposalAction) => void | Promise<void>;
   onCap: (action: CapAction) => void;
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
@@ -41,6 +47,15 @@ interface Props {
   /** Observer runs of the open ticket, and how to open their details. */
   runs: number;
   onRuns: () => void;
+}
+
+function FeedbackCard({ m, personas, proposals, feedback, loaded, onDecide, onEdit }: {
+  m: Message; personas: PersonaView[]; proposals: Record<string, ChangeProposal>; feedback: Record<string, FeedbackSession>;
+  loaded: boolean; onDecide: Props['onDecideProposal']; onEdit: () => void;
+}) {
+  const proposal = m.proposalId ? proposals[m.proposalId] : undefined;
+  const subject = personas.find((p) => p.id === feedback[proposal?.session ?? m.channel]?.persona);
+  return <ChangeCard proposal={proposal} loaded={loaded} subject={subject} onDecide={onDecide} onEdit={onEdit} />;
 }
 
 function Author({ m, personas }: { m: Message; personas: PersonaView[] }) {
@@ -61,16 +76,19 @@ interface ItemProps {
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
   offers: Record<string, OfferGroup>;
+  proposals: Record<string, ChangeProposal>;
+  feedback: Record<string, FeedbackSession>;
   loaded: boolean;
   onDecide: Props['onDecide'];
   onDecideApproval: Props['onDecideApproval'];
   onHire: Props['onHire'];
   onDiscardOffer: Props['onDiscardOffer'];
+  onDecideProposal: Props['onDecideProposal'];
   onEdit: () => void;
   onOpenTicket: Props['onOpenTicket'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onEdit, onOpenTicket }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, proposals, feedback, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onDecideProposal, onEdit, onOpenTicket }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -93,6 +111,8 @@ function Item({ m, personas, tickets, agreements, approvals, offers, loaded, onD
         <ApprovalCard approval={m.approvalId ? approvals[m.approvalId] : undefined} fallbackText={m.text} onDecide={onDecideApproval} />
       ) : m.kind === 'offer' ? (
         <OfferGroupCard group={m.offerGroup ? offers[m.offerGroup] : undefined} loaded={loaded} onHire={onHire} onDiscard={onDiscardOffer} onEdit={onEdit} />
+      ) : m.kind === 'feedback' ? (
+        <FeedbackCard m={m} personas={personas} proposals={proposals} feedback={feedback} loaded={loaded} onDecide={onDecideProposal} onEdit={onEdit} />
       ) : (
         <div class="body">{m.text}</div>
       )}
@@ -101,11 +121,11 @@ function Item({ m, personas, tickets, agreements, approvals, offers, loaded, onD
 }
 
 export function Chat(props: Props) {
-  const { persona, ticket, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
+  const { persona, ticket, session, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
   const feed = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const channel = ticket?.id ?? persona?.channel ?? '';
+  const channel = ticket?.id ?? session?.id ?? persona?.channel ?? '';
   const shown = ticket ? visibleMessages(messages, mode) : messages;
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
 
@@ -133,12 +153,19 @@ export function Chat(props: Props) {
   };
 
   const pm = ticket ? nameOf(ticket.members[0] ?? '') : '';
-  const label = ticket ? `ticket ${ticket.key}` : `chat with ${persona?.name ?? ''}`;
+  const subjectName = session ? nameOf(session.persona) : '';
+  const label = ticket ? `ticket ${ticket.key}` : session ? `feedback ${session.key}` : `chat with ${persona?.name ?? ''}`;
 
   return (
     <main class="chat" aria-label={label} ref={root}>
       {ticket ? (
         <TicketHeader ticket={ticket} tickets={tickets} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} runs={props.runs} onRuns={props.onRuns} />
+      ) : session ? (
+        <header class="hd">
+          <h1>{session.key} · {subjectName}</h1>
+          <span class="sub">feedback with {nameOf(session.hr)}</span>
+          <span class="mono end">{working ? 'working' : session.status}</span>
+        </header>
       ) : (
         <header class="hd">
           <h1>{persona?.name}</h1>
@@ -162,18 +189,18 @@ export function Chat(props: Props) {
               onOverlap={props.onOverlap}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} proposals={props.proposals} feedback={props.feedback} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
           ))}
         </ol>
         {shown.length === 0 && (
-          <p class="empty">{ticket ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
+          <p class="empty">{ticket || session ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
         )}
       </div>
       {working && <div class="activity mono" aria-live="polite">{activity ?? 'working…'}</div>}
       <Composer
         key={channel}
-        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
-        hint={ticket ? `to ${pm} · @name to address someone` : undefined}
+        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : session ? `reply in ${session.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
+        hint={ticket ? `to ${pm} · @name to address someone` : session ? `to ${nameOf(session.hr)} · @name to address someone` : undefined}
         replyingTo={replyTo ? nameOf(replyTo.author) : undefined}
         onCancelReply={() => setReplyTo(null)}
         onSend={send}

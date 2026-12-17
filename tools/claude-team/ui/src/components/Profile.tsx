@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Change, Effort, PersonaEdit, Traits } from '../../../src/types.ts';
+import type { Agreement, Change, Effort, FeedbackSession, PersonaEdit, Traits } from '../../../src/types.ts';
 import { api } from '../api.ts';
 import type { PersonaStats, PersonaView } from '../state.ts';
 
@@ -13,6 +13,11 @@ interface Props {
   onClone?: () => void;
   /** Hands the persona the server returned after an edit to the UI state. */
   onEdited: (p: PersonaView) => void;
+  /** Starts a feedback session about this persona and opens it; rejects with the server's reason (409). Undefined when there is no HR persona or this is HR. */
+  onFeedback?: (text: string) => Promise<void>;
+  /** This persona's open feedback session, if any; the field is replaced by a link to it. */
+  session?: FeedbackSession;
+  onOpenSession: (id: string) => void;
 }
 
 type EnumTrait = 'plan' | 'selfReview' | 'tests' | 'asksWhen';
@@ -32,7 +37,10 @@ function day(at: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toLowerCase();
 }
 
-export function Profile({ persona, agreements, stats, onMessage, onClone, onEdited }: Props) {
+export function Profile({ persona, agreements, stats, onMessage, onClone, onEdited, onFeedback, session, onOpenSession }: Props) {
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackError, setFeedbackError] = useState('');
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
   const [error, setError] = useState('');
   /** Bumped after a rejected edit so uncontrolled inputs remount showing the persona's real value. */
@@ -54,10 +62,12 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
     setChanges([]);
     setError('');
     setEffortDraft(null);
+    setFeedbackText('');
+    setFeedbackError('');
   }, [persona.id]);
 
   // Reload the log whenever the persona opens or its defaults or traits change, including from another tab.
-  const sig = JSON.stringify([persona.model, persona.effort, persona.traits]);
+  const sig = JSON.stringify([persona.model, persona.effort, persona.traits, persona.character, persona.duties]);
   useEffect(() => {
     void loadChanges(persona.id);
   }, [persona.id, sig, loadChanges]);
@@ -82,6 +92,21 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
       setRev((r) => r + 1);
     } finally {
       if (shown.current === id) setEffortDraft(null);
+    }
+  };
+
+  const startFeedback = async (): Promise<void> => {
+    const id = persona.id;
+    const text = feedbackText.trim();
+    if (!onFeedback || !text || feedbackBusy) return;
+    setFeedbackBusy(true);
+    try {
+      await onFeedback(text);
+      if (shown.current === id) { setFeedbackText(''); setFeedbackError(''); }
+    } catch (err) {
+      if (shown.current === id) setFeedbackError((err as Error).message);
+    } finally {
+      setFeedbackBusy(false);
     }
   };
 
@@ -111,6 +136,28 @@ export function Profile({ persona, agreements, stats, onMessage, onClone, onEdit
           <span><b>{stats.agreements}</b> agreements</span>
         </div>
         {error && <p class="err" role="alert">{error}</p>}
+        {onFeedback && (
+          <>
+            <h2>feedback</h2>
+            {session ? (
+              <p>
+                <button type="button" class="link" onClick={() => onOpenSession(session.id)}>{session.key} is {session.status} · open the session</button>
+              </p>
+            ) : (
+              <>
+                <label class="k" for="pf-feedback">what should change about {persona.name}?</label>
+                <textarea
+                  id="pf-feedback" rows={3} maxLength={1000} value={feedbackText} placeholder="a situation, what they did, what it caused"
+                  onInput={(e) => setFeedbackText(e.currentTarget.value)}
+                />
+                {feedbackError && <p class="err" role="alert">{feedbackError}</p>}
+                <div class="btns">
+                  <button type="button" class="b" disabled={feedbackBusy || feedbackText.trim() === ''} onClick={() => void startFeedback()}>start feedback session</button>
+                </div>
+              </>
+            )}
+          </>
+        )}
         <h2>defaults</h2>
         <div class="row">
           <label class="k" for="pf-model">model</label>

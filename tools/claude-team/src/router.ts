@@ -113,6 +113,11 @@ export class Router {
     return this.feedbackDesk.sessions();
   }
 
+  /** Change cards waiting on the developer. */
+  pendingProposals(): ChangeProposal[] {
+    return this.feedbackDesk.pendingProposals();
+  }
+
   feedbackSession(id: string): FeedbackSession | undefined {
     return this.feedbackDesk.session(id);
   }

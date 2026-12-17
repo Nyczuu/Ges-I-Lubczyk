@@ -92,6 +92,11 @@ export class FeedbackStore {
     return this.read().proposals.find((x) => x.session === session.id && x.status === 'pending');
   }
 
+  /** Every proposal still waiting on the developer, oldest first. */
+  pendingProposals(): ChangeProposal[] {
+    return this.read().proposals.filter((x) => x.status === 'pending');
+  }
+
   decideProposal(id: string, status: 'applied' | 'dropped'): ChangeProposal {
     const d = this.read();
     const p = d.proposals.find((x) => x.id === id);

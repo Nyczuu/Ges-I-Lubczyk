@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { Agreement, Approval, Message, OfferGroup, Persona, Stage, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Stage, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -28,6 +28,10 @@ export interface UiState {
   approvals: Record<string, Approval>;
   /** Every candidate group the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
   offers: Record<string, OfferGroup>;
+  /** Every feedback session the UI has seen, by channel id (`fb-001`). */
+  feedback: Record<string, FeedbackSession>;
+  /** Every change card the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
+  proposals: Record<string, ChangeProposal>;
   /** True once the first `loaded` action has been applied, so a group missing from `offers` is known to be closed. */
   loaded: boolean;
   unread: Record<string, boolean>;
@@ -46,7 +50,7 @@ export type UiAction =
   | TeamEvent
   | {
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
-    tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[];
+    tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
   }
   | { type: 'pending'; pending: Agreement[] }
   | { type: 'approvals'; approvals: Approval[] }
@@ -55,7 +59,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -181,6 +185,25 @@ function withPendingOffers(known: Record<string, OfferGroup>, fetched: OfferGrou
   return { ...kept, ...now };
 }
 
+/** Change cards still waiting on the developer, oldest first. A card whose session is known to have ended no longer waits. */
+export function pendingProposals(s: UiState): ChangeProposal[] {
+  return Object.values(s.proposals)
+    .filter((p) => p.status === 'pending' && (s.feedback[p.session] === undefined || s.feedback[p.session]!.status === 'proposed'))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** The fetched list is every pending card: a known pending one missing from it was decided meanwhile. */
+function withPendingProposals(known: Record<string, ChangeProposal>, fetched: ChangeProposal[]): Record<string, ChangeProposal> {
+  const now = byId(fetched);
+  const kept = Object.fromEntries(Object.entries(known).filter(([id, p]) => p.status !== 'pending' || id in now));
+  return { ...kept, ...now };
+}
+
+/** Feedback sessions, newest first, for the channel list. */
+export function feedbackSessions(s: UiState): FeedbackSession[] {
+  return Object.values(s.feedback).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+}
+
 function byId<T extends { id: string }>(list: T[]): Record<string, T> {
   return Object.fromEntries(list.map((a) => [a.id, a]));
 }
@@ -205,6 +228,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
         approvals: withPending(s.approvals, e.approvals ?? []),
         offers: withPendingOffers(s.offers, e.offers ?? []),
+        feedback: { ...s.feedback, ...byId(e.feedback ?? []) },
+        proposals: withPendingProposals(s.proposals, e.proposals ?? []),
         loaded: true,
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
@@ -246,7 +271,11 @@ export function reduce(s: UiState, e: UiAction): UiState {
     case 'offer':
       return { ...s, offers: { ...s.offers, [e.group.id]: e.group } };
     case 'feedback':
-      return s; // handled in a later slice-4b task
+      return {
+        ...s,
+        feedback: { ...s.feedback, [e.session.id]: e.session },
+        proposals: e.proposal ? { ...s.proposals, [e.proposal.id]: e.proposal } : s.proposals,
+      };
     case 'persona': {
       // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;

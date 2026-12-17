@@ -298,6 +298,10 @@ export class FeedbackDesk {
     return this.d.feedback.list();
   }
 
+  pendingProposals(): ChangeProposal[] {
+    return this.d.feedback.pendingProposals();
+  }
+
   session(id: string): FeedbackSession | undefined {
     return this.d.feedback.get(id);
   }

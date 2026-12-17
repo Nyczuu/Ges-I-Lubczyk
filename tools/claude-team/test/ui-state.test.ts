@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardCards, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { Agreement, Approval, Message, OfferGroup, Ticket } from '../src/types.ts';
+import { boardCards, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingOffers, pendingProposals, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -282,6 +282,51 @@ test('a decided group leaves Needs you', () => {
   s = reduce(s, { type: 'offer', group: offerGroup('o2') });
   s = reduce(s, { type: 'offer', group: offerGroup('o2', 'superseded') });
   assert.deepEqual(pendingOffers(s), []);
+});
+
+const fbSession = (n: number, status: FeedbackSession['status'] = 'open', persona = 'bartek'): FeedbackSession => ({
+  id: `fb-00${n}`, key: `FB-00${n}`, persona, hr: 'hania', feedback: 'He skipped the review.', status, turnsUsed: 0, at: `2026-12-17T10:0${n}:00.000Z`,
+});
+const fbProposal = (id: string, session: string, status: ChangeProposal['status'] = 'pending'): ChangeProposal => ({
+  id, session, situation: 's', behaviour: 'b', impact: 'i', edit: { traits: { asksWhen: 'blocked' } }, status, at: '2026-12-17T10:05:00.000Z',
+});
+
+test('feedback events upsert sessions and proposals; pending proposals count in Needs you', () => {
+  let s = reduce(loaded(), { type: 'feedback', session: fbSession(1) });
+  assert.deepEqual(Object.keys(s.feedback), ['fb-001']);
+  assert.deepEqual(pendingProposals(s), []);
+  s = reduce(s, { type: 'feedback', session: fbSession(1, 'proposed'), proposal: fbProposal('p1', 'fb-001') });
+  s = reduce(s, { type: 'feedback', session: fbSession(1, 'proposed'), proposal: fbProposal('p1', 'fb-001') });
+  assert.equal(Object.keys(s.feedback).length, 1);
+  assert.equal(s.feedback['fb-001'].status, 'proposed');
+  assert.deepEqual(pendingProposals(s).map((p) => p.id), ['p1']);
+
+  // A reload takes the fetched pending list: p1 was decided while disconnected, p2 is new.
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [],
+    feedback: [fbSession(1, 'applied'), fbSession(2, 'proposed', 'kasia')], proposals: [fbProposal('p2', 'fb-002')],
+  });
+  assert.deepEqual(pendingProposals(s).map((p) => p.id), ['p2']);
+  assert.equal(s.feedback['fb-001'].status, 'applied');
+});
+
+test('a decided proposal leaves Needs you', () => {
+  let s = reduce(loaded(), { type: 'feedback', session: fbSession(1, 'proposed'), proposal: fbProposal('p1', 'fb-001') });
+  s = reduce(s, { type: 'feedback', session: fbSession(1, 'applied'), proposal: fbProposal('p1', 'fb-001', 'applied') });
+  assert.deepEqual(pendingProposals(s), []);
+  // It stays known so its inline card shows the outcome.
+  assert.equal(s.proposals.p1.status, 'applied');
+  s = reduce(s, { type: 'feedback', session: fbSession(2, 'proposed', 'kasia'), proposal: fbProposal('p2', 'fb-002') });
+  // A session closed without a card decision no longer waits, even if no event carried the superseded card.
+  s = reduce(s, { type: 'feedback', session: fbSession(2, 'closed', 'kasia') });
+  assert.deepEqual(pendingProposals(s), []);
+});
+
+test('feedback channels appear newest first', () => {
+  let s = reduce(loaded(), { type: 'feedback', session: fbSession(1) });
+  s = reduce(s, { type: 'feedback', session: fbSession(3, 'open', 'kasia') });
+  s = reduce(s, { type: 'feedback', session: fbSession(2, 'applied') });
+  assert.deepEqual(feedbackSessions(s).map((x) => x.id), ['fb-003', 'fb-002', 'fb-001']);
 });
 
 test('a persona event for a new id adds the persona and its channel', () => {

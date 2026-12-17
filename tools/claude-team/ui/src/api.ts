@@ -1,4 +1,4 @@
-import type { Agreement, Approval, Change, Message, OfferGroup, PersonaEdit, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Change, ChangeProposal, FeedbackSession, Message, OfferGroup, PersonaEdit, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -57,6 +57,13 @@ export const api = {
   /** Hires one candidate of a group; the WS `persona` and `offer` events update state. */
   hire: (groupId: string, draftId: string) => call<PersonaView>('POST', `/api/offers/${enc(groupId)}`, { action: 'hire', candidate: draftId }),
   discardOffer: (groupId: string) => call<OfferGroup>('POST', `/api/offers/${enc(groupId)}`, { action: 'discard' }),
+  feedback: () => call<FeedbackSession[]>('GET', '/api/feedback'),
+  /** Change cards waiting on the developer. */
+  proposals: () => call<ChangeProposal[]>('GET', '/api/feedback/proposals?status=pending'),
+  /** Opens a feedback session about a persona; 409 (with the server's reason) when one is open, there is no HR, or the persona is HR. */
+  startFeedback: (persona: string, text: string) => call<FeedbackSession>('POST', '/api/feedback', { persona, text }),
+  /** Applies or drops a change card; the WS `feedback` and `persona` events update state. 409 when it was decided already. */
+  decideProposal: (id: string, action: 'apply' | 'drop') => call<ChangeProposal>('POST', `/api/feedback/proposals/${enc(id)}`, { action }),
   /** Observer runs recorded for a ticket key. */
   runs: (key: string) => call<RunSummary[]>('GET', `/api/runs?ticket=${enc(key)}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${enc(id)}`),
