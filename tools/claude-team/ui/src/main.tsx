@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import type { Message } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { feedMode, initialState, pendingApprovals, reduce, waitsOnYou } from './state.ts';
+import { feedMode, initialState, pendingApprovals, personaStats, reduce, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -267,6 +267,9 @@ function App() {
         <Profile
           persona={profile}
           agreements={Object.values(s.agreements).filter((a) => a.persona === profile.id && a.status === 'accepted')}
+          stats={personaStats(s, profile.id)}
+          onMessage={() => openChat(profile.channel)}
+          onEdited={(p) => dispatch({ type: 'persona', persona: { ...p, file: '' } })}
         />
       )}
       {stale

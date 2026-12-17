@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardCards, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { boardCards, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, personaStats, reduce, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Agreement, Approval, Message, Ticket } from '../src/types.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -350,4 +350,34 @@ test('formatDuration', () => {
   assert.equal(formatDuration(184000), '3m 4s');
   assert.equal(formatDuration(3720000), '1h 2m');
   assert.equal(formatDuration(0), '0s');
+});
+
+test('persona event replaces the persona', () => {
+  let s = loaded();
+  const edited = { ...persona('bartek', 'Bartek'), model: 'sonnet', effort: 'max' as const };
+  const { channel: _channel, ...wire } = edited;
+  s = reduce(s, { type: 'persona', persona: { ...wire, file: 'bartek.md' } });
+  const b = s.personas.find((p) => p.id === 'bartek')!;
+  assert.equal(b.model, 'sonnet');
+  assert.equal(b.effort, 'max');
+  assert.equal(b.channel, 'dm-bartek');
+  assert.equal('file' in b, false);
+  assert.equal(s.personas.length, 2);
+  assert.equal(s.personas.find((p) => p.id === 'kasia')!.model, 'opus');
+});
+
+test('personaStats counts active tickets, PRs, asks and agreements', () => {
+  let s = loaded();
+  s = reduce(s, {
+    type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [agreement('a1', 'accepted'), agreement('a2', 'accepted')],
+    tickets: [
+      ticket({ id: 'gil-001', key: 'GIL-001' }),
+      ticket({ id: 'gil-002', key: 'GIL-002', status: 'stopped' }),
+      ticket({ id: 'gil-003', key: 'GIL-003', pr: 'https://github.com/x/y/pull/1' }),
+      ticket({ id: 'gil-004', key: 'GIL-004', members: ['ola', 'kasia'] }),
+    ],
+    questions: [question('q1'), question('q2', { author: 'kasia' }), question('q3', { channel: 'gil-001' })],
+  });
+  assert.deepEqual(personaStats(s, 'bartek'), { active: 1, withPr: 1, asks: 2, agreements: 2 });
+  assert.deepEqual(personaStats(s, 'kasia'), { active: 1, withPr: 0, asks: 1, agreements: 0 });
 });

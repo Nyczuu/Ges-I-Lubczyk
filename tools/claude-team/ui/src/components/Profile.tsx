@@ -1,46 +1,86 @@
-import type { Agreement, Traits } from '../../../src/types.ts';
-import type { PersonaView } from '../state.ts';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import type { Agreement, Change, Effort, PersonaEdit, Traits } from '../../../src/types.ts';
+import { api } from '../api.ts';
+import type { PersonaStats, PersonaView } from '../state.ts';
 
 interface Props {
   persona: PersonaView;
   agreements: Agreement[];
+  stats: PersonaStats;
+  /** Opens the persona's direct chat. */
+  onMessage: () => void;
+  /** Hands the persona the server returned after an edit to the UI state. */
+  onEdited: (p: PersonaView) => void;
 }
 
-type Options = { [K in keyof Traits]: { label: string; values: string[] } };
-
-const TRAITS: Options = {
+type EnumTrait = 'plan' | 'selfReview' | 'tests' | 'asksWhen';
+const TRAITS: { [K in EnumTrait]: { label: string; values: Traits[K][] } } = {
   plan: { label: 'plan', values: ['none', 'per-unit'] },
   selfReview: { label: 'self-review', values: ['none', 'checklist', 'full-reviewer'] },
   tests: { label: 'tests', values: ['gates', 'edge-cases'] },
   asksWhen: { label: 'asks you when', values: ['blocked', 'any-ambiguity'] },
-  turnsPerTask: { label: 'turns per task', values: [] },
-  maxActiveTickets: { label: 'active tickets', values: [] },
 };
+const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+const MODELS = ['haiku', 'sonnet', 'opus'];
 
 const pretty = (v: string): string => v.replace(/-/g, ' ');
-
-function Seg({ label, values, active }: { label: string; values: string[]; active: string }) {
-  const shown = values.length > 0 ? values : [active];
-  return (
-    <div class="row">
-      <span class="k">{label}</span>
-      <div class="seg" role="group" aria-label={label}>
-        {shown.map((v) => (
-          <span key={v} class={v === active ? 'on' : undefined} aria-current={v === active ? 'true' : undefined}>
-            {pretty(v)}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function day(at: string): string {
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toLowerCase();
 }
 
-export function Profile({ persona, agreements }: Props) {
+export function Profile({ persona, agreements, stats, onMessage, onEdited }: Props) {
+  const [changes, setChanges] = useState<Change[]>([]);
+  const [error, setError] = useState('');
+  /** Bumped after a rejected edit so uncontrolled inputs remount showing the persona's real value. */
+  const [rev, setRev] = useState(0);
+  const [effortDraft, setEffortDraft] = useState<number | null>(null);
+  const shown = useRef(persona.id);
+  shown.current = persona.id;
+
+  const loadChanges = useCallback(async (id: string) => {
+    try {
+      const list = await api.changes(id);
+      if (shown.current === id) setChanges(list);
+    } catch {
+      if (shown.current === id) setChanges([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    setChanges([]);
+    setError('');
+    setEffortDraft(null);
+    void loadChanges(persona.id);
+  }, [persona.id, loadChanges]);
+
+  const edit = async (e: PersonaEdit): Promise<void> => {
+    const id = persona.id;
+    try {
+      const view = await api.editPersona(id, e);
+      if (shown.current !== id) return;
+      setError('');
+      onEdited(view);
+      void loadChanges(id);
+    } catch (err) {
+      if (shown.current !== id) return;
+      setError((err as Error).message);
+      setRev((r) => r + 1);
+    } finally {
+      if (shown.current === id) setEffortDraft(null);
+    }
+  };
+
+  const models = MODELS.includes(persona.model) ? MODELS : [...MODELS, persona.model];
+  const effortIdx = Math.max(0, EFFORTS.indexOf(persona.effort));
+  const effortShown = effortDraft ?? effortIdx;
+  const maxActive = persona.traits.maxActiveTickets;
+  const commitTurns = (el: HTMLInputElement): void => {
+    if (el.value === String(persona.traits.turnsPerTask)) return;
+    void edit({ traits: { turnsPerTask: Number(el.value) } });
+  };
+
   return (
     <main class="pf" aria-label={`profile of ${persona.name}`}>
       <section>
@@ -48,13 +88,74 @@ export function Profile({ persona, agreements }: Props) {
           {persona.name}<span>{persona.role}</span>
         </h1>
         <p class="character">{persona.character}</p>
+        <div class="btns"><button type="button" class="b p" onClick={onMessage}>message</button></div>
+        <h2>stats</h2>
+        <div class="stats">
+          <span><b>{stats.active}</b> active</span>
+          <span><b>{stats.withPr}</b> draft prs</span>
+          <span><b>{stats.asks}</b> asks waiting</span>
+          <span><b>{stats.agreements}</b> agreements</span>
+        </div>
+        {error && <p class="err" role="alert">{error}</p>}
         <h2>defaults</h2>
-        <div class="row"><span class="k">model</span><span class="val">{persona.model}</span></div>
-        <Seg label="effort" values={['low', 'medium', 'high', 'xhigh', 'max']} active={persona.effort} />
+        <div class="row">
+          <label class="k" for="pf-model">model</label>
+          <select
+            id="pf-model" key={`model-${rev}`} value={persona.model}
+            onChange={(e) => void edit({ model: e.currentTarget.value })}
+          >
+            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </div>
+        <div class="row">
+          <label class="k" for="pf-effort">effort</label>
+          <input
+            id="pf-effort" type="range" min={0} max={4} step={1} key={`effort-${rev}`}
+            value={effortShown} aria-valuetext={EFFORTS[effortShown]}
+            onInput={(e) => setEffortDraft(Number(e.currentTarget.value))}
+            onChange={(e) => void edit({ effort: EFFORTS[Number(e.currentTarget.value)] })}
+          />
+          <span class="val">{EFFORTS[effortShown]}</span>
+        </div>
+        <div class="row">
+          <span class="k" id="pf-active">active tickets</span>
+          <div class="step" role="group" aria-labelledby="pf-active">
+            <button
+              type="button" class="b g sm" aria-label="fewer active tickets"
+              onClick={() => void edit({ traits: { maxActiveTickets: maxActive - 1 } })}
+              disabled={maxActive <= 1}
+            >−</button>
+            <span class="val" aria-live="polite">{maxActive}</span>
+            <button
+              type="button" class="b g sm" aria-label="more active tickets"
+              onClick={() => void edit({ traits: { maxActiveTickets: maxActive + 1 } })}
+              disabled={maxActive >= 20}
+            >+</button>
+          </div>
+        </div>
         <h2>traits</h2>
-        {(Object.keys(TRAITS) as (keyof Traits)[]).map((k) => (
-          <Seg key={k} label={TRAITS[k].label} values={TRAITS[k].values} active={String(persona.traits[k])} />
+        {(Object.keys(TRAITS) as EnumTrait[]).map((k) => (
+          <div class="row" key={k}>
+            <span class="k" id={`pf-${k}`}>{TRAITS[k].label}</span>
+            <div class="seg" role="group" aria-labelledby={`pf-${k}`}>
+              {TRAITS[k].values.map((v) => (
+                <button
+                  type="button" key={v} aria-pressed={v === persona.traits[k]}
+                  onClick={() => { if (v !== persona.traits[k]) void edit({ traits: { [k]: v } }); }}
+                >{pretty(v)}</button>
+              ))}
+            </div>
+          </div>
         ))}
+        <div class="row">
+          <label class="k" for="pf-turns">turns per task</label>
+          <input
+            id="pf-turns" class="num" type="number" min={1} max={500} step={1} key={`turns-${rev}`}
+            defaultValue={persona.traits.turnsPerTask}
+            onBlur={(e) => commitTurns(e.currentTarget)}
+            onKeyDown={(e) => { if (e.key === 'Enter') commitTurns(e.currentTarget); }}
+          />
+        </div>
       </section>
       <section>
         <h2>agreements · {agreements.length}</h2>
@@ -68,6 +169,20 @@ export function Profile({ persona, agreements }: Props) {
             </li>
           ))}
         </ul>
+        <h2>change log · {changes.length}</h2>
+        {changes.length === 0 && <p class="empty">no changes yet.</p>}
+        <ul>
+          {changes.map((c, i) => (
+            <li key={`${c.at}-${c.field}-${i}`} class="ag">
+              <div>{c.field}: <span class="mono">{c.from} → {c.to}</span></div>
+              <div class="src">by {c.by} · {day(c.at)}</div>
+            </li>
+          ))}
+        </ul>
+        <h2>tools</h2>
+        <ul class="mono-list">{persona.tools.map((x) => <li key={x} class="mono">{x}</li>)}</ul>
+        <h2>uses</h2>
+        <ul class="mono-list">{persona.uses.map((x) => <li key={x} class="mono">{x}</li>)}</ul>
       </section>
     </main>
   );

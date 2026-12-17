@@ -117,6 +117,17 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .seg { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .seg span { padding: 4px 10px; border-radius: 6px; background: var(--alt); color: var(--sub); font-size: 12px; white-space: nowrap; }
 .seg span.on { background: var(--main); color: var(--bg); font-weight: 500; }
+.seg button { padding: 4px 10px; border-radius: 6px; background: var(--alt); color: var(--sub); font-size: 12px; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--main); color: var(--bg); font-weight: 500; }
+.pf select, .pf .num { background: var(--alt); color: var(--txt); border: 0; border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+.pf .num { width: 72px; }
+.pf input[type="range"] { width: 140px; accent-color: var(--main); }
+.pf .step { display: flex; align-items: center; gap: 8px; }
+.pf .step button:disabled { opacity: 0.4; cursor: default; }
+.pf .stats { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--sub); }
+.pf .stats b { color: var(--txt); font-weight: 500; }
+.pf .err { color: var(--err); font-size: 13px; margin-top: 10px; }
+.pf .mono-list { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .ag { padding: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 .ag + .ag { margin-top: 6px; }
 .ag .y { color: var(--sub); font-size: 12px; }

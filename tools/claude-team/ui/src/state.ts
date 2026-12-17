@@ -3,6 +3,7 @@ import type { Agreement, Approval, Message, Persona, Stage, TeamEvent, Ticket } 
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
+import { isActive } from '../../src/team/ticket-state.ts';
 
 export { isCapCard, isQuestionToYou };
 
@@ -117,6 +118,19 @@ export function boardCards(s: UiState, filter: BoardFilter): Record<Stage, Board
   return cols;
 }
 
+export interface PersonaStats { active: number; withPr: number; asks: number; agreements: number }
+
+/** Profile numbers for one persona: active and PR tickets it is a member of, its open asks and accepted agreements. */
+export function personaStats(s: UiState, id: string): PersonaStats {
+  const mine = Object.values(s.tickets).filter((t) => t.members.includes(id));
+  return {
+    active: mine.filter(isActive).length,
+    withPr: mine.filter((t) => t.pr).length,
+    asks: s.questions.filter((q) => q.author === id).length,
+    agreements: Object.values(s.agreements).filter((a) => a.persona === id && a.status === 'accepted').length,
+  };
+}
+
 const MIRROR = / asks you in ([A-Za-z][A-Za-z0-9]*-\d{3,}): /;
 
 /** The ticket a PM-channel mirror line (`<name> asks you in <KEY>: ...`) points at, if any. */
@@ -211,8 +225,9 @@ export function reduce(s: UiState, e: UiAction): UiState {
     case 'approval':
       return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
     case 'persona': {
+      // Replace the persona by id; the event may carry no channel, so the known one stays.
       const { file: _file, ...rest } = e.persona;
-      return { ...s, personas: s.personas.map((p) => (p.id === rest.id ? { ...p, ...rest } : p)) };
+      return { ...s, personas: s.personas.map((p) => (p.id === rest.id ? { ...rest, channel: p.channel } : p)) };
     }
     case 'approvals':
       return { ...s, approvals: withPending(s.approvals, e.approvals) };

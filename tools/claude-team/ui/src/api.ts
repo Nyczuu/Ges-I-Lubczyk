@@ -1,4 +1,4 @@
-import type { Agreement, Approval, Message, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
+import type { Agreement, Approval, Change, Message, PersonaEdit, RunDetail, RunSummary, TeamEvent, Ticket } from '../../src/types.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -18,7 +18,7 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-team-token': token };
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -35,6 +35,10 @@ const enc = encodeURIComponent;
 
 export const api = {
   personas: () => call<PersonaView[]>('GET', '/api/personas'),
+  /** Sets only the fields given; 400 `{ error }` when a value is out of range. */
+  editPersona: (id: string, edit: PersonaEdit) => call<PersonaView>('PATCH', `/api/personas/${enc(id)}`, edit),
+  /** The persona's change log, newest first. */
+  changes: (id: string) => call<Change[]>('GET', `/api/personas/${enc(id)}/changes`),
   messages: (channel: string) => call<Message[]>('GET', `/api/channels/${enc(channel)}/messages`),
   send: (channel: string, text: string, replyTo?: string) =>
     call<Message>('POST', `/api/channels/${enc(channel)}/messages`, replyTo ? { text, replyTo } : { text }),
