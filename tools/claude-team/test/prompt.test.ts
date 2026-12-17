@@ -174,3 +174,36 @@ test('team protocol names request_approval', () => {
   const prompt = buildSystemPrompt(persona('kasia'), []);
   assert.ok(prompt.includes('If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool.'));
 });
+
+const fbCtx = {
+  feedback: {
+    id: 'fb-001', key: 'FB-001', persona: 'bartek', hr: 'hania', feedback: 'Too many questions',
+    status: 'open' as const, turnsUsed: 0, at: '2026-12-17T10:00:00.000Z',
+  },
+  digest: '- none',
+  team: personas,
+};
+
+test('HR gets the feedback protocol in a session', () => {
+  const prompt = buildSystemPrompt(persona('hania'), [], fbCtx);
+  const text = 'You are running feedback session FB-001 about Bartek. Use SBI: ask the developer for one concrete situation, or offer one you found with read_channel in Bartek\'s channels; then the behaviour and its impact. Ask Bartek for their view with post_message; Bartek may push back. After at most two rounds, call propose_change with a change that lands on a concrete knob (model, effort, traits), a rewritten Character or Duties section, or one agreement, giving situation, behaviour and impact as the reason. If the feedback maps to nothing concrete, call close_feedback and say why. Never write adjectives into the persona.';
+  assert.ok(prompt.endsWith(`## Feedback session\n${text}`));
+  assert.ok(prompt.includes('Members of FB-001: hania, bartek'));
+});
+
+test('the subject gets the subject protocol', () => {
+  const prompt = buildSystemPrompt(bartek, [], fbCtx);
+  const text = 'You are the subject of feedback session FB-001, run by Hania. Answer in character: say what you did and why, accept a better argument, and push back with reasons when you disagree. You have at most two replies; keep each short.';
+  assert.ok(prompt.endsWith(`## Feedback session\n${text}`));
+});
+
+test('no ticket protocol in a feedback channel', () => {
+  const adapter = { ...ticketCtx.ticket, id: 'fb-001', key: 'FB-001', members: ['hania', 'bartek'] };
+  for (const id of ['hania', 'bartek']) {
+    const prompt = buildSystemPrompt(persona(id), [], { ...fbCtx, ticket: adapter });
+    assert.ok(!prompt.includes('## Ticket protocol'));
+    assert.ok(prompt.includes('## Feedback session'));
+  }
+  const other = buildSystemPrompt(persona('ola'), [], fbCtx);
+  assert.ok(!other.includes('## Ticket protocol') && !other.includes('## Feedback session'));
+});

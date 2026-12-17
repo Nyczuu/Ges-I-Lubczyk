@@ -1,4 +1,4 @@
-import type { Agreement, Persona, Ticket, Traits } from './types.ts';
+import type { Agreement, FeedbackSession, Persona, Ticket, Traits } from './types.ts';
 
 const PLAN_LINES: Record<Traits['plan'], string | undefined> = {
   'per-unit': 'Before changing code, post a short plan naming the files you will change.',
@@ -55,18 +55,37 @@ function ticketProtocol(t: Ticket): string {
     + (t.worktree ? ' Your working directory is this ticket\'s own git worktree and branch; commit there, never push.' : '');
 }
 
+function feedbackProtocol(p: Persona, f: FeedbackSession, roster: Persona[]): string | undefined {
+  const nameOf = (id: string) => roster.find((x) => x.id === id)?.name ?? id;
+  const subject = nameOf(f.persona);
+  if (p.id === f.hr) {
+    return `You are running feedback session ${f.key} about ${subject}. `
+      + `Use SBI: ask the developer for one concrete situation, or offer one you found with read_channel in ${subject}'s channels; then the behaviour and its impact. `
+      + `Ask ${subject} for their view with post_message; ${subject} may push back. `
+      + 'After at most two rounds, call propose_change with a change that lands on a concrete knob (model, effort, traits), '
+      + 'a rewritten Character or Duties section, or one agreement, giving situation, behaviour and impact as the reason. '
+      + 'If the feedback maps to nothing concrete, call close_feedback and say why. Never write adjectives into the persona.';
+  }
+  if (p.id === f.persona) {
+    return `You are the subject of feedback session ${f.key}, run by ${nameOf(f.hr)}. `
+      + 'Answer in character: say what you did and why, accept a better argument, and push back with reasons when you disagree. '
+      + 'You have at most two replies; keep each short.';
+  }
+  return undefined;
+}
+
 /** One line per loaded persona (yourself marked), plus the ticket's members in a ticket prompt. */
-function team(p: Persona, roster: Persona[], ticket?: Ticket): string {
+function team(p: Persona, roster: Persona[], group?: { key: string; members: string[] }): string {
   return [
     ...roster.map((x) => `- ${x.id}: ${x.name}, ${x.role}${x.id === p.id ? ' (you)' : ''}`),
-    ...(ticket ? [`Members of ${ticket.key}: ${ticket.members.join(', ')}`] : []),
+    ...(group ? [`Members of ${group.key}: ${group.members.join(', ')}`] : []),
   ].join('\n');
 }
 
 export function buildSystemPrompt(
   p: Persona,
   accepted: Agreement[],
-  ctx?: { ticket?: Ticket; digest: string; team?: Persona[] },
+  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; digest: string; team?: Persona[] },
 ): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
@@ -74,17 +93,23 @@ export function buildSystemPrompt(
   ].join('\n');
   const agreements = accepted.length > 0 ? accepted.map(agreementLine).join('\n') : '- none yet';
 
+  const roster = ctx?.team ?? [p];
+  const fb = ctx?.feedback;
+  const group = fb ? { key: fb.key, members: [fb.hr, fb.persona] } : ctx?.ticket;
+  const fbText = fb ? feedbackProtocol(p, fb, roster) : undefined;
+
   return [
     `# You are ${p.name}, ${p.role} on the developer's team`,
     `## Character\n${p.character}`,
     `## Duties\n${p.duties}`,
     `## How you work\n${howYouWork(p)}`,
     `## Harness you use\n${harness}`,
-    `## Team\n${team(p, ctx?.team ?? [p], ctx?.ticket)}`,
+    `## Team\n${team(p, roster, group)}`,
     `## Agreements in force\n${agreements}`,
     `## My other work\n${ctx?.digest ?? '- none'}`,
     `## Team protocol\n${TEAM_PROTOCOL}`,
-    ...(ctx?.ticket ? [`## Ticket protocol\n${ticketProtocol(ctx.ticket)}`] : []),
+    ...(fbText ? [`## Feedback session\n${fbText}`] : []),
+    ...(ctx?.ticket && !fb ? [`## Ticket protocol\n${ticketProtocol(ctx.ticket)}`] : []),
   ].join('\n\n');
 }
 

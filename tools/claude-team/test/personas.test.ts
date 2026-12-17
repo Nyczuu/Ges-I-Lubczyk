@@ -68,6 +68,7 @@ test('hania the HR persona ends with the handoff contract and names make_candida
   assert.match(hania.duties, /Handoff contract: to the developer, one card of 2-3 candidates per request, revised until one is hired or the card is discarded\.$/);
   assert.ok(hania.duties.includes('make_candidates'));
   assert.ok(hania.duties.includes('list_skills'));
+  assert.ok(hania.duties.includes('feedback sessions'));
 });
 
 test('parses a valid persona', () => {
