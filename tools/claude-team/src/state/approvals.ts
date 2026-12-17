@@ -21,10 +21,14 @@ const ALLOWED_GIT = new Set([
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const baseName = (t: string): string => t.split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
 
-/** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
 /** Hired personas may also carry these, on top of the grantable set. */
 const HIRING_EXTRA = new Set(['Skill', 'Agent', 'TodoWrite']);
+const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit']);
+/** A file pattern that is absolute, home-relative, drive-rooted, or steps out through a `..` segment. */
+const outsideRepo = (pattern: string): boolean =>
+  /^[/~\\]/.test(pattern) || /^[A-Za-z]:/.test(pattern) || pattern.split(/[/\\]/).includes('..');
 
+/** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
 export function validateToolRequest(tool: unknown, opts?: { hiring?: boolean }): string | null {
   if (typeof tool !== 'string' || tool.length > MAX_TOOL || !PRINTABLE_ASCII.test(tool) || !TOOL.test(tool)) {
     return 'tool must be a built-in tool name, optionally with a (pattern)';
@@ -32,6 +36,9 @@ export function validateToolRequest(tool: unknown, opts?: { hiring?: boolean }):
   const name = tool.replace(/\(.*$/s, '');
   if (name === 'WebFetch' || name === 'WebSearch') return 'network tools cannot be granted';
   if (!GRANTABLE.has(name) && !(opts?.hiring && HIRING_EXTRA.has(name))) return 'this tool cannot be granted';
+  if (FILE_TOOLS.has(name) && tool.includes('(') && outsideRepo(tool.slice(tool.indexOf('(') + 1, -1).trim())) {
+    return 'file patterns must be repo-relative';
+  }
   if (name === 'Bash') {
     if (!tool.includes('(')) return 'Bash needs a command pattern, e.g. Bash(npm test:*)';
     const inner = tool.slice(tool.indexOf('(') + 1, -1).trim();

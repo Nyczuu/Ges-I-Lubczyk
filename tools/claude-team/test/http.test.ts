@@ -605,6 +605,9 @@ test('request_approval rejects malformed tool strings and foreign channels', asy
       const r = await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-bartek', tool, why: 'w' });
       assert.equal(r.status, 400, String(tool));
     }
+    const outside = await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-bartek', tool: 'Edit(~/.ssh/**)', why: 'w' });
+    assert.equal(outside.status, 400);
+    assert.match(await outside.text(), /file patterns must be repo-relative/);
     assert.equal((await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-bartek', tool: 'Read', why: 'a\nb' })).status, 400);
     assert.equal((await t.call('POST', '/internal/approvals', { persona: 'nobody', channel: 'dm-bartek', tool: 'Read', why: 'w' })).status, 400);
     assert.equal((await t.call('POST', '/internal/approvals', { persona: 'bartek', channel: 'dm-kasia', tool: 'Read', why: 'w' })).status, 403);

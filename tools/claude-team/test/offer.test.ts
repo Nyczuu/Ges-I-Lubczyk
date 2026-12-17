@@ -124,6 +124,10 @@ test('candidate tools follow the hiring allowlist', () => {
     const e = errs({ candidates: [cand(draft({ tools: ['Read', tool] })), two()[1]] });
     assert.ok(e.some((x) => x.startsWith('candidate 1 (qa-two): tool ' + tool + ': ')), tool);
   }
+  for (const tool of ['Read(//etc/**)', 'Edit(~/.ssh/**)', 'Write(C:/Users/**)', 'Edit(../**)', 'NotebookEdit(\\x)', 'Read(src/../../x)']) {
+    const e = errs({ candidates: [cand(draft({ tools: ['Read', tool] })), two()[1]] });
+    assert.ok(e.includes('candidate 1 (qa-two): tool ' + tool + ': file patterns must be repo-relative'), tool);
+  }
 });
 
 test('validateToolRequest without hiring is unchanged', () => {
