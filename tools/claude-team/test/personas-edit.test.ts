@@ -205,3 +205,19 @@ test('applyPersonaEdit records who made the change', () => {
   assert.equal(applyPersonaEdit(b.file, b.p, { effort: 'low' }, 'feedback FB-002')[0]!.by, 'feedback FB-002');
 });
 
+for (const eol of ['\n', '\r\n'] as const) {
+  test(`section writer handles '---', trailing whitespace and fenced indented headings (${eol === '\n' ? 'LF' : 'CRLF'})`, () => {
+    const { file, text, p } = setup(eol);
+    const fmEnd = text.indexOf('---', 3) + 3;
+    const duties = 'Rules:\n---\nkeep  \n```\n    ## x\n```';
+    const character = 'Calm.   \n\n\n';
+    const changes = applyPersonaSections(file, p, { duties, character }, 'you');
+    assert.equal(changes.length, 2);
+    const after = fs.readFileSync(file, 'utf8');
+    assert.equal(after.slice(0, fmEnd), text.slice(0, fmEnd));
+    const re = parsePersona(after, 'zed.md');
+    assert.equal(re.duties.replace(/\r\n/g, '\n'), duties);
+    assert.equal(re.character.replace(/\r\n/g, '\n'), 'Calm.');
+    assert.equal(after.endsWith(eol), true);
+  });
+}

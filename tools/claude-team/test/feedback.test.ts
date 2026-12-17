@@ -61,3 +61,24 @@ test('state survives a reload from disk', () => {
   new FeedbackStore(file).open({ persona: 'bartek', hr: 'hania', feedback: 'f' });
   assert.equal(new FeedbackStore(file).list().length, 1);
 });
+
+test('a proposal cannot be decided after its session is closed', () => {
+  const s = store();
+  const a = s.open({ persona: 'bartek', hr: 'hania', feedback: 'f' });
+  const p = s.propose({ session: a.id, ...base });
+  s.setStatus(a.id, 'closed');
+  assert.equal(s.getProposal(p.id)?.status, 'superseded');
+  assert.throws(() => s.decideProposal(p.id, 'applied'), AlreadyDecided);
+  assert.equal(s.get(a.id)?.status, 'closed');
+});
+
+test('propose on an applied, dropped or closed session throws', () => {
+  const s = store();
+  for (const end of ['applied', 'dropped', 'closed'] as const) {
+    const a = s.open({ persona: `p-${end}`, hr: 'hania', feedback: 'f' });
+    if (end === 'closed') s.setStatus(a.id, 'closed');
+    else s.decideProposal(s.propose({ session: a.id, ...base }).id, end);
+    assert.throws(() => s.propose({ session: a.id, ...base }), Conflict);
+    assert.equal(s.get(a.id)?.status, end);
+  }
+});

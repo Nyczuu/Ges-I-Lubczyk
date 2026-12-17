@@ -54,6 +54,9 @@ export class FeedbackStore {
     const s = d.sessions.find((x) => x.id === id);
     if (!s) throw new NotFound(id);
     s.status = status;
+    if (status === 'closed') {
+      for (const x of d.proposals) if (x.session === id && x.status === 'pending') x.status = 'superseded';
+    }
     this.write(d);
     return { ...s };
   }
@@ -71,6 +74,7 @@ export class FeedbackStore {
     const d = this.read();
     const s = d.sessions.find((x) => x.id === p.session);
     if (!s) throw new NotFound(p.session);
+    if (s.status !== 'open' && s.status !== 'proposed') throw new Conflict(`${s.key} is ${s.status}, it cannot take a new proposal`);
     for (const x of d.proposals) if (x.session === p.session && x.status === 'pending') x.status = 'superseded';
     const proposal: ChangeProposal = { ...p, id: randomUUID(), at: new Date().toISOString(), status: 'pending' };
     d.proposals.push(proposal);
@@ -93,8 +97,9 @@ export class FeedbackStore {
     const p = d.proposals.find((x) => x.id === id);
     if (!p) throw new NotFound(id);
     if (p.status !== 'pending') throw new AlreadyDecided(id);
-    p.status = status;
     const s = d.sessions.find((x) => x.id === p.session);
+    if (s && s.status !== 'proposed') throw new AlreadyDecided(id);
+    p.status = status;
     if (s) s.status = status;
     this.write(d);
     return { ...p };
