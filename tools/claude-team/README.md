@@ -27,12 +27,15 @@ Options: `--repo <path>` (default: the enclosing git repo), `--port` (default 48
 prefix), `--ticket-turn-cap` (default 60; persona turns per ticket before the team stops and asks you),
 `--context-window` (default 200000), `--compact-at` (default 0.7; backend-triggered `/compact` at that fraction of the
 window, logged in the channel as a status message), `--turn-timeout-min` (default 20; a turn running longer is
-killed, with its whole process tree, and reported in the channel).
+killed, with its whole process tree, and reported in the channel), `--base` (default: the branch `origin/HEAD`
+points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft PRs target `<base>`),
+`--push-remote` (default `origin`; a remote name or URL the backend pushes ticket branches to), `--pr-repo
+<owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree).
 
-Environment: `CLAUDE_BIN` overrides the `claude` executable.
+Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides the `gh` executable.
 
-> Windows: `CLAUDE_BIN` must point at a real executable (e.g. `claude.exe`). Spawning uses `shell: false`, so
-> `claude.cmd` shims do not work.
+> Windows: `CLAUDE_BIN` and `GH_BIN` must point at real executables (e.g. `claude.exe`, `gh.exe`). Spawning uses
+> `shell: false`, so `.cmd` shims and scripts do not work.
 
 ## Where state lives
 
@@ -78,11 +81,39 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
 - **Idle ticket.** When a ticket turn ends without the persona posting any typed message and no other turn of the
   ticket is queued or running, the channel gets a `system` line saying the ticket is idle; `@mention` a persona to
   resume.
-- **Where it ends.** In 2a the team stops at the status `Ready for the spec gate.` posted by Piotr once Tomek hands
-  back a refined ticket. Nothing is implemented; the ticket becomes `ready-for-gate`.
-- **Spec files land in your working tree.** Ola and Tomek write and edit spec files under `Docs/Specs/<KEY>-*/` in the
-  **current working tree** of `--repo`; worktrees come in 2b. Nothing is committed for you, so review and commit or
-  delete them yourself.
+- **Refinement ends at the gate.** Once Tomek hands back a refined ticket, Piotr posts `Ready for the spec gate.` and
+  the ticket becomes `ready-for-gate` (see below).
+
+## Gate, worktree and draft PR (slice 2b)
+
+- **Worktrees.** A ticket gets its own worktree when it opens: `<state>/worktrees/<ticket>`, on branch
+  `team/<ticket>`, cut from `origin/<base>`. Ola's spec, Bartek's code and their commits all land there, never in
+  your working tree. The backend does not fetch, so run `git fetch` yourself to start tickets from a current base.
+  Tickets opened before 2b keep running in the repo root.
+- **The gate.** At `ready-for-gate` a gate card appears. Approving it (the card, or
+  `POST /api/tickets/<id>/gate {"action":"approve"}`) is the **only approval you give before the draft PR**; a reply
+  to the card asks for changes and goes back to Piotr. Until then nothing reaches the Developer or QA (an `@mention`
+  from you overrides this). After it, Piotr assigns a Developer with a `decision`, Bartek implements and commits, Kasia
+  checks, and Piotr calls `open_draft_pr`: the backend pushes `team/<ticket>` to `--push-remote` and runs
+  `gh pr create --draft`. Marking the PR ready is yours. A failure shows as `Draft PR failed: ...` in the channel.
+- **Load and overlap.** A persona holds at most `traits.maxActiveTickets` active tickets (the PM is exempt). When
+  Bartek calls `declare_files` and the files overlap a running ticket, the ticket is held and an overlap card asks
+  `parallel` or `hold`; answer it only through the card or `POST /api/tickets/<id>/overlap`. A held ticket is released
+  when its blocker gets a PR or is stopped.
+- **Tool approvals.** A persona that needs a tool it lacks calls `request_approval`; you approve or deny the card
+  (`POST /api/approvals/<id> {"decision":"approved"|"denied"}`). A grant applies to that persona in that channel only;
+  in a direct channel it runs in the main checkout. The request is refused outright for anything other than `Read`,
+  `Grep`, `Glob`, `Edit`, `Write`, `NotebookEdit` or `Bash(<pattern>)`; for network tools; for bare `Bash`, wildcards
+  other than a trailing `:*`, quotes, shell operators and `NAME=value` tokens; for `gh`, `curl`, `wget`, shells,
+  wrappers (`env`, `xargs`, `timeout`, ...), `find`, `awk` and `git-*` helpers anywhere in the command; and for any
+  `git` subcommand outside a local allowlist (`status diff log show add commit restore switch branch stash rev-parse
+  ls-files blame mv rm`). Widen anything else by editing the persona file.
+- **The validator is not a sandbox.** It limits what you can be asked to approve. A granted command that runs repo
+  code (an `npm test` script, a git hook) can still do anything that code does, network included, and the validator
+  cannot see the global git aliases or config already on your machine.
+- **Account setup.** If `gh` or git default to another account, start the backend with `GH_TOKEN` set for the right
+  account and pass `--push-remote https://<user>@github.com/<owner>/<repo>.git --pr-repo <owner>/<repo>`.
+- **Removing a finished ticket's worktree:** `git worktree remove <path>` and `git branch -D team/<ticket>`.
 
 ## Limits
 
@@ -128,8 +159,9 @@ compact_focus:
 `tools` is a real limit, not only a pre-approval. Each entry is an `--allowedTools` value (a `(pattern)` such as
 `Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
-subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, and `open_ticket` for the PM) are
-added for every persona.
+subagents. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
+and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer) are added
+by role.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.
 
