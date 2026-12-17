@@ -2129,3 +2129,47 @@ test('apply does not add a second accepted agreement when one for the session al
   assert.equal(s.agreements.accepted('bartek').length, 1);
   assert.equal(s.log.list('fb-001').at(-1)!.text, 'Applied: agreement.');
 });
+
+test('a threaded third HR question to the subject still gets the two-round refusal', async () => {
+  const s = feedbackSetup();
+  await s.router.idle();
+  const q1 = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: 'Q1', blocking: true });
+  assert.ok(q1.ok);
+  if (!q1.ok) return;
+  assert.ok(s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: 'Q2', blocking: true, replyTo: q1.message.id }).ok);
+  const stored = s.log.list('fb-001').length;
+  const third = s.router.postTeam('hania', 'fb-001', { type: 'question', to: 'bartek', text: 'Q3', blocking: true, replyTo: q1.message.id });
+  assert.deepEqual(third, { ok: false, status: 403, error: 'two rounds are done; propose the change with propose_change or close with close_feedback' });
+  assert.equal(s.log.list('fb-001').length, stored);
+});
+
+test('a turn queued before apply or drop does not run', async () => {
+  for (const decide of ['apply', 'drop'] as const) {
+    const s = appliedSetup();
+    await s.router.idle();
+    const proposal = s.propose({ duties: 'Review your own diff before every handoff.' });
+    s.router.send(s.session.id, '@bartek one more thing');
+    const runs = s.calls.length;
+    if (decide === 'apply') s.router.applyProposal(proposal.id); else s.router.dropProposal(proposal.id);
+    await s.router.idle();
+    assert.equal(s.calls.length, runs, decide);
+  }
+});
+
+test('the turn cap while a change card is pending keeps the card and the session', async () => {
+  const s = appliedSetup();
+  await s.router.idle();
+  const proposal = s.propose({ duties: 'Review your own diff before every handoff.' });
+  for (let i = s.feedback.get(s.session.id)!.turnsUsed; i < 16; i++) s.feedback.countTurn(s.session.id);
+  const runs = s.calls.length;
+  s.router.send(s.session.id, '@bartek one more');
+  s.router.send(s.session.id, 'and another');
+  await s.router.idle();
+  assert.equal(s.calls.length, runs);
+  assert.equal(s.feedback.get(s.session.id)!.status, 'proposed');
+  assert.equal(s.feedback.getProposal(proposal.id)!.status, 'pending');
+  const lines = s.log.list(s.session.id).filter((m) => m.text === 'Turn limit reached; apply or drop the change card.');
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0]!.kind, 'system');
+  assert.equal(s.router.applyProposal(proposal.id).status, 'applied');
+});

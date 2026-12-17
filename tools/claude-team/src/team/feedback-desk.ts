@@ -116,15 +116,14 @@ export class FeedbackDesk {
 
     const log = this.d.log.list(channel);
     const members = this.d.personas.filter((p) => this.inSession(session, p.id));
-    const v = validateTeamMessage(input, { author: persona, ticket: this.asTicket(session), personas: members, channelLog: log });
-    if (!v.ok) return { ok: false, status: 400, error: v.error };
-
-    const to = v.message.to && v.message.to !== 'you' ? this.persona(v.message.to) : undefined;
-    if (to?.id === session.persona) {
-      // The limit binds what HR sends to the subject: team messages from HR already addressed to it.
+    // The limit binds what HR sends to the subject, so it reads the raw `to`: validation rewrites a threaded third question's `to` to `you`.
+    const rawTo = typeof input === 'object' && input !== null ? (input as { to?: unknown }).to : undefined;
+    if (author === session.hr && rawTo === session.persona) {
       const sent = log.filter((m) => m.kind === 'team' && m.author === session.hr && m.to === session.persona).length;
       if (sent >= MAX_SUBJECT_MESSAGES) return { ok: false, status: 403, error: TWO_ROUNDS };
     }
+    const v = validateTeamMessage(input, { author: persona, ticket: this.asTicket(session), personas: members, channelLog: log });
+    if (!v.ok) return { ok: false, status: 400, error: v.error };
 
     const { message } = deliverTeamMessage(this.host, {
       ticket: this.asTicket(session), author: persona, log, message: v.message,
@@ -266,11 +265,22 @@ export class FeedbackDesk {
   /** Called at the start of every session turn; false when the turn must not run. */
   admit(persona: Persona, id: string): boolean {
     const s = this.existing(id);
-    if (s.status === 'closed') {
-      this.host.post({ channel: id, author: 'system', kind: 'system', text: `Dropped a turn for ${persona.name}: ${s.key} is closed.` });
+    if (!isLive(s)) {
+      // Applied and dropped sessions are decided by the developer, so nothing is said there.
+      if (s.status === 'closed') {
+        this.host.post({ channel: id, author: 'system', kind: 'system', text: `Dropped a turn for ${persona.name}: ${s.key} is closed.` });
+      }
       return false;
     }
-    if (s.turnsUsed < FEEDBACK_TURN_CAP || !isLive(s)) return true;
+    if (s.turnsUsed < FEEDBACK_TURN_CAP) return true;
+    if (s.status === 'proposed') {
+      // The developer's pending card is not ours to supersede: drop the turn and say so once.
+      const line = 'Turn limit reached; apply or drop the change card.';
+      if (!this.d.log.list(id).some((m) => m.kind === 'system' && m.text === line)) {
+        this.host.post({ channel: id, author: 'system', kind: 'system', text: line });
+      }
+      return false;
+    }
     const closed = this.d.feedback.setStatus(id, 'closed');
     this.emit(closed);
     this.host.post({ channel: id, author: 'system', kind: 'system', text: 'Feedback session closed: turn limit reached.' });
