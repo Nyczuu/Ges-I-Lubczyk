@@ -206,6 +206,7 @@ test('fetch_source clones through the runner, notes the fetch and is the AI Engi
       const dest = args.at(-1)!;
       fs.mkdirSync(path.join(dest, '.claude-plugin'), { recursive: true });
       fs.writeFileSync(path.join(dest, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'acme', plugins: [{ name: 'lint-pack', source: './lint-pack' }] }));
+      fs.mkdirSync(path.join(dest, 'lint-pack'));
       fs.writeFileSync(path.join(dest, 'install.sh'), 'echo hi');
       return '';
     }
@@ -454,14 +455,17 @@ test('a turn queued before closeSession is dropped', async () => {
   const s = setup();
   start(s);
   await s.router.idle();
-  // Hold the HR chain on a slow turn, queue one for R&D behind a slow one too, then close.
+  // Hold R&D's first turn open, queue a second behind it, then close.
   const runs = s.calls.length;
   const deps = (s.router as unknown as { deps: { run: (o: RunOptions) => Promise<RunResult> } }).deps;
   const real = deps.run;
-  deps.run = async (o) => { await gate; return real(o); };
+  let started!: () => void;
+  const running = new Promise<void>((r) => { started = r; });
+  deps.run = async (o) => { started(); await gate; return real(o); };
   s.router.send('sc-001', '@rafal look at the official marketplace');
   s.router.send('sc-001', '@rafal and the community ones');
-  await new Promise((r) => setTimeout(r, 20));
+  // The first turn is running (and counted); the second waits behind it.
+  await running;
   assert.ok(s.router.closeScouting('hania', 'sc-001', 'the developer changed their mind').ok);
   release();
   await s.router.idle();

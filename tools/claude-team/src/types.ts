@@ -147,6 +147,7 @@ export interface SourceFetch {
   repo: string; sha: string; path: string;
   marketplace?: { name: string; plugins: string[] };   // plugins: only those whose source is inside the clone
   external?: string[];                                // marketplace plugins whose source points outside the clone
+  links?: string[];                                   // git symlinks (120000) and gitlinks (160000) in the tree
   risky: string[]; by: string; at: string;
 }
 export interface SourceReview { repo: string; sha: string; verdict: 'ok' | 'reject'; notes: string; by: string; at: string }

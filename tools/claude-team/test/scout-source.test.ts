@@ -35,7 +35,7 @@ function fixtureTree(target: string) {
 }
 
 /** gh api -> size; git clone -> fixture tree in the target; git rev-parse -> SHA. */
-function fakeRunner(o: { sizeKb?: number; clone?: (target: string) => void } = {}): { run: Runner; calls: { bin: string; args: string[] }[] } {
+function fakeRunner(o: { sizeKb?: number; clone?: (target: string) => void; lsFiles?: string } = {}): { run: Runner; calls: { bin: string; args: string[] }[] } {
   const calls: { bin: string; args: string[] }[] = [];
   const run: Runner = async (bin, args) => {
     calls.push({ bin, args });
@@ -46,6 +46,7 @@ function fakeRunner(o: { sizeKb?: number; clone?: (target: string) => void } = {
       return '';
     }
     if (args[0] === 'rev-parse') return `${SHA}\n`;
+    if (args[0] === 'ls-files') return o.lsFiles ?? '';
     throw new Error(`unexpected ${bin} ${args.join(' ')}`);
   };
   return { run, calls };
@@ -110,6 +111,8 @@ test('fetchSource with no marketplace.json or an unsafe marketplace name has no 
 test('fetchSource lists only plugins inside the clone; external sources are recorded apart', async () => {
   const plugins = [
     { name: 'local', source: './plugins/local' },
+    { name: 'a-file', source: './README.md' },
+    { name: 'missing', source: './plugins/missing' },
     { name: 'root', source: './' },
     { name: 'gh', source: { source: 'github', repo: 'other/repo' } },
     { name: 'url', source: { source: 'url', url: 'https://github.com/other/repo.git' } },
@@ -122,11 +125,57 @@ test('fetchSource lists only plugins inside the clone; external sources are reco
     { name: 'none' },
   ];
   const r = await fetchSource({
-    run: fakeRunner({ clone: (t) => write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'mixed', plugins })) }).run,
+    run: fakeRunner({ clone: (t) => {
+      write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'mixed', plugins }));
+      write(t, 'plugins/local/plugin.json', '{}');
+      write(t, 'README.md', '');
+    } }).run,
     cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
   });
   assert.deepEqual(r.marketplace, { name: 'mixed', plugins: ['local', 'root'] });
-  assert.deepEqual(r.external, ['gh', 'url', 'sub', 'up', 'nested-up', 'backslash', 'bare', 'absolute']);
+  assert.deepEqual(r.external, ['a-file', 'missing', 'gh', 'url', 'sub', 'up', 'nested-up', 'backslash', 'bare', 'absolute']);
+  assert.equal(r.links, undefined);
+});
+
+test('fetchSource reads links from git ls-files: a source at or under one is external, and each is risky', async () => {
+  const calls: { bin: string; args: string[] }[] = [];
+  const fake = fakeRunner({
+    lsFiles: `100644 ${SHA} 0\tplugins/ok/plugin.json\x00120000 ${SHA} 0\tplugins/Linked\x00160000 ${SHA} 0\tvendor\x00`,
+    clone: (t) => {
+      write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'm', plugins: [
+        { name: 'ok', source: './plugins/ok' },
+        { name: 'linked', source: './plugins/linked' },
+        { name: 'under', source: './vendor/x' },
+        { name: 'gitlink', source: './vendor/' },
+      ] }));
+      write(t, 'plugins/ok/plugin.json', '{}');
+      // What a text-only check would accept: real directories where git has links.
+      write(t, 'plugins/linked/plugin.json', '{}');
+      write(t, 'vendor/x/plugin.json', '{}');
+    },
+  });
+  const run: Runner = (bin, args, o) => { calls.push({ bin, args }); return fake.run(bin, args, o); };
+  const r = await fetchSource({ run, cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie' });
+  assert.deepEqual(r.marketplace, { name: 'm', plugins: ['ok'] });
+  assert.deepEqual(r.external, ['linked', 'under', 'gitlink']);
+  assert.deepEqual(r.links, ['plugins/Linked', 'vendor']);
+  assert.ok(r.risky.includes('plugins/Linked') && r.risky.includes('vendor'));
+  const ls = calls.find((c) => c.args[0] === 'ls-files')!;
+  assert.deepEqual(ls.args, ['ls-files', '-s', '-z']);
+});
+
+test('a clone with .gitmodules vouches for nothing: every plugin is external', async () => {
+  const r = await fetchSource({
+    run: fakeRunner({ clone: (t) => {
+      write(t, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'm', plugins: [{ name: 'ok', source: './plugins/ok' }, { name: 'gh', source: { source: 'github', repo: 'x/y' } }] }));
+      write(t, 'plugins/ok/plugin.json', '{}');
+      write(t, '.gitmodules', '[submodule "x"]\n');
+    } }).run,
+    cacheDir: tmpDir('src-'), repo: 'a/b', by: 'aie',
+  });
+  assert.deepEqual(r.marketplace, { name: 'm', plugins: [] });
+  assert.deepEqual(r.external, ['ok', 'gh']);
+  assert.ok(r.risky.includes('.gitmodules'));
 });
 
 test('fetchSource caps risky at 200 entries', async () => {
@@ -191,12 +240,17 @@ test('real git: a symlink in the source is checked out as a plain file, hooksPat
   git(src, 'config', 'user.email', 't@example.com');
   git(src, 'config', 'user.name', 't');
   git(src, 'config', 'commit.gpgsign', 'false');
-  write(src, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'local-market', plugins: [{ name: 'p1', source: './p1' }] }));
+  write(src, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'local-market', plugins: [
+    { name: 'p1', source: './p1' }, { name: 'linked', source: './evil-link' }, { name: 'under-link', source: './evil-link/x' }, { name: 'sub', source: './vendor' },
+  ] }));
+  write(src, 'p1/plugin.json', '{}');
   write(src, 'hooks/hooks.json', '{}');
   git(src, 'add', '.');
   // A symlink entry (mode 120000) added through the index, so no OS symlink privilege is needed.
   const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: src, input: '../../etc/passwd', encoding: 'utf8', windowsHide: true }).trim();
   git(src, 'update-index', '--add', '--cacheinfo', `120000,${blob},evil-link`);
+  // A gitlink (submodule entry) without .gitmodules: the clone has an empty directory there.
+  git(src, 'update-index', '--add', '--cacheinfo', `160000,${SHA},vendor`);
   git(src, 'commit', '-q', '-m', 'fixture');
   const head = git(src, 'rev-parse', 'HEAD');
 
@@ -212,8 +266,11 @@ test('real git: a symlink in the source is checked out as a plain file, hooksPat
   const link = path.join(r.path, 'evil-link');
   assert.ok(!fs.lstatSync(link).isSymbolicLink(), 'the symlink must be a plain file');
   assert.equal(fs.readFileSync(link, 'utf8'), '../../etc/passwd');
+  // The symlinked and gitlinked plugins are external: an install would follow the link out of the reviewed tree.
   assert.deepEqual(r.marketplace, { name: 'local-market', plugins: ['p1'] });
-  assert.deepEqual(r.risky, ['hooks/hooks.json']);
+  assert.deepEqual(r.external, ['linked', 'under-link', 'sub']);
+  assert.deepEqual(r.links, ['evil-link', 'vendor']);
+  assert.deepEqual(r.risky, ['hooks/hooks.json', 'evil-link', 'vendor']);
   const clone = calls.find((c) => c.args.includes('clone'))!;
   assert.ok(clone.args.includes(`core.hooksPath=${path.join(cacheDir, 'no-hooks')}`));
   assert.ok(clone.args.includes('core.symlinks=false'));

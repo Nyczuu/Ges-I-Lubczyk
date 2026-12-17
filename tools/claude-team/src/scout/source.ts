@@ -51,16 +51,40 @@ function readJsonObject(file: string): Record<string, unknown> | null {
   }
 }
 
-/** A plugin `source` that stays inside the clone: `./...`, no `..` segment, no backslash. */
-const insideClone = (source: unknown): boolean =>
-  typeof source === 'string' && source.startsWith('./') && !source.includes('\\') && !source.split('/').includes('..');
+/**
+ * Whether a plugin `source` is code inside the reviewed tree: `./...` with no `..` segment and no backslash, not
+ * at or under a git symlink or gitlink (the review clone has them as plain files; a real install follows them), and
+ * a real directory in the clone. Compared case-insensitively, so a case-folding filesystem cannot slip one past.
+ */
+function insideClone(root: string, source: unknown, links: string[]): boolean {
+  if (typeof source !== 'string' || !source.startsWith('./') || source.includes('\\') || source.split('/').includes('..')) return false;
+  const rel = path.posix.normalize(source).replace(/^\.\/?/, '').replace(/\/+$/, '');
+  const lower = rel.toLowerCase();
+  if (rel !== '' && links.some((l) => { const link = l.toLowerCase(); return lower === link || lower.startsWith(`${link}/`); })) return false;
+  try {
+    return lstatSync(path.join(root, rel === '' ? '.' : rel)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Repo-relative paths of git symlinks (mode 120000) and gitlinks (160000), from `git ls-files -s -z` output. */
+function parseLinks(out: string): string[] {
+  const links: string[] = [];
+  for (const entry of out.split('\0')) {
+    const m = /^(\d{6}) [0-9a-f]+ \d+\t(.+)$/s.exec(entry);
+    if (m && (m[1] === '120000' || m[1] === '160000')) links.push(m[2]!);
+  }
+  return links;
+}
 
 /**
- * The marketplace the clone carries. `plugins` lists only plugins whose code is in the clone, so a review of the
- * clone covers them; `external` lists those whose `source` points anywhere else (a github, url or git-subdir
- * object, or any other string). A plugin without a source is in neither list.
+ * The marketplace the clone carries. `plugins` lists only plugins whose code is in the reviewed tree, so a review
+ * of the clone covers them; `external` lists those whose `source` points anywhere else (a github, url or git-subdir
+ * object, any other string, a path through a link, or a path that is not a directory). A plugin without a source is
+ * in neither list. A clone with `.gitmodules` vouches for nothing: every plugin is external.
  */
-function readMarketplace(root: string): Pick<SourceFetch, 'marketplace' | 'external'> {
+function readMarketplace(root: string, links: string[], submodules: boolean): Pick<SourceFetch, 'marketplace' | 'external'> {
   const m = readJsonObject(path.join(root, '.claude-plugin', 'marketplace.json'));
   if (!m || typeof m.name !== 'string' || !SAFE_NAME.test(m.name)) return {};
   const plugins: string[] = [];
@@ -68,8 +92,9 @@ function readMarketplace(root: string): Pick<SourceFetch, 'marketplace' | 'exter
   for (const raw of Array.isArray(m.plugins) ? m.plugins : []) {
     const p = raw as { name?: unknown; source?: unknown } | null;
     if (typeof p?.name !== 'string' || !SAFE_NAME.test(p.name)) continue;
-    if (insideClone(p.source)) plugins.push(p.name);
-    else if (p.source !== undefined && p.source !== null) external.push(p.name);
+    if (p.source === undefined || p.source === null) continue;
+    if (!submodules && insideClone(root, p.source, links)) plugins.push(p.name);
+    else external.push(p.name);
   }
   return { marketplace: { name: m.name, plugins }, ...(external.length > 0 ? { external } : {}) };
 }
@@ -125,6 +150,7 @@ export async function fetchSource(o: {
   const tmp = path.join(cacheDir, `tmp-${randomUUID()}`);
   let dest: string;
   let sha: string;
+  let links: string[];
   try {
     await o.run('git', [
       '-c', `core.hooksPath=${noHooks}`, '-c', 'core.symlinks=false', '-c', 'protocol.ext.allow=never',
@@ -134,6 +160,7 @@ export async function fetchSource(o: {
     ], { cwd: cacheDir, timeoutMs: o.timeoutMs ?? 120_000 });
     sha = (await o.run('git', ['rev-parse', 'HEAD'], { cwd: tmp, timeoutMs: SIZE_TIMEOUT_MS })).trim();
     if (!SHA.test(sha)) throw new ScoutError(`git rev-parse gave no commit sha for ${o.repo}`);
+    links = parseLinks(await o.run('git', ['ls-files', '-s', '-z'], { cwd: tmp, timeoutMs: SIZE_TIMEOUT_MS }));
     const [owner, name] = o.repo.split('/');
     // Nested per owner, so `<owner>/<name>` cannot collide the way a flattened `<owner>__<name>` can; under
     // `repos/`, so an owner named `no-hooks` or `tmp-x` never lands among the fetcher's own dirs.
@@ -155,8 +182,11 @@ export async function fetchSource(o: {
     throw e;
   }
 
+  const submodules = existsSync(path.join(dest, '.gitmodules'));
+  const risky = scanRisky(dest);
+  for (const extra of [...links, ...(submodules ? ['.gitmodules'] : [])]) if (!risky.includes(extra)) risky.push(extra);
   return {
-    repo: o.repo, sha, path: dest, ...readMarketplace(dest),
-    risky: scanRisky(dest), by: o.by, at: new Date().toISOString(),
+    repo: o.repo, sha, path: dest, ...readMarketplace(dest, links, submodules), ...(links.length > 0 ? { links } : {}),
+    risky, by: o.by, at: new Date().toISOString(),
   };
 }

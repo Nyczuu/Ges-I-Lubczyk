@@ -78,6 +78,10 @@ test('trust: a plugin the reviewed marketplace installs from outside the reposit
   assert.throws(() => validateCard([item({ uses: 'remote-pack:x', repo: 'acme/skills', plugin: 'remote-pack' })], ctx({ fetch, review: reviewOf() })),
     refused('remote-pack installs code from outside the reviewed repository'));
   assert.equal(validateCard([item({ uses: 'lint-pack:x', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch, review: reviewOf() }))[0]!.trust, 'reviewed');
+  // Listed twice, once inside the repository and once outside: refused.
+  const twice = fetchOf({ marketplace: { name: 'acme', plugins: ['lint-pack'] }, external: ['lint-pack'] });
+  assert.throws(() => validateCard([item({ uses: 'lint-pack:x', repo: 'acme/skills', plugin: 'lint-pack' })], ctx({ fetch: twice, review: reviewOf() })),
+    refused('lint-pack installs code from outside the reviewed repository'));
 });
 
 test('each branch keeps only the source fields it verified', () => {
