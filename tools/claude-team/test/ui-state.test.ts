@@ -323,3 +323,14 @@ test('progress grows with the stage', () => {
   assert.equal(cols.build[0]!.progress, 4 / 6);
   assert.equal(cols['draft pr'][0]!.progress, 1);
 });
+
+test('an overlap-only ticket waits, passes the waits filter, and flags overlap', () => {
+  let s = boardState();
+  s = reduce(s, { type: 'message', message: question('o1', { channel: 'gil-002', author: 'system', card: 'overlap' }) });
+  const card = boardCards(s, { kind: 'waits' }).build[0]!;
+  assert.equal(card.ticket.id, 'gil-002');
+  assert.equal(card.waits, true);
+  assert.equal(card.asks, 0);
+  assert.deepEqual(card.flags, ['overlap']);
+  assert.equal(boardCards(boardState(), { kind: 'all' }).build[0]!.waits, false);
+});

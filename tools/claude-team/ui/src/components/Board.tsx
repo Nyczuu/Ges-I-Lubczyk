@@ -8,10 +8,9 @@ interface Props {
 }
 
 function Card({ card, names, onOpen }: { card: BoardCard; names: Record<string, string>; onOpen: () => void }) {
-  const waits = card.asks > 0 || card.gate;
   const flags = [...(card.asks > 0 ? [`${card.asks} ask`] : []), ...(card.gate ? ['gate'] : []), ...card.flags];
   return (
-    <button type="button" class={`bc${waits ? ' waits' : ''}`} onClick={onOpen}>
+    <button type="button" class={`bc${card.waits ? ' waits' : ''}`} onClick={onOpen}>
       <span class="mono">{card.ticket.key}</span>
       <span class="ttl">{card.ticket.title}</span>
       {card.workers.length > 0 && <span class="sub who">{card.workers.map((id) => names[id] ?? id).join(', ')}</span>}
@@ -36,16 +35,18 @@ export function Board({ state, onOpenTicket }: Props) {
   const [filter, setFilter] = useState<BoardFilter>({ kind: 'all' });
   const cols = boardCards(state, filter);
   const names = Object.fromEntries(state.personas.map((p) => [p.id, p.name]));
-  const same = (f: BoardFilter): boolean => f.kind === filter.kind && (f.kind !== 'person' || (filter.kind === 'person' && f.id === filter.id));
-  const Filter = ({ f, label }: { f: BoardFilter; label: string }) => (
-    <button type="button" class={`b sm${same(f) ? ' p' : ' g'}`} aria-pressed={same(f)} onClick={() => setFilter(f)}>{label}</button>
-  );
+  const filters: { f: BoardFilter; label: string; key: string }[] = [
+    { f: { kind: 'all' }, label: 'all', key: 'all' },
+    { f: { kind: 'waits' }, label: 'waits on me', key: 'waits' },
+    ...state.personas.map((p) => ({ f: { kind: 'person', id: p.id } as BoardFilter, label: p.name.toLowerCase(), key: p.id })),
+  ];
   return (
     <main class="board" aria-label="board">
       <div class="bf" role="group" aria-label="filter">
-        <Filter f={{ kind: 'all' }} label="all" />
-        <Filter f={{ kind: 'waits' }} label="waits on me" />
-        {state.personas.map((p) => <Filter key={p.id} f={{ kind: 'person', id: p.id }} label={p.name.toLowerCase()} />)}
+        {filters.map(({ f, label, key }) => {
+          const on = f.kind === filter.kind && (f.kind !== 'person' || (filter.kind === 'person' && f.id === filter.id));
+          return <button key={key} type="button" class={`b sm${on ? ' p' : ' g'}`} aria-pressed={on} onClick={() => setFilter(f)}>{label}</button>;
+        })}
       </div>
       <div class="cols">
         {STAGES.map((stage) => (

@@ -102,7 +102,7 @@ function App() {
         return;
       }
       gAt.current = 0;
-      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 't' && view === 'chats' && ticket) {
+      if (plain && key === 't' && view === 'chats' && ticket) {
         e.preventDefault();
         dispatch({ type: 'feed', channel: ticket.id });
       }
