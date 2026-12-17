@@ -233,11 +233,11 @@ test('approval events upsert and count in Needs you', () => {
   assert.equal(pendingApprovals(s).length, 2);
   assert.equal(Object.keys(s.approvals).length, 2);
 
-  // A reload merges the fetched pending list with what the socket delivered.
+  // A reload takes the fetched pending list: a1 and a2 were decided while disconnected, so they leave Needs you.
   s = reduce(s, {
     type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [], approvals: [approval('a3')],
   });
-  assert.deepEqual(pendingApprovals(s).map((a) => a.id).sort(), ['a1', 'a2', 'a3']);
+  assert.deepEqual(pendingApprovals(s).map((a) => a.id), ['a3']);
 });
 
 test('a decided approval leaves Needs you', () => {
@@ -262,4 +262,10 @@ test('gate and overlap cards count as waiting until answered', () => {
   assert.equal(waitsOnYou(s, 'gil-006'), true);
   s = reduce(s, { type: 'message', message: { ...msg('st2', 'gil-006', 'system'), kind: 'status', replyTo: 'o1' } });
   assert.equal(waitsOnYou(s, 'gil-006'), false);
+});
+
+test('an approval message shows in the ticket timeline', () => {
+  const a: Message = { ...msg('ap', 'gil-006', 'bartek'), kind: 'approval', approvalId: 'a1' };
+  const list = [msg('t', 'gil-006'), a, { ...msg('x', 'gil-006'), kind: 'activity' as const }];
+  assert.deepEqual(visibleMessages(list, 'timeline').map((m) => m.id), ['t', 'ap']);
 });

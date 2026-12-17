@@ -55,7 +55,7 @@ export function initialState(): UiState {
 }
 
 /** Timeline shows typed messages only; transcript adds tool activity. */
-const TIMELINE: ReadonlySet<Message['kind']> = new Set(['team', 'text', 'system', 'status']);
+const TIMELINE: ReadonlySet<Message['kind']> = new Set(['team', 'text', 'system', 'status', 'approval']);
 
 export function feedMode(s: UiState, channel: string): FeedMode {
   return s.feed[channel] ?? 'timeline';
@@ -99,6 +99,13 @@ export function pendingApprovals(s: UiState): Approval[] {
   return Object.values(s.approvals).filter((a) => a.status === 'pending').sort((a, b) => a.at.localeCompare(b.at));
 }
 
+/** The fetched list is every pending approval: a known pending one missing from it was decided meanwhile. */
+function withPending(known: Record<string, Approval>, fetched: Approval[]): Record<string, Approval> {
+  const now = byId(fetched);
+  const kept = Object.fromEntries(Object.entries(known).filter(([id, a]) => a.status !== 'pending' || id in now));
+  return { ...kept, ...now };
+}
+
 function byId<T extends { id: string }>(list: T[]): Record<string, T> {
   return Object.fromEntries(list.map((a) => [a.id, a]));
 }
@@ -121,7 +128,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
         messages,
         pending: e.pending,
         agreements: { ...s.agreements, ...byId(e.accepted), ...byId(e.pending) },
-        approvals: { ...s.approvals, ...byId(e.approvals ?? []) },
+        approvals: withPending(s.approvals, e.approvals ?? []),
         tickets: Object.fromEntries(e.tickets.map((t) => [t.id, t])),
         questions,
       };
@@ -159,12 +166,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, tickets: { ...s.tickets, [e.ticket.id]: e.ticket } };
     case 'approval':
       return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
-    case 'approvals': {
-      // The fetched list is every pending approval: a known one missing from it was decided meanwhile.
-      const fetched = byId(e.approvals);
-      const kept = Object.fromEntries(Object.entries(s.approvals).filter(([id, a]) => a.status !== 'pending' || id in fetched));
-      return { ...s, approvals: { ...kept, ...fetched } };
-    }
+    case 'approvals':
+      return { ...s, approvals: withPending(s.approvals, e.approvals) };
     case 'feed':
       return { ...s, feed: { ...s.feed, [e.channel]: feedMode(s, e.channel) === 'timeline' ? 'transcript' : 'timeline' } };
   }

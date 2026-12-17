@@ -151,9 +151,15 @@ function App() {
       await call(ticket.id);
       setError('');
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? e.message : `could not ${what}: ${(e as Error).message}`);
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Answered elsewhere or no longer waiting: reload so the card drops its buttons.
+        setError(e.message);
+        void load();
+      } else {
+        setError(`could not ${what}: ${(e as Error).message}`);
+      }
     }
-  }, [ticket]);
+  }, [ticket, load]);
   const gate = useCallback(() => answerCard('approve', (id) => api.gate(id, 'approve')), [answerCard]);
   const overlap = useCallback((action: OverlapAction) => answerCard(action, (id) => api.overlap(id, action)), [answerCard]);
 
