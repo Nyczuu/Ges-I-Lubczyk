@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { PersonaStatsRecord } from '../types.ts';
-import { readJson, writeJsonAtomic } from './atomic.ts';
+import { writeJsonAtomic } from './atomic.ts';
 
 const words = (s: string): Set<string> => new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 
@@ -33,28 +33,49 @@ export class StatsStore {
   }
 
   /**
-   * The file's records and history; a missing, unreadable or corrupt file reads as empty. A file that exists but
-   * cannot be read is logged and moved aside to `<file>.corrupt-<ms>` (best effort) before a write replaces it.
+   * The file's records and history, and whether they can be written back. A missing file reads as empty. A file
+   * whose content does not parse (invalid JSON, or JSON that is not an object) is logged and moved aside to
+   * `<file>.corrupt-<ms>` (best effort), then reads as empty. Any other read error (EPERM, EBUSY on Windows) is
+   * logged and reads as empty for this call only: the file stays, and `writable` is false so no write replaces it.
    */
-  private read(): Doc {
+  private load(): { doc: Doc; writable: boolean } {
+    const empty = (): Doc => ({ records: [], history: [] });
+    let text: string;
+    try {
+      text = fs.readFileSync(this.file, 'utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { doc: empty(), writable: true };
+      this.warn(`could not read ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
+      return { doc: empty(), writable: false };
+    }
     let raw: unknown;
     try {
-      raw = readJson<unknown>(this.file, {});
+      raw = JSON.parse(text);
     } catch (e) {
-      this.warn(`could not read ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
-      try { fs.renameSync(this.file, `${this.file}.corrupt-${Date.now()}`); } catch { /* best effort */ }
-      return { records: [], history: [] };
+      raw = e;
     }
-    const o = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Partial<Doc>;
-    return { records: Array.isArray(o.records) ? o.records : [], history: Array.isArray(o.history) ? o.history : [] };
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw) || raw instanceof Error) {
+      const why = raw instanceof Error ? `invalid JSON: ${raw.message}` : 'not a JSON object';
+      this.warn(`${this.file} is unreadable (${why}); moved aside, starting empty`);
+      try { fs.renameSync(this.file, `${this.file}.corrupt-${Date.now()}`); } catch { /* best effort */ }
+      return { doc: empty(), writable: true };
+    }
+    const o = raw as Partial<Doc>;
+    return { doc: { records: Array.isArray(o.records) ? o.records : [], history: Array.isArray(o.history) ? o.history : [] }, writable: true };
   }
+
+  private read(): Doc {
+    return this.load().doc;
+  }
+
   private blank = (persona: string): PersonaStatsRecord =>
     ({ persona, turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0 });
 
   /** Best effort: stats never stop a turn or a delivery, so a failed write is logged (once per failure run) and dropped. */
   private update(persona: string, fn: (r: PersonaStatsRecord) => void, more?: (d: Doc) => void): boolean {
     try {
-      const d = this.read();
+      const { doc: d, writable } = this.load();
+      if (!writable) return false;
       let r = d.records.find((x) => x.persona === persona);
       if (!r) d.records.push((r = this.blank(persona)));
       fn(r);

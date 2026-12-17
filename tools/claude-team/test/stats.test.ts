@@ -133,3 +133,28 @@ test('after a successful write a new failure is logged again', (t) => {
   s.turn('bartek');
   assert.equal(err.mock.callCount(), 2);
 });
+
+test('a read error that is not a parse error leaves the file in place and writes nothing', (t) => {
+  const f = file();
+  const s = new StatsStore(f);
+  s.turn('bartek');
+  const before = fs.readFileSync(f, 'utf8');
+  const err = t.mock.method(console, 'error', () => {});
+  const read = t.mock.method(fs, 'readFileSync', () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); });
+  s.turn('bartek');
+  assert.equal(s.get('bartek').turns, 0);
+  read.mock.restore();
+  assert.equal(err.mock.callCount(), 1);
+  assert.equal(fs.readFileSync(f, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(f)).filter((n) => n.includes('.corrupt-')), []);
+  s.turn('bartek');
+  assert.equal(s.get('bartek').turns, 2);
+});
+
+test('valid JSON that is not an object is moved aside', (t) => {
+  const f = file();
+  fs.writeFileSync(f, '[1,2]');
+  t.mock.method(console, 'error', () => {});
+  assert.deepEqual(new StatsStore(f).all(), []);
+  assert.equal(fs.readdirSync(path.dirname(f)).filter((n) => n.startsWith('stats.json.corrupt-')).length, 1);
+});
