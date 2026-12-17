@@ -16,7 +16,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -32,6 +32,7 @@ export interface Message {
   card?: 'cap' | 'gate' | 'overlap';  // set on system cards (kind 'team', type 'question', to 'you')
   approvalId?: string;         // kind 'approval'
   offerGroup?: string;         // kind 'offer': OfferGroup id
+  proposalId?: string;         // kind 'feedback': ChangeProposal id
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -75,7 +76,7 @@ export interface PersonaEdit {
   model?: string; effort?: Effort;
   traits?: Partial<Traits>;
 }
-export interface Change { persona: string; field: string; from: string; to: string; by: 'you'; at: string }
+export interface Change { persona: string; field: string; from: string; to: string; by: string; at: string }   // by: 'you' for profile edits, 'feedback FB-001' for applied cards
 export type TeamEvent =
   | { type: 'message'; message: Message }
   | { type: 'status'; persona: string; channel: string; status: 'idle' | 'working' }
@@ -84,7 +85,8 @@ export type TeamEvent =
   | { type: 'ticket'; ticket: Ticket }
   | { type: 'approval'; approval: Approval }
   | { type: 'persona'; persona: Persona }
-  | { type: 'offer'; group: OfferGroup };
+  | { type: 'offer'; group: OfferGroup }
+  | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal };
 export interface SkillEntry {
   name: string;            // what a persona puts in `uses`: '<skill>' for repo, '<plugin>:<skill>' for plugins
   kind: 'skill' | 'agent';
@@ -109,5 +111,24 @@ export interface OfferGroup {
   candidates: Candidate[];          // 2..3
   status: 'pending' | 'hired' | 'discarded' | 'superseded';
   hired?: string;                   // draft id of the hired candidate
+  at: string;
+}
+export interface FeedbackSession {
+  id: string;            // channel id 'fb-001'
+  key: string;           // 'FB-001'
+  persona: string;       // the subject persona id
+  hr: string;            // the HR persona id running it
+  feedback: string;      // the developer's text (1..1000 chars)
+  status: 'open' | 'proposed' | 'applied' | 'dropped' | 'closed';
+  turnsUsed: number;     // persona turns in this session (HR + subject)
+  at: string;
+}
+export interface ChangeProposal {
+  id: string; session: string;
+  edit?: PersonaEdit;                          // model / effort / traits (slice 3 shape)
+  character?: string; duties?: string;         // full replacement text
+  agreement?: { rule: string; why: string };
+  situation: string; behaviour: string; impact: string;
+  status: 'pending' | 'applied' | 'dropped' | 'superseded';
   at: string;
 }

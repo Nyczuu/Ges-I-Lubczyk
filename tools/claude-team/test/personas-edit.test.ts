@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyPersonaEdit, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
+import { applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
 import { parsePersona } from '../src/personas.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import type { Change } from '../src/types.ts';
@@ -161,3 +161,47 @@ test('a failed rename removes the temporary file', (t) => {
   assert.deepEqual(fs.readdirSync(dir), ['zed.md']);
   assert.equal(fs.readFileSync(file, 'utf8'), text);
 });
+
+for (const eol of ['\n', '\r\n'] as const) {
+  test(`section writer replaces Duties and keeps frontmatter and line endings (${eol === '\n' ? 'LF' : 'CRLF'})`, () => {
+    const { file, text, p } = setup(eol);
+    const fmEnd = text.indexOf('---', 3) + 3;
+    const changes = applyPersonaSections(file, p, { duties: 'Reviews code.\nAsks first.', character: p.character }, 'feedback FB-001');
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0]!.field, 'duties');
+    assert.equal(changes[0]!.from, 'Writes code.');
+    assert.equal(changes[0]!.to, 'Reviews code.\nAsks first.');
+    assert.equal(changes[0]!.by, 'feedback FB-001');
+    const after = fs.readFileSync(file, 'utf8');
+    assert.equal(after.slice(0, fmEnd), text.slice(0, fmEnd));
+    assert.equal(after.split(eol).join('\n').includes('\r'), false);
+    assert.equal(after.replace(/\r\n/g, '\n').includes('\n'), true);
+    if (eol === '\r\n') assert.equal(/[^\r]\n/.test(after), false);
+    else assert.equal(after.includes('\r'), false);
+    const re = parsePersona(after, 'zed.md');
+    assert.equal(re.duties.replace(/\r\n/g, '\n'), 'Reviews code.\nAsks first.');
+    assert.equal(re.character, 'Short and direct.');
+    assert.equal(p.duties.replace(/\r\n/g, '\n'), 'Reviews code.\nAsks first.');
+    assert.deepEqual(applyPersonaSections(file, p, { duties: 'Reviews code.\nAsks first.' }, 'you'), []);
+  });
+}
+
+test('section writer refuses headings and oversized text and writes nothing', () => {
+  const { file, text, p } = setup('\n');
+  const bads = [
+    { duties: 'ok\n# Title' }, { character: 'fine\n## Sneaky' }, { duties: '   ' }, { character: '' },
+    { character: 'x'.repeat(601) }, { duties: 'y'.repeat(1501) }, { character: 'good', duties: '# bad' },
+  ];
+  for (const s of bads) assert.throws(() => applyPersonaSections(file, p, s, 'you'), UnsupportedLayout);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+  assert.equal(p.character, 'Short and direct.');
+  assert.equal(applyPersonaSections(file, p, { character: 'x'.repeat(600), duties: 'y'.repeat(1500) }, 'you').length, 2);
+});
+
+test('applyPersonaEdit records who made the change', () => {
+  const a = setup('\n');
+  assert.equal(applyPersonaEdit(a.file, a.p, { effort: 'low' })[0]!.by, 'you');
+  const b = setup('\n');
+  assert.equal(applyPersonaEdit(b.file, b.p, { effort: 'low' }, 'feedback FB-002')[0]!.by, 'feedback FB-002');
+});
+

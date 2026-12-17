@@ -245,6 +245,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, approvals: { ...s.approvals, [e.approval.id]: e.approval } };
     case 'offer':
       return { ...s, offers: { ...s.offers, [e.group.id]: e.group } };
+    case 'feedback':
+      return s; // handled in a later slice-4b task
     case 'persona': {
       // Upsert by id. A known persona keeps its channel; a new one (a hire) gets its direct channel and an empty log.
       const { file: _file, ...rest } = e.persona;

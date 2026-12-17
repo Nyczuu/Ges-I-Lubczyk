@@ -80,11 +80,22 @@ function setLine(lines: string[], field: string, value: string, file: string): v
   throw new Error(`${file}: cannot find a "${key}:" line to edit`);
 }
 
+function writeFileAtomic(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 /**
  * Edits the persona file's frontmatter in place (comments, key order and the body stay as they are),
  * then updates `p`. Returns one Change per value that actually differs.
  */
-export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit): Change[] {
+export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit, by = 'you'): Change[] {
   const wanted: [string, string | number, string | number][] = []; // [field, current, new]
   if (edit.model !== undefined) wanted.push(['model', p.model, edit.model]);
   if (edit.effort !== undefined) wanted.push(['effort', p.effort, edit.effort]);
@@ -114,18 +125,65 @@ export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit): C
     throw new UnsupportedLayout(`cannot edit ${changed.map(([f]) => f).join(', ')}: the persona file uses a layout this editor does not support`);
   }
 
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, next);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writeFileAtomic(file, next);
 
   const at = new Date().toISOString();
   p.model = parsed.model;
   p.effort = parsed.effort;
   p.traits = parsed.traits;
-  return changed.map(([field, from, to]) => ({ persona: p.id, field, from: String(from), to: String(to), by: 'you' as const, at }));
+  return changed.map(([field, from, to]) => ({ persona: p.id, field, from: String(from), to: String(to), by, at }));
+}
+
+const SECTION_LIMITS = { character: 600, duties: 1500 } as const;
+const SECTION_HEADINGS = { character: 'Character', duties: 'Duties' } as const;
+
+/**
+ * Replaces the text under `## Character` and/or `## Duties`. The frontmatter and the file's line ending
+ * stay as they are; the blank lines around each section's text are kept. Returns one Change per section
+ * whose text really differs.
+ */
+export function applyPersonaSections(file: string, p: Persona, s: { character?: string; duties?: string }, by: string): Change[] {
+  const wanted: ['character' | 'duties', string][] = [];
+  for (const field of ['character', 'duties'] as const) {
+    const raw = s[field];
+    if (raw === undefined) continue;
+    const value = raw.replace(/\r\n/g, '\n').trim();
+    if (value === '') throw new UnsupportedLayout(`${field} must not be empty`);
+    if (value.length > SECTION_LIMITS[field]) throw new UnsupportedLayout(`${field} is over ${SECTION_LIMITS[field]} characters`);
+    if (/^#/m.test(value)) throw new UnsupportedLayout(`${field} must not contain a line starting with "#"`);
+    wanted.push([field, value]);
+  }
+  const lf = (v: string) => v.replace(/\r\n/g, '\n');
+  const changed = wanted.filter(([field, value]) => lf(p[field]) !== value);
+  if (changed.length === 0) return [];
+
+  const text = fs.readFileSync(file, 'utf8');
+  const eol = /\r\n/.test(text) ? '\r\n' : '\n';
+  let next = text;
+  for (const [field, value] of changed) {
+    const re = new RegExp(`^## ${SECTION_HEADINGS[field]}[ \\t]*\\r?\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm');
+    const m = re.exec(next);
+    if (!m) throw new UnsupportedLayout(`cannot edit ${field}: the persona file uses a layout this editor does not support`);
+    const body = m[1]!;
+    const lead = /^\s*/.exec(body)![0];
+    const trail = /\s*$/.exec(body)![0];
+    const keptTrail = trail.length === body.length ? '' : trail;
+    const start = m.index + m[0].length - body.length;
+    next = `${next.slice(0, start)}${lead}${value.replace(/\n/g, eol)}${keptTrail}${next.slice(start + body.length)}`;
+  }
+
+  // Never write a file the loader would reject.
+  let parsed: Persona;
+  try {
+    parsed = parsePersona(next, p.file);
+  } catch {
+    throw new UnsupportedLayout(`cannot edit ${changed.map(([f]) => f).join(', ')}: the persona file uses a layout this editor does not support`);
+  }
+  writeFileAtomic(file, next);
+
+  const at = new Date().toISOString();
+  const out: Change[] = changed.map(([field, value]) => ({ persona: p.id, field, from: lf(p[field]), to: value, by, at }));
+  p.character = parsed.character;
+  p.duties = parsed.duties;
+  return out;
 }

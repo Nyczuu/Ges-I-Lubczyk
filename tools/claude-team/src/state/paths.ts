@@ -16,6 +16,7 @@ export interface StatePaths {
   approvalsFile: string;
   offersFile: string;
   ticketsFile: string;
+  feedbackFile: string;
   memoryDir: string;
   runDir: string;
 }
@@ -29,6 +30,7 @@ export function statePaths(root?: string): StatePaths {
     approvalsFile: path.join(base, 'approvals.json'),
     offersFile: path.join(base, 'offers.json'),
     ticketsFile: path.join(base, 'tickets.json'),
+    feedbackFile: path.join(base, 'feedback.json'),
     memoryDir: path.join(base, 'memory'),
     runDir: path.join(base, 'run'),
   };
