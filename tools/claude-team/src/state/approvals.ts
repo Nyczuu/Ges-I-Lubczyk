@@ -22,13 +22,16 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const baseName = (t: string): string => t.split('/').pop()!.toLowerCase().replace(/\.exe$/, '');
 
 /** The error text for a tool request the developer must never be asked to grant, or null when it may be asked. */
-export function validateToolRequest(tool: unknown): string | null {
+/** Hired personas may also carry these, on top of the grantable set. */
+const HIRING_EXTRA = new Set(['Skill', 'Agent', 'TodoWrite']);
+
+export function validateToolRequest(tool: unknown, opts?: { hiring?: boolean }): string | null {
   if (typeof tool !== 'string' || tool.length > MAX_TOOL || !PRINTABLE_ASCII.test(tool) || !TOOL.test(tool)) {
     return 'tool must be a built-in tool name, optionally with a (pattern)';
   }
   const name = tool.replace(/\(.*$/s, '');
   if (name === 'WebFetch' || name === 'WebSearch') return 'network tools cannot be granted';
-  if (!GRANTABLE.has(name)) return 'this tool cannot be granted';
+  if (!GRANTABLE.has(name) && !(opts?.hiring && HIRING_EXTRA.has(name))) return 'this tool cannot be granted';
   if (name === 'Bash') {
     if (!tool.includes('(')) return 'Bash needs a command pattern, e.g. Bash(npm test:*)';
     const inner = tool.slice(tool.indexOf('(') + 1, -1).trim();
