@@ -34,14 +34,14 @@ Calm.
 Works.
 `;
 
-test('loads all six personas', () => {
+test('loads all seven personas', () => {
   const ps = loadPersonas('personas');
-  assert.deepEqual(ps.map((p) => p.id), ['ada', 'bartek', 'kasia', 'ola', 'piotr', 'tomek']);
+  assert.deepEqual(ps.map((p) => p.id), ['ada', 'bartek', 'hania', 'kasia', 'ola', 'piotr', 'tomek']);
   const bartek = ps.find((p) => p.id === 'bartek')!;
   assert.equal(bartek.traits.selfReview, 'full-reviewer');
   assert.ok(bartek.character.includes('Asks why'));
   const roles = Object.fromEntries(ps.map((p) => [p.id, p.role]));
-  assert.deepEqual(roles, { ada: 'Architect', bartek: 'Developer', kasia: 'QA', ola: 'PO', piotr: 'PM', tomek: 'TechLead' });
+  assert.deepEqual(roles, { ada: 'Architect', bartek: 'Developer', hania: 'HR', kasia: 'QA', ola: 'PO', piotr: 'PM', tomek: 'TechLead' });
 });
 
 test('handoff contracts end the duties of piotr, ola, tomek, bartek and kasia', () => {
@@ -60,6 +60,14 @@ test('handoff contracts end the duties of piotr, ola, tomek, bartek and kasia', 
   assert.ok(duties('bartek').includes('declare_files'));
   assert.ok(duties('bartek').includes('note_direct_task'));
   assert.ok(duties('piotr').includes('When handing off to the PO before any artefact exists, `ref` is the ticket channel id (for example `gil-006`).'));
+});
+
+test('hania the HR persona ends with the handoff contract and names make_candidates and list_skills', () => {
+  const ps = loadPersonas('personas');
+  const hania = ps.find((p) => p.id === 'hania')!;
+  assert.match(hania.duties, /Handoff contract: to the developer, one card of 2-3 candidates per request, revised until one is hired or the card is discarded\.$/);
+  assert.ok(hania.duties.includes('make_candidates'));
+  assert.ok(hania.duties.includes('list_skills'));
 });
 
 test('parses a valid persona', () => {
