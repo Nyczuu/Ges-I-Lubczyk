@@ -35,7 +35,8 @@ points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft 
 `--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from) and `--personas-dir` (default:
 the repo's `personas/`; point it at a copy to try profile edits without touching the real files). `--plugins-dir`,
 `--scout-cache`, `--scout-max-kb`, `--sweep-hours` and `--scout-topics`: see [Hiring](#hiring-through-hr-slice-4a) and
-[Skill scouting](#skill-scouting-slice-4c).
+[Skill scouting](#skill-scouting-slice-4c). `--compact-at`, `--ticket-turn-cap` and `--sweep-hours` are defaults the AI Engineer can
+tune; see [AI Engineer](#ai-engineer-memory-and-tuning-slice-5).
 
 Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides the `gh` executable.
 
@@ -45,9 +46,10 @@ Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides 
 ## Where state lives
 
 Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `sessions.json` (persona session ids),
-`memory/` (agreements), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
+`memory/` (agreements and change logs), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
 turn), `feedback.json` (feedback sessions and their change cards), `scouting/` (`sessions.json`, `cards.json`, `skips.json`,
-`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `scout-cache/` (fetched third-party clones;
+`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `settings.json` (tuned team values),
+`stats.json` (persona stats), `aie-cards.json` (AI Engineer cards), `scout-cache/` (fetched third-party clones;
 it stays at this path when `--state` moves the rest; `--scout-cache` moves it) and `run/` (generated MCP configs and prompt
 files). Persona definitions live in the repo under `personas/`.
 
@@ -279,6 +281,69 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   WebFetch]`) can neither write, run a shell, nor read local files to send out through a URL. What it reads is
   untrusted and can only name candidates, which still go through the AI Engineer's review and your card.
 
+## AI Engineer: memory and tuning (slice 5)
+
+- **Ask Marta.** In `dm-marta` (the AI Engineer's own direct channel; the tools below work nowhere else), ask
+  `Review <name>'s agreements.` or for a tuning pass, for example `Tune the compaction threshold from the stats.` The
+  `review memory with <AI Engineer>` button on a persona's profile sends the first message and opens her channel. She
+  reads with `list_agreements` (one persona's accepted agreements, with ids) and `read_stats` (every stats record, the
+  team settings and each persona's tunable values), then posts one card with `propose_memory` or `propose_tuning`. A card
+  carries `evidence` (1-600 characters, the numbers she used). A new card supersedes the pending card of the same kind
+  for the same persona (memory) or the team (tuning).
+- **Memory card** (`MC-<NNN>`, one persona, 1-10 items). Each item names only that persona's accepted agreements, and
+  each agreement appears in one item at most. Rule and why are single lines of up to 300 characters.
+  - `merge` 2-5 agreements into one rule: apply adds one new accepted agreement (with `you`, in her channel) and retires
+    the old ones (`retired`, `retiredBy` the card id).
+  - `retire` one agreement.
+  - `promote` one agreement into a knowledge-base file (see below).
+
+  Retired and promoted agreements leave the persona's prompt; the profile shows them dimmed with their status. An
+  agreement that changed since the card was posted makes apply fail with `ask for a new card`.
+- **Tuning card** (`TC-<NNN>`, 1-8 items). Each item sets one value, differs from the current value (shown as `from`),
+  appears once per target and key, and its `why` must hold a number (the stat behind it); otherwise the card is refused.
+
+  | Target | Key | Range | Written to |
+  |---|---|---|---|
+  | team | `compactAt` | 0.5-0.9 | `settings.json` |
+  | team | `ticketTurnCap` | integer 10-500 (tickets opened afterwards) | `settings.json` |
+  | team | `sweepHours` | integer 0-168 (0 is off; a change restarts the sweep) | `settings.json` |
+  | persona | `turnsPerTask` | integer 1-500 | `personas/<id>.md` |
+  | persona | `maxActiveTickets` | integer 1-20 | `personas/<id>.md` |
+  | persona | `compactFocus` | `keep` and `drop`, 1-10 single-line entries of up to 120 characters each | `personas/<id>.md` |
+
+  A persona item rewrites the persona file and posts `<file> changed; commit it.`; **commit the changed persona file**.
+- **Apply, skip.** Decide each item on the card, or `POST /api/aie/cards/<card>/items/<item>
+  {"action":"apply"|"skip"}` (`GET /api/aie/cards` for every card, `?status=pending` for the open ones). Apply changes
+  what the item names first and marks the item afterwards, so a failed apply leaves it pending. Every applied item is
+  logged: agreement and persona changes in the persona's change log, team values in the team change log
+  (`GET /api/settings/changes`), credited to the card key.
+- **Settings and the flags.** `--compact-at`, `--ticket-turn-cap` and `--sweep-hours` are the defaults. An applied team
+  item writes only its own key to `<state>/settings.json`, which overrides the flag live, without a restart; every
+  other key keeps following its flag. Invalid or out-of-range values in the file are ignored. `GET /api/settings`
+  returns the current values plus `defaults`; the settings view (rail button, or `g s`) shows both and the team
+  change log. A `--compact-at` outside 0.5-0.9 still starts, with a warning.
+- **Stats** (`<state>/stats.json`; `GET /api/stats`, `GET /api/personas/<id>/stats`, and on the profile): per persona,
+  turns (per ticket too), questions to you per ticket, compactions, re-asked questions, ticket-cap stops and
+  `turnsPerTask` stops. **Re-ask rule:** a question a persona posts in a ticket, feedback or scouting channel is
+  re-asked when it is near-identical (Jaccard similarity of 0.6 or more over the words of 3+ letters, both having at
+  least 3 such words) to a question the same persona asked in the same channel before any earlier compaction there.
+  Questions before the first compaction never count; direct-channel questions are not tracked. The store keeps the last
+  50 question texts per persona and channel. A `stats.json` that does not parse is moved aside to
+  `stats.json.corrupt-<ms>` and stats start empty; stats failures never stop a turn.
+- **Compaction.** After a turn whose context reaches `compactAt` of `--context-window`, the backend sends
+  `/compact Keep: <keep>. Drop: <drop>.` (the persona's `compact_focus`) into the same session, and the channel says
+  `Compacted <name>'s context at <n>%.` Verified 2026-12-17: `/compact <instructions>` works under `claude -p
+  --resume`, the stream reports a `compact_boundary` event, and a fact in the keep list survives.
+- **Promotion.** A promote target is an existing `Docs/knowledge-base/NN-name.md` file directly in that folder (a
+  regular file, not a symlink; `GET /api/knowledge-files` lists them). Promotion appends one line,
+  `- <rule> (because <why>; promoted from <name>'s agreement, <date>)`, at the end of the `## Team rules` section
+  (created at the end of the file when missing; headings inside code fences do not count), keeps the file's line
+  endings, and marks the agreement `promoted`. Only an accepted agreement can be promoted. The backend does not commit:
+  **commit the changed knowledge-base file**.
+- **Promote from the profile.** Each accepted agreement on a persona's profile has a file picker and `promote`
+  (`POST /api/personas/<id>/agreements/<agreement>/promote {"file":"Docs/knowledge-base/..."}`), the same path as a
+  promote item, credited to `you`. The profile then shows `<file> changed; commit it.` until you dismiss it.
+
 ## Limits
 
 - Direct channels (`dm-<persona>`) keep working as in slice 1: edits by Bartek land in the **current working tree** of
@@ -327,8 +392,8 @@ subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona t
 built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
 `make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills` and `close_scouting` for HR,
-`search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review` and
-`list_skills` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
+`search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review`,
+`list_skills`, `read_stats`, `list_agreements`, `propose_memory` and `propose_tuning` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.
 
