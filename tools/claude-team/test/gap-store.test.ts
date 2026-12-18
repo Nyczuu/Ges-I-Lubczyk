@@ -147,3 +147,22 @@ test('a read error other than not-found makes writes no-ops', (t) => {
   s.noteTurn('2026-12-18');
   assert.equal(s.turnsOn('2026-12-18'), 1);
 });
+
+test('all lists every record, resolved ones included, in key order', () => {
+  const s = new GapStore(file());
+  s.reconcile([gap(0, { key: 'b-key' }), gap(0, { key: 'A-key' }), gap(0, { key: 'c-key' })], 1);
+  s.reconcile([gap(0, { key: 'b-key' }), gap(0, { key: 'A-key' })], 2);
+  assert.deepEqual(s.all().map((g) => [g.key, g.status]), [['A-key', 'open'], ['b-key', 'open'], ['c-key', 'resolved']]);
+  assert.deepEqual(s.current().map((g) => g.key), ['A-key', 'b-key']);
+});
+
+test('dismiss reports whether it was recorded', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const f = file();
+  const s = new GapStore(f);
+  s.reconcile([gap(2)], 1);
+  assert.equal(s.dismiss('G-001', 'later'), true);
+  fs.rmSync(f);
+  fs.mkdirSync(f); // unreadable as a file: nothing can be written
+  assert.equal(s.dismiss('G-001'), false);
+});

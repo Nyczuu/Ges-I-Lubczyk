@@ -119,6 +119,11 @@ export class GapStore {
     return this.load().doc.records.filter((r) => r.status !== 'resolved').sort((a, b) => a.key.localeCompare(b.key));
   }
 
+  /** Every record, resolved ones included, in key order. */
+  all(): GapRecord[] {
+    return this.load().doc.records.slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  }
+
   /** Open gaps that wake the review and have been offered fewer than twice. */
   toOffer(): GapRecord[] {
     return this.current().filter((r) => r.wakes && r.status === 'open' && r.offers < MAX_OFFERS);
@@ -136,8 +141,9 @@ export class GapStore {
     });
   }
 
-  dismiss(id: string, reason?: string, now: number = Date.now()): void {
-    this.update((d) => {
+  /** False when the dismissal could not be recorded. */
+  dismiss(id: string, reason?: string, now: number = Date.now()): boolean {
+    return this.update((d) => {
       const r = d.records.find((x) => x.id === id);
       if (!r) return;
       r.status = 'dismissed'; r.dismissedAt = new Date(now).toISOString(); r.dismissedMeasure = r.measure;

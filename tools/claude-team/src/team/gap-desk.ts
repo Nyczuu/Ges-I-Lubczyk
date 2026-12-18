@@ -371,7 +371,8 @@ export class GapDesk {
       });
     }
 
-    const done = d.gapCards.update(card.id, { status: 'applied' });
+    // A failing last step still tells the UI about the files already written (the step emits the persona event).
+    const done = step('card', () => d.gapCards.update(card.id, { status: 'applied' }));
     if (changes.length > 0) d.emit({ type: 'persona', persona: personaEvent(persona) });
     d.emit({ type: 'gap', card: done });
     const fields = [...new Set(changes.map((c) => c.field))];
@@ -387,8 +388,9 @@ export class GapDesk {
   /** Closes the card and dismisses its gap at the gap's current measure, so only a worse one reopens it. */
   private dismiss(card: GapCard): GapCard {
     const d = this.d;
+    // The gap first: when it cannot be recorded the card stays pending, so the developer can retry.
+    if (!d.gaps.dismiss(card.gap)) throw new Error(`could not dismiss gap ${card.gap}; the card stays pending`);
     const done = d.gapCards.update(card.id, { status: 'dismissed' });
-    d.gaps.dismiss(card.gap);
     d.emit({ type: 'gap', card: done });
     d.emit({ type: 'org' });
     return done;

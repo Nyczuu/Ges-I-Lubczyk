@@ -347,8 +347,7 @@ export class Router {
 
   /** The gaps known now, optionally of one status. */
   gaps(status?: GapRecord['status']): GapRecord[] {
-    const all = this.deps.gaps.current();
-    return status === undefined ? all : all.filter((g) => g.status === status);
+    return status === undefined ? this.deps.gaps.current() : this.deps.gaps.all().filter((g) => g.status === status);
   }
 
   /** The developer's choice on a gap card; throws `NotFound`, `Conflict` or `UnsupportedLayout`. */

@@ -623,3 +623,34 @@ test('apply is only for a pending retrain card', () => {
   assert.throws(() => s.router.decideGapCard(card.id, 'apply'), { name: 'Conflict' });
   assert.equal(s.gapCards.get(card.id)!.status, 'pending');
 });
+
+test('a dismiss the gap store cannot record leaves the card pending and can be retried', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const s = setup({ turnsPerDay: 0 });
+  const card = propose(s);
+  const real = path.join(s.root, 'gaps.json');
+  const saved = fs.readFileSync(real, 'utf8');
+  fs.rmSync(real);
+  fs.mkdirSync(real); // the store can neither read nor write it
+  assert.throws(() => s.router.decideGapCard(card.id, 'dismiss'), /G-001/);
+  assert.equal(s.gapCards.get(card.id)!.status, 'pending');
+  fs.rmdirSync(real);
+  fs.writeFileSync(real, saved);
+  assert.equal(s.router.decideGapCard(card.id, 'dismiss').status, 'dismissed');
+  assert.equal(s.gaps.get('G-001')!.status, 'dismissed');
+});
+
+test('an apply whose card cannot be stored names the card step and still reports the written file', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const s = setup({ turnsPerDay: 0 });
+  personaFile(s, 'bartek');
+  const card = propose(s, RETRAIN);
+  const failing = t.mock.method(s.gapCards, 'update', () => { throw new Error('disk full'); });
+  s.events.length = 0;
+  assert.throws(() => s.router.decideGapCard(card.id, 'apply'), /apply failed at card.*already written: specialty, uses.*bartek\.md/);
+  assert.ok(s.events.some((e) => e.type === 'persona' && e.persona.id === 'bartek'));
+  failing.mock.restore();
+  assert.equal(s.gapCards.get(card.id)!.status, 'pending');
+  // The retry finds the file already written and closes the card.
+  assert.equal(s.router.decideGapCard(card.id, 'apply').status, 'applied');
+});
