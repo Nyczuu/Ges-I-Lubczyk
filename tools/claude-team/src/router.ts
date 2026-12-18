@@ -561,7 +561,12 @@ export class Router {
     const promptFile = path.join(d.runDir, `${persona.id}-${channel}.prompt.md`);
     fs.mkdirSync(d.runDir, { recursive: true });
     const nameOf = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
-    const digest = buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf);
+    const dm = channel.startsWith('dm-');
+    const digest = buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf, dm);
+    // A DM turn runs in the main checkout; it may read its own tickets' worktrees, where their specs and code live.
+    const addDirs = dm
+      ? d.tickets.list().flatMap((t) => (t.members.includes(persona.id) && t.worktree && fs.existsSync(t.worktree) ? [t.worktree] : []))
+      : [];
     fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas }));
 
     const author = (kind: Message['kind'], text: string, who = persona.id) =>
@@ -580,6 +585,7 @@ export class Router {
           mcpConfigFile: d.mcpConfig(persona.id, channel),
           // R-F1: a persona that reads the web gets no other tool, not even one approved before the rule.
           extraTools: persona.tools.some(isWebTool) ? [] : d.approvals.granted(persona.id, channel),
+          addDirs,
         }),
         cwd,
         input: text,

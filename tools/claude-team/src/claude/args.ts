@@ -8,6 +8,8 @@ export interface ArgsInput {
   mcpConfigFile: string;
   /** Tools the developer approved for this persona in this channel. */
   extraTools?: string[];
+  /** Folders the turn may read besides its working directory: a DM turn's own ticket worktrees. */
+  addDirs?: string[];
 }
 
 /**
@@ -58,6 +60,8 @@ export function buildArgs(o: ArgsInput): string[] {
     '--permission-mode', 'dontAsk',
     '--tools', builtinTools(o.persona, o.extraTools).join(','),
     '--mcp-config', o.mcpConfigFile, '--strict-mcp-config',
+    // Variadic, so it must come before another flag, never after the variadic --allowedTools list.
+    ...(o.addDirs?.length ? ['--add-dir', ...o.addDirs] : []),
     // Each tool is its own argv entry: tools contain spaces, e.g. "Bash(dotnet build:*)".
     '--allowedTools', ...o.persona.tools, ...(o.extraTools ?? []), ...teamTools(o.persona),
   ];

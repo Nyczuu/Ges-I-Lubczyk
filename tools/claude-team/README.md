@@ -101,6 +101,8 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
   `team/<ticket>`, cut from `origin/<base>`. Ola's spec, Bartek's code and their commits all land there, never in
   your working tree. The backend does not fetch, so run `git fetch` yourself to start tickets from a current base.
   Tickets opened before 2b keep running in the repo root.
+  A direct channel runs in the main checkout, so a persona's DM turn also gets read access (`--add-dir`) to the
+  worktrees of its own tickets, and "My other work" in its prompt names each one, so it can open a spec or diff there.
 - **The gate.** At `ready-for-gate` a gate card appears. Approving it (the card, or
   `POST /api/tickets/<id>/gate {"action":"approve"}`) is the **only approval you give before the draft PR**; a reply
   to the card asks for changes and goes back to Piotr. Until then nothing reaches the Developer or QA (an `@mention`

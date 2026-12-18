@@ -539,8 +539,8 @@ test('ticket prompt has the ticket protocol and the digest; dm prompt has the di
   assert.ok(ticketPrompt.includes('## My other work\n- GIL-002 Loyalty points (open): no messages yet'));
   const dmPrompt = promptOf(calls[1]);
   assert.ok(!dmPrompt.includes('## Ticket protocol'));
-  assert.ok(dmPrompt.includes('## My other work\n- GIL-001 Gift wrapping (open): no messages yet\n'));
-  assert.ok(dmPrompt.includes('- GIL-002 Loyalty points (open): no messages yet'));
+  assert.ok(dmPrompt.includes('## My other work\n- GIL-001 Gift wrapping (open): no messages yet; worktree (read it there): '));
+  assert.ok(dmPrompt.includes('- GIL-002 Loyalty points (open): no messages yet; worktree (read it there): '));
 });
 
 test('digest names the persona that wrote the last team message', async () => {
@@ -1087,6 +1087,21 @@ test('ticket turns run in the ticket worktree', async () => {
   await router.idle();
   assert.equal(calls.find((c) => who(c) === 'piotr')!.cwd, path.join(root, 'worktrees', 'gil-001'));
   assert.equal(calls.find((c) => who(c) === 'bartek')!.cwd, root);
+});
+
+test('a dm turn can read the worktrees of its own tickets', async () => {
+  const { router, calls, root } = setup(() => ({}));
+  router.openTicket('piotr', 'Gift wrapping');
+  router.send('dm-piotr', 'where is the spec?');
+  router.send('dm-bartek', 'hi');
+  await router.idle();
+  const dirs = (o: { args: string[] }) => {
+    const i = o.args.indexOf('--add-dir');
+    return i < 0 ? [] : o.args.slice(i + 1, o.args.findIndex((a, j) => j > i && a.startsWith('--')));
+  };
+  assert.deepEqual(dirs(calls.find((c) => who(c) === 'piotr')!), [path.join(root, 'worktrees', 'gil-001')]);
+  assert.deepEqual(dirs(calls.find((c) => who(c) === 'bartek')!), []);
+  assert.ok(promptOf(calls.find((c) => who(c) === 'piotr')!).includes(`worktree (read it there): ${path.join(root, 'worktrees', 'gil-001')}`));
 });
 
 test('open_ticket stores nothing when the worktree cannot be created', () => {

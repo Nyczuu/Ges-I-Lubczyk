@@ -65,3 +65,15 @@ test('digest lists declared files', () => {
   const out = buildDigest('piotr', 'gil-001', tickets, () => []);
   assert.equal(out, '- GIL-002 Other (open): no messages yet; files: a, b, c, d, e\n- GIL-003 Plain (open): no messages yet');
 });
+
+test('digest names a ticket worktree only when asked to', () => {
+  const tickets = [
+    ticket({ id: 'gil-002', key: 'GIL-002', title: 'Other', worktree: '/w/gil-002' }),
+    ticket({ id: 'gil-003', key: 'GIL-003', title: 'Plain' }),
+  ];
+  assert.equal(
+    buildDigest('ola', 'dm-ola', tickets, () => [], undefined, true),
+    '- GIL-002 Other (open): no messages yet; worktree (read it there): /w/gil-002\n- GIL-003 Plain (open): no messages yet',
+  );
+  assert.ok(!buildDigest('ola', 'gil-001', tickets, () => []).includes('worktree'));
+});

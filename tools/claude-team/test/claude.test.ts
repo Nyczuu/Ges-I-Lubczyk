@@ -267,3 +267,13 @@ test('memory and tuning tools go to the AI Engineer only, by exact role', () => 
     for (const tool of AIE) assert.ok(!teamTools({ ...persona, role }).includes(t(tool)), `${role} ${tool}`);
   }
 });
+
+test('add-dir lists read-only folders before the variadic allowedTools', () => {
+  const none = buildArgs({ ...base, started: false });
+  assert.ok(!none.includes('--add-dir'));
+  const args = buildArgs({ ...base, started: false, addDirs: ['/w/gil-001', '/w/gil-002'] });
+  const i = args.indexOf('--add-dir');
+  assert.deepEqual(args.slice(i + 1, i + 3), ['/w/gil-001', '/w/gil-002']);
+  assert.ok(i < args.indexOf('--allowedTools'));
+  assert.equal(args[i + 3]!.startsWith('--'), true);
+});
