@@ -442,6 +442,14 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   - **dismiss** (either kind) closes the card and dismisses the gap at its current measure.
 
   Decide on the card, or `GET /api/gaps/cards` and `POST /api/gaps/cards/<card> {"action":"recruit"|"apply"|"dismiss"}`.
+- **Directory.** Ask Hania in `dm-hania` who knows something or who to go to. She has two HR-only read tools (the
+  backend refuses anyone else): `read_directory` returns every team with its lead and members, and each person's role,
+  team, specialty, who they report to, `uses` entries with their catalog descriptions, and the first sentence of their
+  duties; `read_profile {persona}` returns everything about one persona (settings, tools, traits, character, full
+  duties, skills, accepted agreements, tickets and stats). She names people as `@<id>`: in any persona's message a
+  known `@id` is a link that opens that persona's chat. She points; she never forwards your question.
+- **Roles in the list.** The channel list shows each persona's role in small text under the name; in the team view the
+  line reads `role · specialty` when a specialty is set.
 - **The backend never commits.** Commit `teams.yml` and any persona file a hire or a retrain changed.
 
 ## Limits

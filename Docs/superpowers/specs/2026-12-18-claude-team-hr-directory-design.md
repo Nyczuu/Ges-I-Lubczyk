@@ -1,7 +1,7 @@
 # Claude team: HR as the team directory — design
 
 **Date:** 2026-12-18
-**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-18.
+**Status:** SHIPPED AS DESIGNED — see `tools/claude-team/src/team/directory.ts`, `tools/claude-team/ui/src/mentions.ts` and `tools/claude-team/ui/src/components/Mentions.tsx` for current behavior; this doc will not be kept in sync with them.
 
 ## Problem
 
