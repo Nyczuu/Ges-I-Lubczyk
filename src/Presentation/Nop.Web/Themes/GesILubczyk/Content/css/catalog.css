@@ -32,12 +32,13 @@
     border: 1px solid var(--gil-color-linen-dark);
     border-radius: 24px;
     padding: 20px;
-    box-shadow: 0 1px 2px rgba(42, 51, 46, .05);
-    transition: box-shadow .3s ease;
+    box-shadow: var(--gil-shadow-soft);
+    transition: box-shadow .3s ease, border-color .3s ease;
 }
 
 .product-item:hover {
-    box-shadow: 0 12px 28px rgba(42, 51, 46, .1);
+    border-color: var(--gil-color-leaf);
+    box-shadow: var(--gil-shadow-lift);
 }
 
 .product-item .picture {
@@ -62,6 +63,11 @@
     margin: 0;
     object-fit: cover;
     transform: none;
+    transition: transform .5s ease;
+}
+
+.product-item:hover .picture a img {
+    transform: scale(1.04);
 }
 
 .product-item .details {
@@ -86,7 +92,7 @@
 
 .product-item .product-title a:hover,
 .product-item .product-title a:focus {
-    color: var(--gil-color-clay);
+    color: var(--gil-color-clay-deep);
 }
 
 /* Reuses the core selector verbatim (same specificity as Themes/DefaultClean's line-clamp:3 rule) so
@@ -100,8 +106,8 @@
     height: auto;
     margin: 0 0 16px;
     font-family: var(--gil-font-sans);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: 14px;
+    line-height: 1.55;
     color: var(--gil-color-muted);
 }
 
@@ -123,7 +129,7 @@
 .product-item .prices .actual-price {
     margin: 0;
     font-family: var(--gil-font-serif);
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 700;
     color: var(--gil-color-sage);
 }
@@ -140,14 +146,15 @@
 
 .product-item .buttons .product-box-add-to-cart-button {
     width: auto;
+    min-height: 44px;
     font-family: var(--gil-font-sans);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 700;
     color: var(--gil-color-cream);
     background-color: var(--gil-color-sage);
     border: none;
     border-radius: 999px;
-    padding: 10px 20px;
+    padding: 10px 22px;
 }
 
 .product-item .buttons .product-box-add-to-cart-button:hover,
@@ -209,14 +216,15 @@
 .block-category-navigation .listbox .list li a {
     display: inline-flex;
     align-items: center;
+    min-height: 40px;
     font-family: var(--gil-font-sans);
-    font-size: 13px;
-    font-weight: 700;
+    font-size: 14px;
+    font-weight: 600;
     color: var(--gil-color-sage);
-    background-color: #fff;
+    background-color: var(--gil-color-cream);
     border: 1px solid var(--gil-color-linen-dark);
     border-radius: 999px;
-    padding: 8px 16px;
+    padding: 8px 18px;
     text-decoration: none;
     transition: background-color .2s ease, color .2s ease, border-color .2s ease;
 }
@@ -224,6 +232,7 @@
 .block-category-navigation .listbox .list li a:hover,
 .block-category-navigation .listbox .list li a:focus {
     background-color: var(--gil-color-sage-soft);
+    border-color: var(--gil-color-leaf);
 }
 
 .block-category-navigation .listbox .list li.active a {

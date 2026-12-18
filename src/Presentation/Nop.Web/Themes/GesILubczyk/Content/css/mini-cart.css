@@ -62,9 +62,9 @@
     min-width: 20px;
     height: 20px;
     padding: 0 5px;
-    background-color: var(--gil-color-clay);
+    background-color: var(--gil-color-clay-deep);
     color: var(--gil-color-cream);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     border-radius: 999px;
 }
@@ -72,20 +72,37 @@
 /* ---------------------------------------------------------------------------------------------------
    Drawer shell — #flyout-cart stays in flow at all times (position: fixed covers the viewport); the
    backdrop/drawer's own opacity and transform, driven off the existing #flyout-cart.active class
-   (toggled by HeaderLinks/Default.cshtml's inline script, unchanged by this Task), are what actually
-   show or hide it. Overrides the base theme's `.flyout-cart { display: none; }`.
+   (toggled on click by this theme's HeaderLinks/Default.cshtml override, which also handles Escape,
+   the focus trap and focus return), are what actually show or hide it. Overrides the base theme's
+   `.flyout-cart { display: none; }`.
    --------------------------------------------------------------------------------------------------- */
 
+/* width/background/box-shadow reset: styles.css (>=1001px) gives .flyout-cart a 300px dropdown box,
+   which shrank this full-viewport shell to 300px and left the "closed" drawer (translateX(100%))
+   sitting visibly in the middle of the page. visibility:hidden keeps the closed drawer out of the tab
+   order and the accessibility tree; it flips only after the slide-out transition has finished. */
 #flyout-cart.flyout-cart {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 1000;
+    width: auto;
+    /* above the add-to-cart notification bar, which would otherwise cover the drawer header */
+    z-index: 10001;
+    background: none;
+    box-shadow: none;
     pointer-events: none;
+    visibility: hidden;
+    transition: visibility 0s linear .3s;
 }
 
 #flyout-cart.flyout-cart.active {
     pointer-events: auto;
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+html.gil-cart-open {
+    overflow: hidden;
 }
 
 .gil-cart-backdrop {
@@ -137,25 +154,32 @@
     margin: 0;
     font-family: var(--gil-font-serif);
     font-weight: 700;
-    font-size: 18px;
+    font-size: 22px;
     color: var(--gil-color-sage);
 }
 
 .gil-cart-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
     background: none;
     border: none;
-    padding: 4px;
-    font-size: 22px;
+    padding: 0;
+    font-size: 26px;
     line-height: 1;
     color: var(--gil-color-muted);
     cursor: pointer;
-    border-radius: 8px;
-    transition: color .2s ease;
+    border-radius: var(--gil-radius-pill);
+    transition: color .2s ease, background-color .2s ease;
 }
 
 .gil-cart-close:hover,
 .gil-cart-close:focus {
     color: var(--gil-color-ink);
+    background-color: var(--gil-color-linen);
 }
 
 /* ---------------------------------------------------------------------------------------------------
@@ -177,8 +201,8 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    margin-bottom: 6px;
-    font-size: 12px;
+    margin-bottom: 8px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--gil-color-sage);
 }
@@ -207,6 +231,8 @@
    --------------------------------------------------------------------------------------------------- */
 
 .gil-cart-drawer .mini-shopping-cart {
+    padding: 0;
+    font-size: 14px;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -217,7 +243,7 @@
     flex: 0 0 auto;
     padding: 16px 24px;
     font-family: var(--gil-font-sans);
-    font-size: 13px;
+    font-size: 14px;
     color: var(--gil-color-muted);
 }
 
@@ -258,6 +284,8 @@
 .gil-cart-drawer .product {
     flex: 1 1 auto;
     min-width: 0;
+    margin: 0;
+    text-align: left;
 }
 
 .gil-cart-drawer .name a {
@@ -284,7 +312,7 @@
 .gil-cart-drawer .quantity {
     margin-top: 4px;
     font-family: var(--gil-font-sans);
-    font-size: 12px;
+    font-size: 13px;
     color: var(--gil-color-muted);
 }
 
@@ -294,13 +322,13 @@
     background-color: var(--gil-color-cream);
     border-top: 1px solid var(--gil-color-linen-dark);
     font-family: var(--gil-font-sans);
-    font-size: 13px;
+    font-size: 14px;
     color: var(--gil-color-muted);
 }
 
 .gil-cart-drawer .totals strong {
     font-family: var(--gil-font-serif);
-    font-size: 18px;
+    font-size: 22px;
     color: var(--gil-color-sage);
 }
 
@@ -314,6 +342,7 @@
 }
 
 .gil-cart-drawer .buttons button {
+    min-height: 48px;
     border-radius: 999px;
     padding: 13px 20px;
     font-family: var(--gil-font-sans);
@@ -343,4 +372,16 @@
 .gil-cart-drawer .cart-button:hover,
 .gil-cart-drawer .cart-button:focus {
     background-color: var(--gil-color-sage-soft);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Empty state
+   --------------------------------------------------------------------------------------------------- */
+
+.gil-cart-drawer .mini-shopping-cart .count:only-child {
+    padding: 64px 24px;
+    text-align: center;
+    font-family: var(--gil-font-serif);
+    font-size: 18px;
+    color: var(--gil-color-sage);
 }

@@ -56,7 +56,13 @@ public class CheckoutModelFactoryTests : ServiceTest
         _customer = await GetService<IWorkContext>().GetCurrentCustomerAsync();
 
         _rewardPointService = GetService<IRewardPointService>();
-        await _rewardPointService.AddRewardPointsHistoryEntryAsync(_customer, 10000, 1);
+        //the entry must already be "in the past": reward points are only counted once their CreatedOnUtc is
+        //earlier than the current time (RewardPointService.GetRewardPointsQueryAsync), and on the SQLite test
+        //database that comparison only starts to hold on the next whole second after the insert, not
+        //immediately. An entry created "now" therefore stays invisible (balance 0) to the tests below for up
+        //to a second, so whether CanPreparePaymentMethodModel passed depended on where a second boundary
+        //happened to fall relative to the fixture's start-up time, i.e. on machine speed
+        await _rewardPointService.AddRewardPointsHistoryEntryAsync(_customer, 10000, 1, activatingDate: DateTime.UtcNow.AddMinutes(-1));
 
         _shoppingCartService = GetService<IShoppingCartService>();
         _productService = GetService<IProductService>();

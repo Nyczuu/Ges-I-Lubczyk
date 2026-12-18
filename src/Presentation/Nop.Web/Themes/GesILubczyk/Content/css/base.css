@@ -1,0 +1,525 @@
+/* Gęś i Lubczyk brand theme — brand base layer.
+
+   styles.css is an unmodified copy of DefaultClean's stylesheet. Rather than fork it, this file sits
+   directly after it (Head.cshtml, AddCssFileParts) and re-skins every storefront page the per-page
+   stylesheets (home/catalog/product-details/mini-cart) do not own — product details, cart, checkout,
+   account, login, search, blog — in two ways:
+
+   1. Re-point DefaultClean's own custom properties (--accent-blue-color & co.) at the brand tokens.
+      DefaultClean routes almost every accent button, active state and link through them, so this
+      single block re-colours hundreds of rules at once.
+   2. Override the hardcoded neutrals DefaultClean does not route through a variable (#ddd borders,
+      #f6f6f6/#f9f9f9 panels, Arial, uppercase buttons) with equal-specificity selectors; equal
+      specificity is enough because this file loads later.
+
+   Every value is a var(--gil-*) token from tokens.css. */
+
+/* ---------------------------------------------------------------------------------------------------
+   1. DefaultClean variables -> brand tokens
+   --------------------------------------------------------------------------------------------------- */
+
+:root {
+    --accent-blue-color: var(--gil-color-sage);
+    --accent-blue-active-color: var(--gil-color-sage-light);
+    --gray-color: var(--gil-color-muted);
+    --dark-gray-color: var(--gil-color-ink);
+    --error-red-color: var(--gil-color-error);
+    --success-green-color: var(--gil-color-sage);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   2. Page canvas & typography
+   --------------------------------------------------------------------------------------------------- */
+
+body {
+    background-color: var(--gil-color-linen);
+    /* barely-there linen grain: warmth without an image request */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .27 0 0 0 0 .2 0 0 0 0 .12 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    font: 400 15px/1.6 var(--gil-font-sans);
+    color: var(--gil-color-ink);
+    -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+    background-color: var(--gil-color-sage);
+    color: var(--gil-color-cream);
+}
+
+input, textarea, select, button {
+    font-family: var(--gil-font-sans);
+    font-size: 15px;
+    color: var(--gil-color-ink);
+}
+
+h1 {
+    font-family: var(--gil-font-serif);
+    color: var(--gil-color-sage);
+}
+
+.page-title {
+    border-bottom: none;
+    padding: 8px 0 0;
+    margin: 0 0 32px;
+    text-align: center;
+}
+
+.page-title h1 {
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -.01em;
+    text-wrap: balance;
+}
+
+/* Herbal sprig ornament under every page title (lovage leaf in clay-deep, decorative only) */
+.page-title h1::after {
+    content: "";
+    display: block;
+    width: 112px;
+    height: 16px;
+    margin: 14px auto 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 16' fill='none' stroke='%23A85A40' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M0 8h40M72 8h40'/%3E%3Cpath d='M56 14V5' stroke='%23455E4F'/%3E%3Cpath d='M56 10c-3 0-5-2-5-5 3 0 5 2 5 5zM56 8c3 0 5-2 5-5-3 0-5 2-5 5z' stroke='%23455E4F'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.topic-block-title,
+.product-grid .title,
+.topic-page .page-title h1 {
+    border-bottom-color: var(--gil-color-linen-dark);
+}
+
+.product-grid .title {
+    font-family: var(--gil-font-serif);
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--gil-color-sage);
+}
+
+/* Long-form copy (topics, product full description, blog posts) */
+.topic-block-body,
+.topic-page .page-body,
+.full-description,
+.blogpost-page .post-body,
+.news-item-page .news-body {
+    /* DefaultClean justifies these blocks; justified text leaves uneven word gaps (WCAG 1.4.8) */
+    text-align: left;
+    font-size: 16px;
+    line-height: 1.7;
+    color: var(--gil-color-ink);
+}
+
+/* same selector list as DefaultClean's justify rule, so equal specificity + later load wins */
+.category-description p,
+.manufacturer-description p,
+.full-description p,
+.topic-block p,
+.topic-page p,
+.post-body p,
+.private-message-view-page .message-body {
+    text-align: left;
+}
+
+.topic-page .page-body,
+.full-description,
+.blogpost-page .post-body {
+    max-width: 72ch;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.topic-block-body a,
+.topic-page .page-body a,
+.full-description a,
+.blogpost-page .post-body a {
+    color: var(--gil-color-sage);
+    text-decoration: underline;
+    text-decoration-color: var(--gil-color-leaf);
+    text-underline-offset: 3px;
+}
+
+.topic-block-body a:hover,
+.topic-page .page-body a:hover,
+.full-description a:hover,
+.blogpost-page .post-body a:hover {
+    color: var(--gil-color-clay-deep);
+    text-decoration-color: currentColor;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   3. Focus & motion (WCAG 2.4.7 / 2.4.11, 2.3.3)
+   --------------------------------------------------------------------------------------------------- */
+
+:focus-visible {
+    outline: 2px solid var(--gil-color-clay-deep);
+    outline-offset: 3px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: none;
+    box-shadow: var(--gil-focus-ring);
+}
+
+a.skip:focus {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 2000;
+    margin: 0;
+    padding: 10px 18px;
+    border-radius: var(--gil-radius-pill);
+    background: var(--gil-color-cream);
+    color: var(--gil-color-sage);
+    font-weight: 600;
+    box-shadow: var(--gil-shadow-lift);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   4. Form fields — 44px targets, visible 3:1 boundaries (WCAG 1.4.11), brand focus
+   --------------------------------------------------------------------------------------------------- */
+
+input[type="text"],
+input[type="email"],
+input[type="tel"],
+input[type="password"],
+input[type="number"],
+textarea, select {
+    min-height: 44px;
+    border: 1px solid var(--gil-color-field-border);
+    border-radius: 12px;
+    background-color: var(--gil-color-cream);
+    padding: 10px 14px;
+    color: var(--gil-color-ink);
+}
+
+select {
+    padding-right: 32px;
+}
+
+textarea {
+    min-height: 150px;
+}
+
+input[type="text"]:focus,
+input[type="email"]:focus,
+input[type="tel"]:focus,
+input[type="password"]:focus,
+input[type="number"]:focus,
+textarea:focus, select:focus {
+    border-color: var(--gil-color-sage);
+}
+
+::placeholder {
+    color: var(--gil-color-muted);
+    opacity: 1;
+}
+
+/* native 13px boxes enlarged to 20px: easier to hit, still aligned with the label text */
+input[type="checkbox"],
+input[type="radio"] {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    vertical-align: middle;
+    accent-color: var(--gil-color-sage);
+}
+
+.form-fields,
+.login-page .new-wrapper .text,
+.address-list-page .info,
+.order-list-page .info,
+.address-edit-page .edit-address,
+.enter-address .edit-address,
+.checkout-page .address-item ul,
+.order-review-data > div,
+.order-details-area > div,
+.shipment-details-area > div,
+.return-request-list-page .details,
+.sitemap-page .entity-body,
+.private-message-view-page .message-body,
+.avatar-page .page-body {
+    border-top: none;
+    border: 1px solid var(--gil-color-linen-dark);
+    border-radius: var(--gil-radius-card);
+    background-color: var(--gil-color-cream);
+}
+
+.inputs label {
+    color: var(--gil-color-ink);
+    font-weight: 500;
+}
+
+.required {
+    color: var(--gil-color-clay-deep);
+}
+
+.field-validation-error,
+.message-error {
+    color: var(--gil-color-error);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   5. Buttons — one pill language across the shop (sentence case, 44px, sage primary)
+   --------------------------------------------------------------------------------------------------- */
+
+button,
+input[type="submit"],
+input[type="button"],
+.button-1,
+.button-2 {
+    font-family: var(--gil-font-sans);
+    font-weight: 600;
+    letter-spacing: .01em;
+    /* DefaultClean uppercases buttons through ~40 page-specific two-class rules; one !important beats
+       them all instead of restating each selector. Brand buttons are sentence case. */
+    text-transform: none !important;
+    transition: background-color .2s ease, box-shadow .2s ease, color .2s ease;
+}
+
+button.button-1,
+button.button-2,
+input.button-1,
+input.button-2,
+a.button-1,
+a.button-2,
+.search-box-button,
+.newsletter-subscribe-button,
+.add-to-cart-button,
+.checkout-button,
+.common-buttons button,
+.apply-shipping-button,
+.read-more,
+.eu-cookie-bar-notification button {
+    min-height: 44px;
+    border-radius: var(--gil-radius-pill);
+    padding-left: 24px;
+    padding-right: 24px;
+}
+
+/* Secondary (outline-free, soft sage) buttons: wishlist / compare / email-a-friend on product pages,
+   address and order list actions */
+.overview .button-2,
+.variant-overview .button-2 {
+    border-radius: var(--gil-radius-pill);
+    background-color: var(--gil-color-sage-soft);
+    color: var(--gil-color-sage);
+}
+
+.overview .button-2:hover,
+.overview .button-2:focus,
+.variant-overview .button-2:hover,
+.variant-overview .button-2:focus {
+    background-color: var(--gil-color-linen-dark);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   6. Shared chrome: breadcrumb, pager, blocks, tables, notifications, dialogs
+   --------------------------------------------------------------------------------------------------- */
+
+.breadcrumb {
+    background-color: transparent;
+    font-size: 14px;
+}
+
+.breadcrumb a {
+    color: var(--gil-color-sage);
+}
+
+.breadcrumb strong.current-item {
+    color: var(--gil-color-muted);
+}
+
+.pager li a,
+.pager li span {
+    min-width: 40px;
+    min-height: 40px;
+    border: 1px solid var(--gil-color-linen-dark);
+    border-radius: var(--gil-radius-pill);
+    background-color: var(--gil-color-cream);
+}
+
+.pager li a:hover,
+.pager li a:focus {
+    background-color: var(--gil-color-sage-soft);
+}
+
+.block .title {
+    border-bottom-color: var(--gil-color-linen-dark);
+    background-color: var(--gil-color-linen);
+    font-family: var(--gil-font-serif);
+    color: var(--gil-color-sage);
+}
+
+.block .listbox,
+.product-selectors,
+.product-essential,
+.overview .product-name,
+.product-variant-line,
+.cart-footer,
+.cart-footer .total-info {
+    border-color: var(--gil-color-linen-dark);
+}
+
+.cart th,
+.data-table th {
+    border-color: var(--gil-color-linen-dark);
+    background-color: var(--gil-color-sage-soft);
+    color: var(--gil-color-sage);
+    font-weight: 700;
+}
+
+.cart td,
+.data-table td {
+    border-color: transparent var(--gil-color-linen-dark) var(--gil-color-linen-dark);
+    background-color: var(--gil-color-cream);
+}
+
+.order-progress,
+.shopping-cart-page .common-buttons,
+.opc .step-title,
+.post-date,
+.product-review-item .review-item-head {
+    background-color: var(--gil-color-sage-soft);
+}
+
+.cart-footer .totals,
+.order-details-page .total-info,
+.tier-prices .item-price {
+    border-radius: var(--gil-radius-card);
+    background-color: var(--gil-color-cream);
+    border: 1px solid var(--gil-color-linen-dark);
+}
+
+.cart-total .order-total strong,
+.overview .prices .product-price,
+.overview .prices .price-value-default {
+    font-family: var(--gil-font-serif);
+    color: var(--gil-color-sage);
+}
+
+/* Bar notifications: DefaultClean's success (#4bb07a) and warning (#f39c12) fail 4.5:1 with white text */
+.bar-notification.success {
+    background-color: var(--gil-color-sage);
+}
+
+.bar-notification.warning {
+    background-color: var(--gil-color-gold-deep);
+}
+
+.eu-cookie-bar-notification {
+    border: 1px solid var(--gil-color-linen-dark);
+    border-radius: var(--gil-radius-card);
+    background-color: var(--gil-color-cream);
+    color: var(--gil-color-ink);
+    box-shadow: var(--gil-shadow-lift);
+}
+
+.ui-dialog {
+    border-color: var(--gil-color-linen-dark);
+    border-radius: var(--gil-radius-card);
+    background-color: var(--gil-color-cream);
+    overflow: hidden;
+}
+
+.ui-dialog-titlebar {
+    border-bottom-color: var(--gil-color-linen-dark);
+    background-color: var(--gil-color-linen);
+}
+
+.ui-dialog-titlebar .ui-dialog-title {
+    font-family: var(--gil-font-serif);
+    color: var(--gil-color-sage);
+}
+
+/* One-page checkout: the active step is sage; its label must be cream, not ink */
+.opc .allow .step-title,
+.opc .allow .step-title .title {
+    color: var(--gil-color-cream);
+}
+
+/* Cart remove button: DefaultClean draws an 11x11 icon - below WCAG 2.5.8's 24px target minimum */
+.cart .remove-from-cart .remove-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--gil-radius-pill);
+    background-color: var(--gil-color-linen);
+}
+
+.cart .remove-from-cart .remove-btn:hover,
+.cart .remove-from-cart .remove-btn:focus {
+    background-color: var(--gil-color-linen-dark);
+}
+
+/* VAT warning overflowed a 375px viewport (DefaultClean lets it run as one long line) */
+.vat-number-warning {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   7. Product details page (overview column; the two content-plugin panels live in product-details.css)
+   --------------------------------------------------------------------------------------------------- */
+
+.overview .product-name h1 {
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.overview .short-description {
+    font-size: 16px;
+    line-height: 1.65;
+    color: var(--gil-color-muted);
+}
+
+.overview .prices .product-price {
+    font-size: 30px;
+    font-weight: 700;
+}
+
+.gallery .picture,
+.gallery .picture-gallery .picture {
+    border-radius: var(--gil-radius-card);
+    overflow: hidden;
+    background-color: var(--gil-color-cream);
+}
+
+.overview .add-to-cart-panel .qty-input,
+.variant-overview .add-to-cart-panel .qty-input {
+    min-height: 48px;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.overview .add-to-cart-button,
+.variant-overview .add-to-cart-button {
+    min-height: 48px;
+    box-shadow: var(--gil-shadow-soft);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   8. Utilities
+   --------------------------------------------------------------------------------------------------- */
+
+/* visible to screen readers only (DefaultClean ships no such helper) */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}

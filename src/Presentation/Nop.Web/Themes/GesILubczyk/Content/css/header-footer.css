@@ -27,20 +27,50 @@
    Header shell + logo
    --------------------------------------------------------------------------------------------------- */
 
+/* Not sticky: with the selectors row, logo/search row and the menu below, a sticky header is ~200px
+   tall - it would cover a quarter of a laptop viewport and hide keyboard focus scrolled beneath it
+   (WCAG 2.4.11 Focus Not Obscured). */
 .header {
-    background-color: rgba(246, 242, 235, .92);
-    border-bottom: 1px solid var(--gil-color-linen-dark);
-    position: sticky;
-    top: 0;
-    z-index: 100;
+    position: relative;
+    background-color: transparent;
 }
 
+/* Mobile: logo above a full-width search; desktop (below, >=1001px): one row */
 .header-lower {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 14px 24px;
+    gap: 16px;
+    padding: 16px;
+}
+
+.header-lower .search-box {
+    width: 100%;
+}
+
+.header-lower .search-box form {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+}
+
+.header-lower .search-box input.search-box-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+}
+
+@media all and (min-width: 1001px) {
+    .header-lower {
+        flex-direction: row;
+        justify-content: space-between;
+        gap: 24px;
+        padding: 14px 24px;
+    }
+
+    .header-lower .search-box {
+        width: auto;
+    }
 }
 
 .header-logo {
@@ -65,9 +95,15 @@
 
 .header-lower .search-box input[type="text"] {
     font-family: var(--gil-font-sans);
-    border: 1px solid var(--gil-color-linen-dark);
+    min-height: 44px;
+    padding: 10px 18px;
+    border: 1px solid var(--gil-color-field-border);
     border-radius: 999px;
-    background-color: #fff;
+    background-color: var(--gil-color-cream);
+}
+
+.header-lower .search-box .search-box-button {
+    margin-left: 8px;
 }
 
 /* ---------------------------------------------------------------------------------------------------
@@ -76,7 +112,15 @@
 
 .header-menu {
     background-color: var(--gil-color-cream);
+    border-top: 1px solid var(--gil-color-linen-dark);
     border-bottom: 1px solid var(--gil-color-linen-dark);
+}
+
+/* DefaultClean boxes every top-level item (#f6f6f6 fill + #ddd divider); the brand nav is a quiet
+   text row with a soft pill on hover */
+.header-menu .menu > .menu__item {
+    background-color: transparent;
+    border-right: none;
 }
 
 .header-menu .menu-container.menu-dropdown {
@@ -85,31 +129,40 @@
     padding: 0 24px;
 }
 
-.header-menu .menu {
-    display: flex;
-    align-items: center;
-    gap: 28px;
+/* desktop row only - below 1001px DefaultClean's collapsible column menu must keep its own layout */
+@media all and (min-width: 1001px) {
+    .header-menu .menu {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
 }
 
 .header-menu .menu__link {
     display: inline-block;
-    padding: 14px 0;
+    margin: 6px 0;
+    padding: 8px 14px;
+    border-radius: var(--gil-radius-pill);
     font-family: var(--gil-font-sans);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
-    color: var(--gil-color-sage-light);
+    color: var(--gil-color-sage);
     text-decoration: none;
+    transition: background-color .2s ease;
 }
 
 .header-menu .menu__link:hover,
 .header-menu .menu__link:focus {
     color: var(--gil-color-sage);
+    background-color: var(--gil-color-sage-soft);
 }
 
+/* Mobile menu toggle bar: DefaultClean paints it accent (= sage), so its label must be cream */
 .header-menu .menu__toggle {
     font-family: var(--gil-font-sans);
     font-weight: 600;
-    color: var(--gil-color-sage);
+    color: var(--gil-color-cream);
 }
 
 /* ---------------------------------------------------------------------------------------------------
@@ -123,22 +176,28 @@
 
 .gil-footer-upper {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: 1fr;
     gap: 32px;
     padding: 48px 24px 40px;
     border-bottom: 1px solid rgba(255, 255, 255, .15);
 }
 
 .gil-footer-upper .gil-footer-contact {
-    grid-column: span 2;
     font-family: var(--gil-font-sans);
+    font-style: normal;
+}
+
+.gil-footer-contact-phone a {
+    color: var(--gil-color-gold-light);
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 .gil-footer-contact-address,
 .gil-footer-contact-phone {
     margin: 0 0 4px;
-    font-size: 13px;
-    color: var(--gil-color-leaf);
+    font-size: 14px;
+    color: rgba(252, 250, 246, .85);
 }
 
 .gil-footer-upper .footer-navigation {
@@ -150,20 +209,25 @@
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: .06em;
-    color: #fff;
+    letter-spacing: .12em;
+    color: var(--gil-color-gold-light);
     margin: 0 0 16px;
 }
 
 .gil-footer-upper .footer-menu__list a {
     font-family: var(--gil-font-sans);
+    display: inline-block;
+    padding: 4px 0;
     font-size: 14px;
-    color: rgba(252, 250, 246, .7);
+    color: rgba(252, 250, 246, .85);
     text-decoration: none;
 }
 
-.gil-footer-upper .footer-menu__list a:hover {
+.gil-footer-upper .footer-menu__list a:hover,
+.gil-footer-upper .footer-menu__list a:focus {
     color: #fff;
+    text-decoration: underline;
+    text-underline-offset: 4px;
 }
 
 .gil-footer-upper .follow-us .title {
@@ -171,8 +235,8 @@
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: .06em;
-    color: #fff;
+    letter-spacing: .12em;
+    color: var(--gil-color-gold-light);
     margin: 0 0 16px;
 }
 
@@ -185,10 +249,9 @@
 }
 
 .gil-footer-upper .social .networks a {
-    color: rgba(252, 250, 246, .8);
+    /* the network name is the link's accessible name; the sprite is the visible label */
+    font-size: 0;
     text-decoration: none;
-    font-family: var(--gil-font-sans);
-    font-size: 13px;
 }
 
 .gil-footer-upper .newsletter .title {
@@ -196,8 +259,8 @@
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: .06em;
-    color: #fff;
+    letter-spacing: .12em;
+    color: var(--gil-color-gold-light);
 }
 
 .footer-lower {
@@ -208,15 +271,201 @@
     gap: 12px;
     padding: 20px 24px;
     font-family: var(--gil-font-sans);
-    font-size: 12px;
-    color: rgba(252, 250, 246, .6);
+    font-size: 13px;
+    color: rgba(252, 250, 246, .8);
 }
 
+.footer-lower a,
 .footer-lower .footer-powered-by a {
-    color: var(--gil-color-gold);
+    color: var(--gil-color-gold-light);
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 .footer-lower .theme-selector select {
     font-family: var(--gil-font-sans);
     border-radius: 999px;
+}
+
+/* Newsletter: DefaultClean's accent button (now sage) would vanish on the sage footer */
+.gil-footer .newsletter-email input[type="text"],
+.gil-footer .newsletter-email input[type="email"] {
+    border-color: transparent;
+    border-radius: 999px;
+}
+
+.gil-footer .newsletter-subscribe-button {
+    background-color: var(--gil-color-gold-light);
+    color: var(--gil-color-ink);
+}
+
+.gil-footer .newsletter-subscribe-button:hover,
+.gil-footer .newsletter-subscribe-button:focus {
+    background-color: var(--gil-color-cream);
+}
+
+.gil-footer .newsletter-validation,
+.gil-footer .newsletter-result {
+    color: var(--gil-color-cream);
+}
+
+.gil-footer :focus-visible {
+    outline-color: var(--gil-color-gold-light);
+}
+
+/* Mobile footer accordions: DefaultClean paints the toggles accent (= sage), invisible on sage, and
+   the opened list white, which hides the cream links */
+.gil-footer .footer-menu__list {
+    background-color: transparent;
+}
+
+.gil-footer .footer-block .title,
+.gil-footer .footer-menu__toggle {
+    background-color: transparent;
+    border-bottom: 1px solid rgba(252, 250, 246, .25);
+    color: var(--gil-color-gold-light);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Desktop header rows: one line each (selectors left, account links + cart right; logo left, search
+   right). DefaultClean floats these into a 980px box, which wrapped the cart pill onto its own row.
+   --------------------------------------------------------------------------------------------------- */
+
+.header-links span,
+.header-links a {
+    text-transform: none;
+    font-family: var(--gil-font-sans);
+}
+
+.header-links ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 20px;
+}
+
+.header-links li {
+    margin: 0;
+}
+
+@media all and (min-width: 1001px) {
+    .header-upper {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding: 10px 24px 0;
+        border-bottom: none;
+    }
+
+    .header-selectors-wrapper,
+    .header-links-wrapper {
+        float: none;
+        width: auto;
+        border: none;
+    }
+
+    .header-selectors-wrapper {
+        display: flex;
+        gap: 8px;
+    }
+
+    .header-selectors-wrapper > div {
+        float: none;
+        width: auto;
+        margin: 0;
+    }
+
+    .header-selectors-wrapper select {
+        min-height: 36px;
+        font-size: 13px;
+        border-color: var(--gil-color-linen-dark);
+        background-color: transparent;
+    }
+
+    .header-links ul {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+    }
+
+    .header-links li {
+        margin: 0;
+    }
+
+    .header-links a {
+        font-size: 14px;
+        color: var(--gil-color-muted);
+    }
+
+    .header-links a:hover,
+    .header-links a:focus {
+        color: var(--gil-color-sage);
+    }
+
+    .header-lower {
+        padding: 12px 24px 18px;
+    }
+
+
+}
+
+/* Footer columns: contact | three menus, then social + newsletter as one band underneath */
+@media all and (min-width: 769px) {
+    .gil-footer-upper {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .gil-footer-upper .follow-us {
+        grid-column: 1 / -1;
+    }
+}
+
+@media all and (min-width: 1001px) {
+    .gil-footer-upper {
+        grid-template-columns: 1.4fr repeat(3, 1fr);
+        text-align: left;
+    }
+
+    .gil-footer-upper .footer-block,
+    .gil-footer-upper .footer-menu {
+        float: none;
+        width: auto;
+        margin: 0;
+    }
+
+    .gil-footer-upper .follow-us {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 32px;
+        padding-top: 32px;
+        border-top: 1px solid rgba(252, 250, 246, .2);
+    }
+
+    .gil-footer-upper .follow-us .social,
+    .gil-footer-upper .follow-us .newsletter {
+        flex: 0 1 auto;
+        width: auto;
+        margin: 0;
+    }
+
+    .gil-footer-upper .social .networks {
+        border-bottom: none;
+    }
+}
+
+/* Collapsible mobile menu: the pill margin/padding stacked on DefaultClean's own 18px item padding made
+   each row ~84px tall. Placed last so it follows the general .header-menu .menu__link rule. */
+@media all and (max-width: 1000px) {
+    .header-menu .menu > .menu__item {
+        padding: 2px 8px;
+    }
+
+    .header-menu .menu__link {
+        margin: 0;
+        padding: 10px 14px;
+    }
 }

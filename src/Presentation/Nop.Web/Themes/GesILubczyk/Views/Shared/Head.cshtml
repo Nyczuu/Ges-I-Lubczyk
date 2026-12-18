@@ -21,13 +21,16 @@
     //add jQuery UI css file
     NopHtml.AppendCssFileParts("~/lib_npm/jquery-ui-dist/jquery-ui.min.css");
 
-    //Gęś i Lubczyk brand theme: design tokens first, then the per-page stylesheets that consume them
-    //(GIL-003-02..05 own home.css/catalog.css/product-details.css/mini-cart.css; pre-registered here so
-    //the theme can be switched live without a Head.cshtml edit once every sibling Task has merged)
-    NopHtml.AppendCssFileParts($"~/Themes/{themeName}/Content/css/tokens.css");
-    NopHtml.AppendCssFileParts($"~/Themes/{themeName}/Content/css/header-footer.css");
-    NopHtml.AppendCssFileParts($"~/Themes/{themeName}/Content/css/home.css");
-    NopHtml.AppendCssFileParts($"~/Themes/{themeName}/Content/css/catalog.css");
-    NopHtml.AppendCssFileParts($"~/Themes/{themeName}/Content/css/product-details.css");
-    NopHtml.AppendCssFileParts($"~/Themes/{themeName}/Content/css/mini-cart.css");
+    //Gęś i Lubczyk brand theme: design tokens first, then the brand base layer, then the per-page
+    //stylesheets that consume them. AddCssFileParts appends to the END of the CSS list, so these load
+    //AFTER styles.css and win equal-specificity ties against DefaultClean's rules. (AppendCssFileParts,
+    //used above for the base stylesheets, inserts at the START of the list - using it here made
+    //styles.css load last and silently override most of the brand theme.)
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/tokens.css");
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/base.css");
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/header-footer.css");
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/home.css");
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/catalog.css");
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/product-details.css");
+    NopHtml.AddCssFileParts($"~/Themes/{themeName}/Content/css/mini-cart.css");
 }
