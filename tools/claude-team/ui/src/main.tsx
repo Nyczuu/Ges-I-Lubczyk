@@ -419,6 +419,7 @@ function App() {
       {view !== 'inbox' && view !== 'board' && view !== 'runs' && view !== 'settings' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
+          showSpecialty={view === 'team'}
           personas={s.personas}
           tickets={view === 'chats' ? tickets : []}
           waiting={waiting}
@@ -509,6 +510,7 @@ function App() {
           onGate={gate}
           onOverlap={overlap}
           onOpenTicket={(id) => openChat(id)}
+          onOpenPersona={(id) => { const p = s.personas.find((x) => x.id === id); if (p) openChat(p.channel); }}
           runs={runCount}
           onRuns={() => ticket && openRuns(ticket.id)}
         />

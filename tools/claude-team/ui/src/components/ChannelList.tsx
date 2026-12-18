@@ -5,6 +5,8 @@ import type { PersonaStatus, PersonaView } from '../state.ts';
 
 interface Props {
   heading: string;
+  /** Show `role · specialty` under each name (the team view) instead of the role alone. */
+  showSpecialty?: boolean;
   personas: PersonaView[];
   /** Ticket channels, listed above the people; empty to hide the group. */
   tickets: Ticket[];
@@ -167,7 +169,7 @@ export function ChannelList(props: Props) {
                 onClick={() => onSelect(p)}
               >
                 <span class={`st${working ? ' busy' : waits ? ' wait' : ''}`} aria-hidden="true" />
-                {p.name}
+                <span class="nm">{p.name}<small class="role">{props.showSpecialty && p.specialty ? `${p.role} · ${p.specialty}` : p.role}</small></span>
                 {isUnread && <span class="u" aria-hidden="true" />}
               </button>
             </li>
