@@ -1,0 +1,239 @@
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export interface Traits {
+  plan: 'none' | 'per-unit';
+  selfReview: 'none' | 'checklist' | 'full-reviewer';
+  tests: 'gates' | 'edge-cases';
+  asksWhen: 'blocked' | 'any-ambiguity';
+  turnsPerTask: number;        // positive integer
+  maxActiveTickets: number;    // positive integer, default 5 (unused in slice 1)
+}
+export interface Team { id: string; name: string; lead?: string }
+export interface Persona {
+  id: string; name: string; role: string; model: string; effort: Effort;
+  team?: string;               // a team id from teams.yml; not checked at load
+  specialty?: string;          // one line, up to SPECIALTY_MAX characters
+  tools: string[]; uses: string[]; traits: Traits;
+  compactFocus: { keep: string[]; drop: string[] };
+  character: string; duties: string; file: string;
+}
+export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
+export interface Message {
+  id: string; channel: string; author: string; // 'you' | persona id | 'system'
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie' | 'gap';
+  text: string; at: string; agreementId?: string;
+  type?: TeamMessageType;      // kind 'team' only
+  to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
+  replyTo?: string;            // message id (answer; follow-up question)
+  thread?: string;             // root question id, set by the backend
+  blocking?: boolean;          // question
+  options?: string[];          // question, 1..4 short choices
+  ref?: string;                // handoff: path to the artefact
+  open?: string;               // handoff: what is still open
+  why?: string;                // proposal, decision
+  rejected?: string;           // proposal, decision: the alternative rejected
+  escalatedFrom?: string;      // question rerouted to 'you'
+  card?: 'cap' | 'gate' | 'overlap';  // set on system cards (kind 'team', type 'question', to 'you')
+  approvalId?: string;         // kind 'approval'
+  offerGroup?: string;         // kind 'offer': OfferGroup id
+  proposalId?: string;         // kind 'feedback': ChangeProposal id
+  cardId?: string;             // kind 'scouting': SuggestionCard id
+  aieCardId?: string;          // kind 'aie': AieCard id
+  gapCardId?: string;          // kind 'gap': GapCard id
+}
+export interface Ticket {
+  id: string;          // channel id, e.g. 'gil-006'
+  key: string;         // 'GIL-006'
+  title: string;
+  openedBy: string;    // persona id
+  at: string;
+  status: 'open' | 'stopped' | 'ready-for-gate' | 'held';
+  members: string[];   // persona ids, PM first
+  turnsUsed: number;
+  turnCap: number;
+  gate?: 'approved';
+  spec?: string;        // the spec path shown on the gate card
+  worktree?: string;    // absolute path; absent on tickets opened before 2b
+  branch?: string;
+  base?: string;        // the PR base branch name, e.g. 'develop'
+  files?: string[];     // declared by the Developer before changing code
+  heldBy?: string;      // ticket id this one waits for
+  pr?: string;          // draft PR url
+}
+export interface Approval {
+  id: string; persona: string; channel: string; tool: string; why: string; at: string;
+  status: 'pending' | 'approved' | 'denied';
+}
+export interface Agreement {
+  id: string; persona: string; rule: string; why: string; withWhom: string;
+  channel: string; at: string; status: 'pending' | 'accepted' | 'rejected' | 'retired' | 'promoted';
+  retiredBy?: string;   // the AieCard id that retired it, or 'promote'
+}
+export type Stage = 'spec' | 'refine' | 'plan' | 'build' | 'review' | 'draft pr';
+export interface RunSummary {
+  runId: string; ticket: string; skill: string; status: string; result: string | null;
+  startedAt: string; endedAt: string | null; costUsd: number; agents: number;
+}
+export interface RunAgent {
+  role: string; model: string | null; description: string; durationMs: number; turns: number;
+  costUsd: number; tokens: { input: number; cacheRead: number; cacheWrite: number; output: number };
+}
+export interface RunUnit { id: string; status: string; round: number; reviews: number; flagged: boolean }
+export interface RunDetail extends RunSummary { units: RunUnit[]; agentList: RunAgent[]; orchestratorCostUsd: number }
+export interface PersonaEdit {
+  model?: string; effort?: Effort; team?: string; specialty?: string;
+  traits?: Partial<Traits>;
+}
+export interface Change { persona: string; field: string; from: string; to: string; by: string; at: string }   // by: 'you' for profile edits, 'feedback FB-001' for applied cards
+export type TeamEvent =
+  | { type: 'message'; message: Message }
+  | { type: 'status'; persona: string; channel: string; status: 'idle' | 'working' }
+  | { type: 'activity'; persona: string; channel: string; text: string }
+  | { type: 'agreement'; agreement: Agreement }
+  | { type: 'ticket'; ticket: Ticket }
+  | { type: 'approval'; approval: Approval }
+  | { type: 'persona'; persona: Persona }
+  | { type: 'offer'; group: OfferGroup }
+  | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal }
+  | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
+  | { type: 'aie'; card: AieCard }
+  | { type: 'gap'; card: GapCard }
+  | { type: 'org' }
+  | { type: 'settings'; settings: TeamSettings };
+export interface SkillEntry {
+  name: string;            // what a persona puts in `uses`: '<skill>' for repo, '<plugin>:<skill>' for plugins
+  kind: 'skill' | 'agent';
+  source: string;          // 'repo' or 'plugin:<plugin>@<marketplace>'
+  description: string;     // frontmatter description, single line, max 300 chars
+}
+export interface PersonaDraft {
+  id: string; name: string; role: string; model: string; effort: Effort;
+  team: string; specialty?: string;
+  tools: string[]; uses: string[]; traits: Traits;
+  compactFocus: { keep: string[]; drop: string[] };
+  character: string; duties: string;
+}
+export interface Candidate {
+  draft: PersonaDraft;
+  pitch: string;                    // one line: how this candidate differs from the others
+  reasons: Record<string, string>;  // uses entry -> why this role needs it (one per uses entry)
+  skills: { name: string; source: string | null; installed: boolean; install?: string }[];  // one per uses entry, filled by the backend from the catalog
+  warnings: string[];
+}
+export interface OfferGroup {
+  id: string; by: string; channel: string; request: string;  // request: the developer message it answers (<= 300 chars)
+  candidates: Candidate[];          // 2..3
+  status: 'pending' | 'hired' | 'discarded' | 'superseded';
+  hired?: string;                   // draft id of the hired candidate
+  at: string;
+}
+export interface FeedbackSession {
+  id: string;            // channel id 'fb-001'
+  key: string;           // 'FB-001'
+  persona: string;       // the subject persona id
+  hr: string;            // the HR persona id running it
+  feedback: string;      // the developer's text (1..1000 chars)
+  status: 'open' | 'proposed' | 'applied' | 'dropped' | 'closed';
+  turnsUsed: number;     // persona turns in this session (HR + subject)
+  at: string;
+}
+export interface ChangeProposal {
+  id: string; session: string;
+  edit?: PersonaEdit;                          // model / effort / traits (slice 3 shape)
+  character?: string; duties?: string;         // full replacement text
+  agreement?: { rule: string; why: string };
+  situation: string; behaviour: string; impact: string;
+  status: 'pending' | 'applied' | 'dropped' | 'superseded';
+  at: string;
+}
+
+/** How far a suggested skill's source can be trusted: already installed, from a known marketplace, or fetched and reviewed. */
+export type Trust = 'installed' | 'known-marketplace' | 'reviewed';
+export interface MarketplacePlugin { name: string; marketplace: string; description: string; category?: string; repo?: string; installed: boolean }
+export interface RepoSnapshot { repo: string; stars: number; pushedAt: string; at: string }
+export interface RepoHit {
+  repo: string; description: string; stars: number; pushedAt: string; url: string; archived: boolean;
+  growth?: { stars: number; days: number };
+}
+export interface SourceFetch {
+  repo: string; sha: string; path: string;
+  marketplace?: { name: string; plugins: string[] };   // plugins: only those whose source is inside the clone
+  external?: string[];                                // marketplace plugins whose source points outside the clone
+  links?: string[];                                   // git symlinks (120000) and gitlinks (160000) in the tree
+  risky: string[]; by: string; at: string;
+}
+export interface SourceReview { repo: string; sha: string; verdict: 'ok' | 'reject'; notes: string; by: string; at: string }
+export interface ScoutingSession {
+  id: string; key: string;          // 'sc-001' / 'SC-001'
+  personas: string[]; hr: string; rnd: string; aie: string;
+  request: string; origin: 'developer' | 'hr' | 'feedback'; includeSkipped: boolean;
+  status: 'open' | 'proposed' | 'closed'; turnsUsed: number; at: string;
+}
+export interface SkillSuggestion {
+  id: string; uses: string; plugin?: string; marketplace?: string; repo?: string; sha?: string;
+  adds: string; why: string; overlap: string; trust: Trust; install: string | null;
+  status: 'pending' | 'added' | 'skipped';
+}
+export interface SuggestionCard {
+  id: string; session: string; persona: string; items: SkillSuggestion[];
+  status: 'pending' | 'decided' | 'superseded'; at: string;
+}
+export interface SkipRecord { persona: string; uses: string; at: string }
+
+/** Team-wide numbers the AI Engineer may tune. */
+export interface TeamSettings { compactAt: number; ticketTurnCap: number; sweepHours: number; gapTurnsPerDay: number }
+export type AieItemStatus = 'pending' | 'applied' | 'skipped';
+export type MemoryItem =
+  | { id: string; action: 'merge'; agreements: string[]; rule: string; why: string; status: AieItemStatus }
+  | { id: string; action: 'retire'; agreement: string; why: string; status: AieItemStatus }
+  | { id: string; action: 'promote'; agreement: string; file: string; why: string; status: AieItemStatus };
+export type TuningItem =
+  | { id: string; target: 'team'; key: keyof TeamSettings; value: number; from: number; why: string; status: AieItemStatus }
+  | { id: string; target: 'persona'; persona: string; key: 'turnsPerTask' | 'maxActiveTickets'; value: number; from: number; why: string; status: AieItemStatus }
+  | { id: string; target: 'persona'; persona: string; key: 'compactFocus'; value: { keep: string[]; drop: string[] }; from: { keep: string[]; drop: string[] }; why: string; status: AieItemStatus };
+export interface AieCard {
+  id: string;
+  key: string;                      // 'MC-001' (memory) or 'TC-001' (tuning)
+  kind: 'memory' | 'tuning';
+  by: string; channel: string;
+  persona?: string;                 // memory cards only
+  evidence: string;
+  items: (MemoryItem | TuningItem)[];
+  status: 'pending' | 'decided' | 'superseded';
+  at: string;
+}
+export interface PersonaStatsRecord {
+  persona: string; turns: number; tickets: Record<string, number>; asks: Record<string, number>;
+  compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
+}
+export type GapKind = 'empty-team' | 'overload' | 'escalations' | 'skills-unowned' | 'single' | 'no-lead' | 'no-team' | 'lead-outside';
+export interface DetectedGap {
+  key: string; kind: GapKind; measure: number; detail: string; wakes: boolean;
+  team?: string; persona?: string;
+  data?: { questions?: string[]; skills?: { name: string; description: string }[]; tickets?: string[] };
+}
+
+export interface GapRecord {
+  id: string; key: string; kind: GapKind; measure: number; detail: string; team?: string; persona?: string; wakes: boolean;
+  firstSeen: string; status: 'open' | 'proposed' | 'dismissed' | 'resolved';
+  offers: number; dismissedAt?: string; dismissedMeasure?: number; reason?: string; cardId?: string;
+  /** Set while `proposed` once its card left pending (recruited or applied): the measure then; a higher one reopens the gap. */
+  settledMeasure?: number;
+}
+
+/** HR's answer to a gap: hire a new persona or retrain an existing one. */
+export interface GapCard {
+  id: string;
+  key: string;                      // 'GC-001'
+  gap: string;                      // the GapRecord id, 'G-001'
+  by: string; channel: string;      // the HR persona and its dm channel
+  proposal: 'hire' | 'retrain';
+  role: string;
+  team: string;                     // hire: the new persona's team; retrain: the persona's own team ('' when it has none)
+  specialty?: string;
+  persona?: string;                 // retrain only
+  uses: { entry: string; reason: string }[];
+  why: string;                      // single line, contains the gap's measure
+  status: 'pending' | 'recruited' | 'applied' | 'dismissed' | 'superseded';
+  offerGroup?: string;              // recruit: the OfferGroup it led to
+  at: string;
+}

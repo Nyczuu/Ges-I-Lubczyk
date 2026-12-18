@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "runId": "run-old",
+  "ticket": "GIL-010",
+  "skill": "nm-refine",
+  "startedAt": "2026-12-10T09:00:00.000Z",
+  "endedAt": "2026-12-10T09:30:00.000Z",
+  "status": "completed",
+  "result": "refined",
+  "markers": [],
+  "units": {},
+  "agents": [],
+  "orchestrator": { "usage": { "input": 10, "cacheRead": 0, "cacheWrite": 0, "output": 5 }, "costUsd": 1.5, "turns": 4, "model": "opus", "context": 1000 }
+}

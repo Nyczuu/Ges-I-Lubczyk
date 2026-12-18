@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "runId": "run-new",
+  "ticket": "GIL-010",
+  "skill": "nm-implement",
+  "startedAt": "2026-12-12T09:00:00.000Z",
+  "endedAt": null,
+  "status": "running",
+  "result": null,
+  "markers": [],
+  "units": {
+    "u1": { "id": "u1", "status": "reviewing", "round": 2, "reviews": 1, "flagged": true, "startedAt": "2026-12-12T09:01:00.000Z", "updatedAt": "2026-12-12T09:10:00.000Z", "findings": [] },
+    "u2": { "id": "u2", "status": "implementing" }
+  },
+  "agents": [
+    { "agentId": "a1", "role": "unit-implementer", "subagentType": "unit-implementer", "description": "Implement unit u1", "model": "sonnet", "durationMs": 120000, "turns": 12, "aborted": false, "usage": { "input": 100, "cacheRead": 200, "cacheWrite": 50, "output": 30 }, "costUsd": 0.5, "toolUses": 9 },
+    { "agentId": "a2", "subagentType": "reviewer", "description": "Review unit u1", "model": null, "durationMs": 60000, "turns": 3, "aborted": false, "costUsd": 0.25, "toolUses": 2 },
+    { "agentId": "a3", "description": "Mystery", "costUsd": "oops" }
+  ],
+  "orchestrator": { "usage": { "input": 10, "cacheRead": 0, "cacheWrite": 0, "output": 5 }, "costUsd": 2, "turns": 8, "model": "opus", "context": 2000 }
+}

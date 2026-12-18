@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-3333-4444-555555555555","cwd":"C:\\repo","model":"claude-sonnet-5-5","tools":["Read","Grep"]}
+{"type":"result","subtype":"success","is_error":true,"result":"usage limit reached","total_cost_usd":0,"num_turns":1,"session_id":"11111111-2222-3333-4444-555555555555"}

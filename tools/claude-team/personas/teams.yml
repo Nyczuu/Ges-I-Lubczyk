@@ -1,0 +1,18 @@
+teams:
+  - id: product
+    name: Product
+    lead: piotr
+  - id: engineering
+    name: Engineering
+    lead: tomek
+  - id: ai
+    name: AI
+    lead: marta
+  - id: qa
+    name: QA
+    lead: kasia
+  - id: hr
+    name: HR
+    lead: hania
+  - id: analytics
+    name: Analytics

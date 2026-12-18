@@ -1,0 +1,6 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-3333-4444-555555555555"}
+{"type":"assistant","message":{"id":"msg_A","role":"assistant","content":[{"type":"text","text":"Looking."}],"usage":{"input_tokens":5}}}
+{"type":"assistant","message":{"id":"msg_A","role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"Grep","input":{"pattern":"x"}}],"usage":{"input_tokens":5}}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"x"}]}}
+{"type":"assistant","message":{"id":"msg_B","role":"assistant","content":[{"type":"text","text":"Done."}],"usage":{"input_tokens":5}}}
+{"type":"result","subtype":"success","is_error":false,"result":"Done.","total_cost_usd":0.01}
