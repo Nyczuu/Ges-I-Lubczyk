@@ -43,7 +43,7 @@ test('unparseable content is logged once, moved aside, and reads as empty', (t) 
   assert.match(String(errors.mock.calls[0]!.arguments[0]), /^claude-team: .*gap-cards\.json is unreadable/);
 });
 
-test('another read error is logged once, reads as empty, and nothing overwrites the file', (t) => {
+test('another read error is logged once, reads as empty, and add and update throw instead of overwriting the file', (t) => {
   const errors = t.mock.method(console, 'error', () => {});
   const f = file();
   // A directory where the file should be: reading it fails with something other than ENOENT.
@@ -51,9 +51,8 @@ test('another read error is logged once, reads as empty, and nothing overwrites 
   const s = new GapCardStore(f);
   assert.deepEqual(s.list(), []);
   assert.equal(s.get('x'), undefined);
-  const card = s.add(proposal());
-  assert.equal(card.key, 'GC-001');
-  assert.throws(() => s.update(card.id, { status: 'dismissed' }), NotFound);
+  assert.throws(() => s.add(proposal()), /could not read .*gap-cards\.json/);
+  assert.throws(() => s.update('x', { status: 'dismissed' }), /could not read .*gap-cards\.json/);
   assert.ok(fs.statSync(f).isDirectory());
   assert.deepEqual(asides(f), []);
   assert.equal(errors.mock.callCount(), 1);

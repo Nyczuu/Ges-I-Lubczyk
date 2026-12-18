@@ -24,7 +24,7 @@ export class GapCardStore {
    * The file's cards, and whether they can be written back. A missing file reads as empty. Content that does not
    * parse (invalid JSON, or JSON that is not an array) is logged and moved aside to `<file>.corrupt-<ms>` (best
    * effort), then reads as empty. Any other read error is logged and reads as empty for this call only: the file
-   * stays, and `writable` is false so no write replaces it.
+   * stays, and `writable` is false so `add` and `update` throw rather than replace it.
    */
   private load(): { cards: GapCard[]; writable: boolean } {
     let text: string;
@@ -50,25 +50,27 @@ export class GapCardStore {
     return { cards: raw as GapCard[], writable: true };
   }
 
-  /** Writes the cards back, unless the file could not be read (then nothing is written). */
-  private save(cards: GapCard[], writable: boolean): void {
-    if (!writable) return;
+  /** The cards for a change; throws when the file could not be read, so nothing replaces it and no caller goes on as if stored. */
+  private forWrite(): GapCard[] {
+    const { cards, writable } = this.load();
+    if (!writable) throw new Error(`could not read ${this.file}; not writing gap cards`);
+    return cards;
+  }
+
+  private save(cards: GapCard[]): void {
     writeJsonAtomic(this.file, cards);
     this.warned = false;
   }
 
-  /**
-   * A new pending card with the next `GC-NNN` key. Superseding an earlier card is the caller's (`update`). When the
-   * file could not be read the card is returned but not stored.
-   */
+  /** A new pending card with the next `GC-NNN` key. Superseding an earlier card is the caller's (`update`). */
   add(o: Proposal): GapCard {
-    const { cards, writable } = this.load();
+    const cards = this.forWrite();
     const highest = cards.reduce((n, c) => Math.max(n, Number.parseInt(c.key.slice(3), 10) || 0), 0);
     const card: GapCard = {
       ...structuredClone(o), id: randomUUID(), key: `GC-${String(highest + 1).padStart(3, '0')}`, status: 'pending', at: new Date().toISOString(),
     };
     cards.push(card);
-    this.save(cards, writable);
+    this.save(cards);
     return structuredClone(card);
   }
 
@@ -81,14 +83,14 @@ export class GapCardStore {
     return this.load().cards;
   }
 
-  /** Sets the card's status and/or offer group; throws `NotFound` for an unknown id. */
+  /** Sets the card's status and/or offer group; throws `NotFound` for an unknown id (checked after the file was read). */
   update(id: string, patch: Partial<Pick<GapCard, 'status' | 'offerGroup'>>): GapCard {
-    const { cards, writable } = this.load();
+    const cards = this.forWrite();
     const c = cards.find((x) => x.id === id);
     if (!c) throw new NotFound(id);
     if (patch.status !== undefined) c.status = patch.status;
     if (patch.offerGroup !== undefined) c.offerGroup = patch.offerGroup;
-    this.save(cards, writable);
+    this.save(cards);
     return structuredClone(c);
   }
 }

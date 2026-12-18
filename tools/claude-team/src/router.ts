@@ -102,6 +102,8 @@ export class Router {
   private autoQueued = new Set<string>();
   /** Turns queued or running per channel. */
   private inFlight = new Map<string, number>();
+  /** Turns queued or running per persona, in any channel. */
+  private personaInFlight = new Map<string, number>();
   private notes: NoteStore;
   private desk: TicketDesk;
   private feedbackDesk: FeedbackDesk;
@@ -122,7 +124,7 @@ export class Router {
     this.feedbackDesk = new FeedbackDesk(host);
     this.scoutingDesk = new ScoutingDesk(host);
     this.aieDesk = new AieDesk(host);
-    this.gapDesk = new GapDesk(host, { delayMs: deps.gapDelayMs ?? 5000, queued: (channel) => this.inFlight.get(channel) ?? 0 });
+    this.gapDesk = new GapDesk(host, { delayMs: deps.gapDelayMs ?? 5000, busy: (persona) => this.personaInFlight.get(persona) ?? 0 });
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
@@ -554,6 +556,7 @@ export class Router {
     const key = `${persona.id}::${channel}`;
     const prev = this.chains.get(key) ?? Promise.resolve();
     this.inFlight.set(channel, (this.inFlight.get(channel) ?? 0) + 1);
+    this.personaInFlight.set(persona.id, (this.personaInFlight.get(persona.id) ?? 0) + 1);
     const next = prev.then(() => {
       if (auto) this.autoQueued.delete(key);
       return this.turn(persona, channel, input, auto);
@@ -564,6 +567,7 @@ export class Router {
       } catch { /* never let logging break the chain */ }
     }).finally(() => {
       this.inFlight.set(channel, (this.inFlight.get(channel) ?? 1) - 1);
+      this.personaInFlight.set(persona.id, (this.personaInFlight.get(persona.id) ?? 1) - 1);
     });
     this.chains.set(key, next);
   }

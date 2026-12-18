@@ -310,7 +310,7 @@ if (offered('propose_gap')) server.registerTool(
       team: z.string().describe('hire: the new persona\'s team id from teams.yml (required). retrain: omit; the persona keeps its team.').optional(),
       specialty: z.string().describe('One line, at most 120 characters.').optional(),
       persona: z.string().describe('retrain only: the id of the persona to retrain.').optional(),
-      uses: z.array(z.object({ entry: z.string(), reason: z.string() }).passthrough()).describe('0-12 suggested uses entries (skills/agents/docs by name or path), each with a one-line reason; entry and reason single lines of at most 200 characters, no duplicate entries.'),
+      uses: z.array(z.object({ entry: z.string(), reason: z.string() }).passthrough()).describe('Suggested uses entries (skills/agents/docs by name or path), each with a one-line reason: 1-12 for hire, 0-12 for retrain (a retrain needs a specialty or at least one entry); entry and reason single lines of at most 200 characters, no duplicate entries.'),
       why: z.string().describe('Single line, at most 300 characters; must contain the gap\'s measure (the number in its detail).'),
     },
   },

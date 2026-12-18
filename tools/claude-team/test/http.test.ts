@@ -1412,7 +1412,7 @@ test('gap routes: HR proposes a card and closes a gap; role, channel and op are 
     t.router.org();
     const qa = t.router.org().gaps.find((g) => g.key === 'empty-team:qa')!;
     const gaps = (op: string, persona: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/gaps/${op}`, { persona, channel: `dm-${persona}`, ...body });
-    const card = { gap: qa.id, proposal: 'hire', role: 'QA', team: 'qa', uses: [], why: 'Quality has 0 members' };
+    const card = { gap: qa.id, proposal: 'hire', role: 'QA', team: 'qa', uses: [{ entry: 'testing', reason: 'Owns the tests' }], why: 'Quality has 0 members' };
 
     assert.equal((await gaps('propose', 'bartek', { card })).status, 403);
     assert.equal((await t.call('POST', '/internal/gaps/propose', { persona: 'hania', channel: 'dm-bartek', card })).status, 403);

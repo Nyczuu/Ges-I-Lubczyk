@@ -124,8 +124,9 @@ export class GapStore {
     return this.current().filter((r) => r.wakes && r.status === 'open' && r.offers < MAX_OFFERS);
   }
 
-  markOffered(ids: string[]): void {
-    this.update((d) => { for (const r of d.records) if (ids.includes(r.id)) r.offers += 1; });
+  /** False when the offer could not be recorded (the caller must not offer then). */
+  markOffered(ids: string[]): boolean {
+    return this.update((d) => { for (const r of d.records) if (ids.includes(r.id)) r.offers += 1; });
   }
 
   propose(id: string, cardId: string): void {
@@ -150,8 +151,9 @@ export class GapStore {
     return t && t.day === day ? t.count : 0;
   }
 
-  noteTurn(day: string): void {
-    this.update((d) => { d.turns = { day, count: d.turns && d.turns.day === day ? d.turns.count + 1 : 1 }; });
+  /** False when the turn could not be recorded (the caller must not run it then). */
+  noteTurn(day: string): boolean {
+    return this.update((d) => { d.turns = { day, count: d.turns && d.turns.day === day ? d.turns.count + 1 : 1 }; });
   }
 
   get(id: string): GapRecord | undefined {

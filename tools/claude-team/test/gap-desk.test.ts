@@ -50,6 +50,13 @@ function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
   const gapCards = new GapCardStore(path.join(root, 'gap-cards.json'));
   const events: TeamEvent[] = [];
   const calls: RunOptions[] = [];
+  // While set, every turn waits on it: `hold()` sets it and returns its release.
+  let gate: Promise<void> | undefined;
+  const hold = () => {
+    let release!: () => void;
+    gate = new Promise((r) => { release = r; });
+    return () => { gate = undefined; release(); };
+  };
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements: new AgreementStore(p.memoryDir), approvals: new ApprovalStore(p.approvalsFile),
     tickets, offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir),
@@ -66,7 +73,7 @@ function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
     gaps, gapCards, gapDelayMs: 0,
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
-    run: async (opts: RunOptions): Promise<RunResult> => { calls.push(opts); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
+    run: async (opts: RunOptions): Promise<RunResult> => { calls.push(opts); await gate; return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
   });
@@ -79,7 +86,7 @@ function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
   const idle = () => router.noteEvent({ type: 'status', persona: 'hania', channel: 'dm-hania', status: 'idle' });
   const idOf = (key: string) => gaps.current().find((g) => g.key === key)!.id;
   const addTeam = (id: string) => fs.appendFileSync(path.join(personasDir, 'teams.yml'), `  - id: ${id}\n    name: ${id.toUpperCase()}\n`);
-  return { router, log, tickets, gaps, gapCards, events, calls, reviews, settle, idle, idOf, addTeam, root, personas, personasDir };
+  return { router, log, tickets, gaps, gapCards, events, calls, reviews, settle, idle, idOf, addTeam, hold, root, personas, personasDir };
 }
 
 test('a new gap wakes HR once, batched', async () => {
@@ -310,6 +317,8 @@ test('propose_gap validates', () => {
   status400({ ...hire, uses: [{ entry: 'alpha', reason: 'a\nb' }] });
   status400({ ...hire, uses: [{ entry: 'alpha', reason: 'r', extra: 1 }] });
   status400({ ...hire, uses: 'alpha' });
+  status400({ ...hire, uses: [] }, /uses/);
+  status400({ gap: empty, proposal: 'retrain', persona: 'bartek', role: 'Developer', uses: [], why: '0 analysts today' }, /specialty or at least one uses entry/);
   status400({ ...hire, extra: 1 }, /unknown field/);
   status400('not an object');
 
@@ -319,7 +328,9 @@ test('propose_gap validates', () => {
 
   // Valid shapes.
   assert.ok(s.router.proposeGap('hania', 'dm-hania', hire).ok);
-  assert.ok(s.router.proposeGap('hania', 'dm-hania', { ...hire, uses: [] }).ok);
+  assert.ok(s.router.proposeGap('hania', 'dm-hania', { ...hire, uses: Array.from({ length: 12 }, (_, i) => ({ entry: `e${i}`, reason: 'r' })) }).ok);
+  assert.ok(s.router.proposeGap('hania', 'dm-hania', { gap: empty, proposal: 'retrain', persona: 'bartek', role: 'Developer', specialty: 'Analytics too', uses: [], why: '0 analysts today' }).ok);
+  assert.ok(s.router.proposeGap('hania', 'dm-hania', { gap: empty, proposal: 'retrain', persona: 'bartek', role: 'Developer', uses: [{ entry: 'beta', reason: 'r' }], why: '0 analysts today' }).ok);
   const retrain = s.router.proposeGap('hania', 'dm-hania', { gap: empty, proposal: 'retrain', persona: 'bartek', role: 'Developer', specialty: 'Analytics too', uses: [{ entry: 'beta', reason: 'r' }], why: '0 analysts today' });
   assert.ok(retrain.ok, JSON.stringify(retrain));
   assert.equal((retrain as { card: GapCard }).card.team, 'core');
@@ -381,4 +392,65 @@ test('close_gap dismisses', () => {
   // Its pending card closes with it.
   assert.equal(s.gapCards.get(proposed.card.id)!.status, 'dismissed');
   bad({ gap: 'G-001', reason: 'again' });
+});
+
+test('the daily cap and the offer limit fail closed when gaps.json cannot be written', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const s = setup();
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+  // From now on every write of the gap store fails (the store logs it and its update reports false).
+  t.mock.method(s.gaps as unknown as { update: () => boolean }, 'update', () => false);
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+});
+
+test('turns spent today are also counted in memory, so a stale counter in gaps.json does not reopen the cap', async (t) => {
+  const s = setup({ turnsPerDay: 1 });
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+  t.mock.method(s.gaps, 'turnsOn', () => 0);
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+});
+
+test('no review while HR has a turn in flight in any channel; its last idle sends the waiting gaps', async () => {
+  for (const channel of ['dm-hania', 'gil-001']) {
+    const s = setup();
+    const release = s.hold();
+    if (channel === 'dm-hania') s.router.send('dm-hania', 'hello');
+    else {
+      s.tickets.open({ key: 'GIL-001', title: 'One', openedBy: 'hania', turnCap: 60 });
+      s.router.noteApproval({ id: 'a1', persona: 'hania', channel, tool: 'WebFetch', why: 'w', at: '', status: 'approved' });
+    }
+    s.router.scheduleGapReview();
+    await sleep(20);
+    assert.equal(s.calls.length, 1, channel);
+    assert.equal(s.reviews().length, 0, channel);
+    release();
+    await s.settle();
+    assert.equal(s.reviews().length, 0, channel);
+    s.router.noteEvent({ type: 'status', persona: 'hania', channel, status: 'idle' });
+    await s.settle();
+    assert.equal(s.reviews().length, 1, channel);
+  }
+});
+
+test('a card that cannot be stored is not reported, posted or marked proposed', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const s = setup({ turnsPerDay: 0 });
+  s.router.org();
+  // A directory where gap-cards.json should be: the store cannot read it, so it must not write either.
+  fs.mkdirSync(path.join(s.root, 'gap-cards.json'));
+  assert.throws(() => s.router.proposeGap('hania', 'dm-hania', HIRE), /gap-cards\.json/);
+  assert.equal(s.gaps.get('G-001')!.status, 'open');
+  assert.ok(!s.log.list('dm-hania').some((m) => m.kind === 'gap'));
+  assert.ok(!s.events.some((e) => e.type === 'gap'));
 });

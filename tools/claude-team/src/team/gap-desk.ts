@@ -53,20 +53,25 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
 export class GapDesk {
   private host: DeskHost;
   private delayMs: number;
-  /** Turns queued or running in a channel, the running one included. */
-  private queued: (channel: string) => number;
+  /** Turns a persona has queued or running in any channel, the running one included. */
+  private busy: (persona: string) => number;
   private timer: NodeJS.Timeout | undefined;
-  /** `persona::channel` of the HR gap-review turn while it is queued or running. */
+  /** The HR persona id while its gap-review turn is queued or running. */
   private reviewing: string | undefined;
+  /**
+   * Review turns this process enqueued today. The cap counts the higher of this and the store's counter, so a counter
+   * that could not be persisted, or reads stale later, never reopens the cap.
+   */
+  private spent: { day: string; count: number } | undefined;
   /** `teams.yml` warnings already logged, so each distinct one is logged once. */
   private warned = new Set<string>();
   /** Each ticket's status and members as last seen in a `ticket` event. */
   private tickets = new Map<string, string>();
 
-  constructor(host: DeskHost, o: { delayMs: number; queued: (channel: string) => number }) {
+  constructor(host: DeskHost, o: { delayMs: number; busy: (persona: string) => number }) {
     this.host = host;
     this.delayMs = o.delayMs;
-    this.queued = o.queued;
+    this.busy = o.busy;
   }
 
   private get d(): RouterDeps {
@@ -113,8 +118,8 @@ export class GapDesk {
 
   /**
    * What may change a gap schedules a pass: a hire or profile edit (`persona`), a ticket opened or changed, an
-   * escalation. The end of HR's gap-review turn (idle in its channel with nothing else queued there) ends the review
-   * and schedules the next pass.
+   * escalation. HR's last turn ending (its idle event with no other HR turn queued, in any channel) ends the review
+   * in flight, if any, and schedules a pass so gaps that waited go out.
    */
   noteEvent(e: TeamEvent): void {
     if (e.type === 'persona') return this.schedule();
@@ -126,8 +131,9 @@ export class GapDesk {
       return this.schedule();
     }
     if (e.type === 'message' && e.message.escalatedFrom) return this.schedule();
-    if (e.type === 'status' && e.status === 'idle' && this.reviewing === `${e.persona}::${e.channel}` && this.queued(e.channel) <= 1) {
-      this.reviewing = undefined;
+    // The idle event comes before its own turn is counted off, so "nothing else queued" is at most 1.
+    if (e.type === 'status' && e.status === 'idle' && (e.persona === this.reviewing || e.persona === this.hr()?.id) && this.busy(e.persona) <= 1) {
+      if (e.persona === this.reviewing) this.reviewing = undefined;
       this.schedule();
     }
   }
@@ -160,20 +166,24 @@ export class GapDesk {
     return loaded;
   }
 
-  /** One batched turn for HR in its own channel, unless there is no HR, a review is in flight, nothing to offer or the day's cap is spent. */
+  /**
+   * One batched turn for HR in its own channel, unless there is no HR, a review is in flight, HR has any turn queued
+   * or running, nothing is to offer, or the day's cap is spent. Fails closed: when the offers or the turn cannot be
+   * recorded in the store, no turn runs.
+   */
   private offer(detected: DetectedGap[], teams: Team[], now: number): void {
     const d = this.d;
     const hr = this.hr();
-    if (!hr || this.reviewing) return;
+    if (!hr || this.reviewing || this.busy(hr.id) > 0) return;
     const gaps = d.gaps.toOffer();
     if (gaps.length === 0) return;
     const day = localDay(now);
-    if (d.gaps.turnsOn(day) >= d.settings.get().gapTurnsPerDay) return;
-    const channel = `dm-${hr.id}`;
-    this.reviewing = `${hr.id}::${channel}`;
-    d.gaps.markOffered(gaps.map((g) => g.id));
-    d.gaps.noteTurn(day);
-    this.host.enqueue(hr, channel, this.input(hr, gaps, detected, teams));
+    const spent = Math.max(d.gaps.turnsOn(day), this.spent?.day === day ? this.spent.count : 0);
+    if (spent >= d.settings.get().gapTurnsPerDay) return;
+    if (!d.gaps.markOffered(gaps.map((g) => g.id)) || !d.gaps.noteTurn(day)) return;
+    this.spent = { day, count: spent + 1 };
+    this.reviewing = hr.id;
+    this.host.enqueue(hr, `dm-${hr.id}`, this.input(hr, gaps, detected, teams));
   }
 
   /** `[gap review]`: each gap with its data, the roster, and what to do. */
@@ -199,8 +209,9 @@ export class GapDesk {
     return g;
   }
 
-  private uses(v: unknown): GapCard['uses'] {
-    if (!Array.isArray(v) || v.length > USES_MAX) throw new BadRequest(`uses must be a list of 0-${USES_MAX} { entry, reason }`);
+  /** `min` is 1 for a hire (as hiring) and 0 for a retrain. */
+  private uses(v: unknown, min: number): GapCard['uses'] {
+    if (!Array.isArray(v) || v.length < min || v.length > USES_MAX) throw new BadRequest(`uses must be a list of ${min}-${USES_MAX} { entry, reason }`);
     const out = v.map((u, i) => {
       const o = fields(u, ['entry', 'reason'], `uses[${i}].`);
       return { entry: line(o.entry, USE_MAX, `uses[${i}].entry`), reason: line(o.reason, USE_MAX, `uses[${i}].reason`) };
@@ -235,7 +246,8 @@ export class GapDesk {
         if (o.team !== undefined && o.team !== team) throw new BadRequest(`a retrain keeps ${subject.name}'s team (${team || 'none'})`);
       }
       const specialty = o.specialty === undefined ? undefined : line(o.specialty, SPECIALTY_MAX, 'specialty');
-      const uses = this.uses(o.uses);
+      const uses = this.uses(o.uses, o.proposal === 'hire' ? 1 : 0);
+      if (subject && specialty === undefined && uses.length === 0) throw new BadRequest('a retrain needs a specialty or at least one uses entry');
       const why = line(o.why, WHY_MAX, 'why');
       if (!new RegExp(`(^|\\D)${gap.measure}(\\D|$)`).test(why)) throw new BadRequest(`why must contain the gap's measure ${gap.measure}`);
 
