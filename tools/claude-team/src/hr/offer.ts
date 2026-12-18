@@ -237,7 +237,7 @@ const quote = (s: string): string => (bare.test(s) ? s : `"${s.replace(/[\\"]/g,
 /** The persona file for a draft, in the layout of the existing `personas/*.md`. */
 export function renderPersonaFile(d: PersonaDraft): string {
   const head = dump({ id: d.id, name: d.name, role: d.role, model: d.model, effort: d.effort })
-    + `team: ${d.team}\n` + (d.specialty !== undefined ? `specialty: ${yamlText(d.specialty)}\n` : '');
+    + `team: ${yamlText(d.team)}\n` + (d.specialty !== undefined ? `specialty: ${yamlText(d.specialty)}\n` : '');
   const tools = `tools: [${d.tools.map(quote).join(', ')}]\n`;
   const traits = dump({
     traits: {

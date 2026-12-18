@@ -257,6 +257,13 @@ test('two candidates of one role may differ only by specialty and uses', () => {
   assert.ok(same.includes('group: candidates 1 and 2 have the same skills'), same.join('\n'));
 });
 
+test('renderPersonaFile quotes a team id that YAML would read as a non-string', () => {
+  for (const team of ['123', 'no', 'null', '0x1', 'on']) {
+    const p = parsePersona(renderPersonaFile(draft({ team })), 'qa-two.md');
+    assert.equal(p.team, team);
+  }
+});
+
 test('renderPersonaFile writes team and specialty', () => {
   const d = draft({ specialty: 'Flows: "checkout" & refunds' });
   const text = renderPersonaFile(d);
