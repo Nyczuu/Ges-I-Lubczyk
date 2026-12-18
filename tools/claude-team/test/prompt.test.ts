@@ -266,3 +266,14 @@ test('no AI Engineer protocol elsewhere', () => {
   assert.ok(!buildSystemPrompt(persona('hania'), [], { ...base, channel: 'dm-marta' }).includes('## AI Engineer protocol'));
   assert.ok(!buildSystemPrompt(persona('hania'), [], { ...base, channel: 'dm-hania' }).includes('## AI Engineer protocol'));
 });
+
+test('roster line shows team name and specialty when present', () => {
+  const teams = [{ id: 'engineering', name: 'Engineering', lead: 'tomek' }];
+  const roster = (extra: Partial<Persona>) => {
+    const b = { ...bartek, team: undefined, specialty: undefined, ...extra };
+    return buildSystemPrompt(persona('ola'), [], { digest: '- none', team: [b], teams });
+  };
+  assert.ok(roster({ team: 'engineering', specialty: '.NET backend, DDD' }).includes('- bartek: Bartek, Developer, Engineering (.NET backend, DDD)\n'));
+  assert.ok(roster({ team: 'engineering' }).includes('- bartek: Bartek, Developer, Engineering\n'));
+  assert.ok(roster({}).includes('- bartek: Bartek, Developer\n'));
+});

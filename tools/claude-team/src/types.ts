@@ -7,8 +7,11 @@ export interface Traits {
   turnsPerTask: number;        // positive integer
   maxActiveTickets: number;    // positive integer, default 5 (unused in slice 1)
 }
+export interface Team { id: string; name: string; lead?: string }
 export interface Persona {
   id: string; name: string; role: string; model: string; effort: Effort;
+  team?: string;               // a team id from teams.yml; not checked at load
+  specialty?: string;          // one line, up to SPECIALTY_MAX characters
   tools: string[]; uses: string[]; traits: Traits;
   compactFocus: { keep: string[]; drop: string[] };
   character: string; duties: string; file: string;

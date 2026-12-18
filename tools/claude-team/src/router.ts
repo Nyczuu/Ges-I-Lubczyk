@@ -18,6 +18,7 @@ import type { SessionMap } from './state/sessions.ts';
 import type { SettingsStore } from './state/settings.ts';
 import type { StatsStore } from './state/stats.ts';
 import type { TicketStore } from './state/tickets.ts';
+import { loadTeams } from './teams.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
 import { buildMarketplaceCatalog } from './hr/marketplaces.ts';
@@ -567,7 +568,7 @@ export class Router {
     const addDirs = dm
       ? d.tickets.list().flatMap((t) => (t.members.includes(persona.id) && t.worktree && fs.existsSync(t.worktree) ? [t.worktree] : []))
       : [];
-    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas }));
+    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
 
     const author = (kind: Message['kind'], text: string, who = persona.id) =>
       this.post({ channel, author: who, kind, text });

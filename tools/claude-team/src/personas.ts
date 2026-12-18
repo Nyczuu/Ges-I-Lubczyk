@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { SPECIALTY_MAX, TEAM_ID } from './teams.ts';
 import type { Effort, Persona, Traits } from './types.ts';
 
 export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -103,9 +104,21 @@ export function parsePersona(text: string, file: string): Persona {
   if (!/^[a-z0-9-]+$/.test(id)) fail(file, 'id', 'must match ^[a-z0-9-]+$');
   if (id !== file.replace(/\.md$/, '')) fail(file, 'id', `must equal the file name without .md (${file.replace(/\.md$/, '')})`);
 
+  if (data.team !== undefined && (typeof data.team !== 'string' || !TEAM_ID.test(data.team))) {
+    fail(file, 'team', `must match ${TEAM_ID}`);
+  }
+  if (data.specialty !== undefined) {
+    const s = data.specialty;
+    if (typeof s !== 'string' || s.trim() === '' || s.length > SPECIALTY_MAX || /[\r\n]/.test(s)) {
+      fail(file, 'specialty', `expected a single line of 1-${SPECIALTY_MAX} characters`);
+    }
+  }
+
   return {
     id,
     name: str(file, 'name', data.name),
+    ...(data.team !== undefined ? { team: data.team as string } : {}),
+    ...(data.specialty !== undefined ? { specialty: data.specialty as string } : {}),
     role,
     model: str(file, 'model', data.model),
     effort: oneOf(file, 'effort', data.effort, EFFORTS),

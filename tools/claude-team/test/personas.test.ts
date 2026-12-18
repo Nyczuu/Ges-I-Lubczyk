@@ -146,3 +146,26 @@ test('whitespace and case variants of the web tools are refused outside R&D', ()
     assert.throws(() => parsePersona(qa, 'x.md'), /invalid tools: WebSearch and WebFetch are for the R&D role only/, tool);
   }
 });
+
+test('team and specialty are optional', () => {
+  const withBoth = parsePersona(good.replace('model: opus', 'team: engineering\nspecialty: ".NET backend: DDD"\nmodel: opus'), 'x.md');
+  assert.equal(withBoth.team, 'engineering');
+  assert.equal(withBoth.specialty, '.NET backend: DDD');
+
+  const without = parsePersona(good, 'x.md');
+  assert.equal(without.team, undefined);
+  assert.equal(without.specialty, undefined);
+
+  const long = good.replace('model: opus', `specialty: ${'x'.repeat(121)}\nmodel: opus`);
+  assert.throws(() => parsePersona(long, 'x.md'), /x\.md: invalid specialty/);
+  const multi = good.replace('model: opus', 'specialty: "a\\nb"\nmodel: opus');
+  assert.throws(() => parsePersona(multi, 'x.md'), /x\.md: invalid specialty/);
+  const badTeam = good.replace('model: opus', 'team: Bad_Id\nmodel: opus');
+  assert.throws(() => parsePersona(badTeam, 'x.md'), /x\.md: invalid team/);
+});
+
+test('a team id missing from teams.yml still loads', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'personas-'));
+  writeFileSync(join(dir, 'x.md'), good.replace('model: opus', 'team: ghost-team\nmodel: opus'));
+  assert.equal(loadPersonas(dir)[0].team, 'ghost-team');
+});

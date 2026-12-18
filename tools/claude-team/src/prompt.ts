@@ -1,4 +1,4 @@
-import type { Agreement, FeedbackSession, Persona, ScoutingSession, Ticket, Traits } from './types.ts';
+import type { Agreement, FeedbackSession, Persona, ScoutingSession, Team, Ticket, Traits } from './types.ts';
 
 const PLAN_LINES: Record<Traits['plan'], string | undefined> = {
   'per-unit': 'Before changing code, post a short plan naming the files you will change.',
@@ -116,9 +116,13 @@ const AI_ENGINEER_PROTOCOL =
   + 'Propose nothing the stats or the agreements do not support, and never describe a persona with adjectives. Put the numbers you used in evidence.';
 
 /** One line per loaded persona (yourself marked), plus the ticket's members in a ticket prompt. */
-function team(p: Persona, roster: Persona[], group?: { key: string; members: string[] }): string {
+function team(p: Persona, roster: Persona[], teams: Team[], group?: { key: string; members: string[] }): string {
+  const line = (x: Persona) => {
+    const teamName = x.team ? teams.find((t) => t.id === x.team)?.name ?? x.team : undefined;
+    return `- ${x.id}: ${x.name}, ${x.role}${teamName ? `, ${teamName}` : ''}${x.specialty ? ` (${x.specialty})` : ''}${x.id === p.id ? ' (you)' : ''}`;
+  };
   return [
-    ...roster.map((x) => `- ${x.id}: ${x.name}, ${x.role}${x.id === p.id ? ' (you)' : ''}`),
+    ...roster.map(line),
     ...(group ? [`Members of ${group.key}: ${group.members.join(', ')}`] : []),
   ].join('\n');
 }
@@ -126,7 +130,7 @@ function team(p: Persona, roster: Persona[], group?: { key: string; members: str
 export function buildSystemPrompt(
   p: Persona,
   accepted: Agreement[],
-  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; channel?: string; digest: string; team?: Persona[] },
+  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; channel?: string; digest: string; team?: Persona[]; teams?: Team[] },
 ): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
@@ -150,7 +154,7 @@ export function buildSystemPrompt(
     `## Duties\n${p.duties}`,
     `## How you work\n${howYouWork(p)}`,
     `## Harness you use\n${harness}`,
-    `## Team\n${team(p, roster, group)}`,
+    `## Team\n${team(p, roster, ctx?.teams ?? [], group)}`,
     `## Agreements in force\n${agreements}`,
     `## My other work\n${ctx?.digest ?? '- none'}`,
     `## Team protocol\n${TEAM_PROTOCOL}`,
