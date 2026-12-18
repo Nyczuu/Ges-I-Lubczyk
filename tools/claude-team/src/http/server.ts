@@ -543,6 +543,26 @@ export function createServer(deps: ServerDeps): http.Server {
         throw e;
       }
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'org') return send(res, 200, deps.router.org());
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'gaps') {
+      const status = url.searchParams.get('status');
+      if (status === null) return send(res, 200, deps.router.gaps());
+      if (status !== 'open' && status !== 'proposed' && status !== 'dismissed' && status !== 'resolved') {
+        throw new HttpError(400, 'status must be open, proposed, dismissed or resolved');
+      }
+      return send(res, 200, deps.router.gaps(status));
+    }
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'gaps' && seg[2] === 'cards') return send(res, 200, deps.router.gapCards());
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'gaps' && seg[2] === 'cards') {
+      const action = object(await readBody(req)).action;
+      if (action !== 'recruit' && action !== 'apply' && action !== 'dismiss') throw new HttpError(400, 'action must be recruit, apply or dismiss');
+      try {
+        return send(res, 200, deps.router.decideGapCard(seg[3]!, action));
+      } catch (e) {
+        if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'knowledge-files') return send(res, 200, deps.router.knowledgeFiles());
     if (method === 'POST' && seg.length === 6 && seg[1] === 'personas' && seg[3] === 'agreements' && seg[5] === 'promote') {
       if (!personaById(seg[2]!)) return send(res, 404, { error: 'unknown persona' });

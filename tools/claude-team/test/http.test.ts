@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -289,12 +289,12 @@ test('static responses forbid framing', async () => {
 
 // ---- tickets and team messages (real Router, stubbed claude runs) ----
 
-async function setupTeam(gitOverride?: TicketGit) {
+async function setupTeam(gitOverride?: TicketGit, o: { teams?: string; personas?: Persona[] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'http-team-'));
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
   fs.mkdirSync(path.join(root, 'personas'));
-  fs.writeFileSync(path.join(root, 'personas', 'teams.yml'), 'teams:\n  - id: qa\n    name: Quality\n');
+  fs.writeFileSync(path.join(root, 'personas', 'teams.yml'), o.teams ?? 'teams:\n  - id: qa\n    name: Quality\n');
   const log = new ChannelLog(p.channelsDir);
   const agreements = new AgreementStore(p.memoryDir);
   const approvals = new ApprovalStore(p.approvalsFile);
@@ -303,7 +303,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   const hania = { ...realPersonas[0]!, id: 'hania', name: 'Hania', role: 'HR', file: 'hania.md' };
   const rafal = { ...hania, id: 'rafal', name: 'Rafał', role: 'R&D', file: 'rafal.md' };
   const marta = { ...hania, id: 'marta', name: 'Marta', role: 'AI Engineer', file: 'marta.md' };
-  const personas = [...realPersonas, hania, rafal, marta];
+  const personas = o.personas ?? [...realPersonas, hania, rafal, marta];
   const git: TicketGit = gitOverride ?? {
     create: (id) => {
       const worktree = path.join(root, 'worktrees', id);
@@ -1431,4 +1431,59 @@ test('gap routes: HR proposes a card and closes a gap; role, channel and op are 
     assert.deepEqual(await closed.json(), { ok: true });
     assert.equal(t.log.list('dm-hania').at(-1)!.text, `No gap ${qa.id}: QA is covered for now`);
   } finally { await t.close(); }
+});
+
+const SIX_TEAMS = 'teams:\n  - id: product\n    name: Product\n    lead: piotr\n  - id: engineering\n    name: Engineering\n    lead: tomek\n  - id: ai\n    name: AI\n    lead: marta\n  - id: qa\n    name: QA\n    lead: kasia\n  - id: hr\n    name: HR\n    lead: hania\n  - id: analytics\n    name: Analytics\n';
+const TEAM_OF: Record<string, string> = { piotr: 'product', ola: 'product', tomek: 'engineering', ada: 'engineering', bartek: 'engineering', marta: 'ai', rafal: 'ai', kasia: 'qa', hania: 'hr' };
+
+describe('org chart and gap cards', () => {
+  test('GET /api/org returns the teams with members and the gaps', async () => {
+    const t = await setupTeam(undefined, { teams: SIX_TEAMS, personas: realPersonas.map((p) => ({ ...structuredClone(p), team: TEAM_OF[p.id] })) });
+    try {
+      const r = await t.call('GET', '/api/org');
+      assert.equal(r.status, 200);
+      const org = await r.json() as { teams: { id: string; members: string[] }[]; noTeam: string[]; gaps: { key: string }[] };
+      assert.deepEqual(org.teams.map((x) => x.id), ['product', 'engineering', 'ai', 'qa', 'hr', 'analytics']);
+      assert.deepEqual(org.teams.find((x) => x.id === 'engineering')!.members.sort(), ['ada', 'bartek', 'tomek']);
+      assert.deepEqual(org.teams.find((x) => x.id === 'analytics')!.members, []);
+      assert.deepEqual(org.noTeam, []);
+      assert.ok(org.gaps.some((g) => g.key === 'empty-team:analytics'));
+    } finally { await t.close(); }
+  });
+
+  test('GET /api/gaps filters by status and GET /api/gaps/cards lists the cards', async () => {
+    const t = await setupTeam(undefined, { teams: SIX_TEAMS, personas: realPersonas.map((p) => ({ ...structuredClone(p), team: TEAM_OF[p.id] })) });
+    try {
+      await t.call('GET', '/api/org');
+      const ids = async (q: string) => (await (await t.call('GET', `/api/gaps${q}`)).json() as { key: string }[]).map((g) => g.key);
+      assert.ok((await ids('')).includes('empty-team:analytics'));
+      assert.ok((await ids('?status=open')).includes('empty-team:analytics'));
+      assert.deepEqual(await ids('?status=dismissed'), []);
+      assert.equal((await t.call('GET', '/api/gaps?status=bogus')).status, 400);
+      assert.deepEqual(await (await t.call('GET', '/api/gaps/cards')).json(), []);
+    } finally { await t.close(); }
+  });
+
+  test('POST /api/gaps/cards/<id> decides a card', async () => {
+    const t = await setupTeam(undefined, { teams: SIX_TEAMS, personas: realPersonas.map((p) => ({ ...structuredClone(p), team: TEAM_OF[p.id] })) });
+    try {
+      await t.call('GET', '/api/org');
+      const gap = ((await (await t.call('GET', '/api/gaps')).json()) as { id: string; key: string }[]).find((g) => g.key === 'empty-team:analytics')!;
+      const made = await t.call('POST', '/internal/gaps/propose', {
+        persona: 'hania', channel: 'dm-hania',
+        card: { gap: gap.id, proposal: 'hire', role: 'Analyst', team: 'analytics', uses: [{ entry: 'plan-and-implement', reason: 'r' }], why: 'Analytics has 0 members' },
+      });
+      assert.equal(made.status, 201, await made.clone().text());
+      const card = ((await made.json()) as { card: { id: string } }).card;
+      assert.equal((await t.call('POST', '/api/gaps/cards/nope', { action: 'dismiss' })).status, 404);
+      assert.equal((await t.call('POST', `/api/gaps/cards/${card.id}`, { action: 'nope' })).status, 400);
+      assert.equal((await t.call('POST', `/api/gaps/cards/${card.id}`, {})).status, 400);
+      assert.equal((await t.call('POST', `/api/gaps/cards/${card.id}`, { action: 'apply' })).status, 409);
+      const done = await t.call('POST', `/api/gaps/cards/${card.id}`, { action: 'dismiss' });
+      assert.equal(done.status, 200);
+      assert.equal(((await done.json()) as { status: string }).status, 'dismissed');
+      assert.equal((await t.call('POST', `/api/gaps/cards/${card.id}`, { action: 'dismiss' })).status, 409);
+      assert.deepEqual((await (await t.call('GET', '/api/gaps/cards')).json() as { id: string }[]).map((c) => c.id), [card.id]);
+    } finally { await t.close(); }
+  });
 });

@@ -1,11 +1,14 @@
+import path from 'node:path';
 import { buildSkillCatalog } from '../hr/skills.ts';
 import { detectGaps } from '../org/gaps.ts';
+import { appendPersonaUse, applyPersonaEdit, personaEvent, repoRelative, UnsupportedLayout } from '../personas-edit.ts';
 import { rosterLine } from '../prompt.ts';
 import type { RouterDeps } from '../router.ts';
+import { NotFound } from '../state/agreements.ts';
 import { localDay } from '../state/gaps.ts';
 import { loadTeams, SPECIALTY_MAX } from '../teams.ts';
-import type { DetectedGap, GapCard, GapRecord, Persona, Team, TeamEvent } from '../types.ts';
-import { BadRequest, type DeskHost } from './ticket-router.ts';
+import type { Change, DetectedGap, GapCard, GapRecord, Persona, Team, TeamEvent } from '../types.ts';
+import { BadRequest, Conflict, type DeskHost } from './ticket-router.ts';
 
 const ROLE = 'HR';
 const ROLE_MAX = 30;          // as a hiring draft's role
@@ -290,6 +293,115 @@ export class GapDesk {
       return { ok: true };
     } catch (e) {
       return asFailure(e);
+    }
+  }
+
+  /** The developer's choice on a pending card: ask HR for candidates (hire), write the change (retrain) or dismiss. */
+  decide(cardId: string, action: 'recruit' | 'apply' | 'dismiss'): GapCard {
+    const card = this.d.gapCards.get(cardId);
+    if (!card) throw new NotFound(cardId);
+    if (card.status !== 'pending') throw new Conflict(`the card is already ${card.status}`);
+    if (action === 'recruit') return this.recruit(card);
+    if (action === 'apply') return this.apply(card);
+    return this.dismiss(card);
+  }
+
+  /** Marks the card recruited and gives HR the brief; the offer HR posts next is linked by `noteOffer`. */
+  private recruit(card: GapCard): GapCard {
+    if (card.proposal !== 'hire') throw new Conflict('only a hire card can be recruited');
+    const hr = this.persona(card.by)?.role === ROLE ? this.persona(card.by)! : this.hr();
+    if (!hr) throw new Conflict('hire an HR persona first');
+    const team = this.teams().teams.find((t) => t.id === card.team)?.name ?? card.team;
+    const input = [
+      `[gap ${card.gap} · recruit] The developer wants to recruit for gap ${card.gap}.`,
+      `Role: ${card.role}`,
+      `Team: ${team}`,
+      ...(card.specialty !== undefined ? [`Specialty: ${card.specialty}`] : []),
+      'Uses:',
+      ...card.uses.map((u) => `- ${u.entry}: ${u.reason}`),
+      `Why: ${card.why}`,
+      'Post candidates with make_candidates.',
+    ].join('\n');
+    // The card first: when the store cannot write it, HR is not asked.
+    const done = this.d.gapCards.update(card.id, { status: 'recruited' });
+    this.d.emit({ type: 'gap', card: done });
+    this.host.enqueue(hr, `dm-${hr.id}`, input);
+    return done;
+  }
+
+  /**
+   * Writes a retrain card to the persona's file: the specialty, then each uses entry it does not have yet. A step that
+   * throws stops the rest, leaves the card pending and names itself in the message; what earlier steps wrote stays
+   * written (and logged). An entry already present is skipped, so a retry is safe.
+   */
+  private apply(card: GapCard): GapCard {
+    if (card.proposal !== 'retrain') throw new Conflict('only a retrain card can be applied');
+    const d = this.d;
+    const persona = card.persona === undefined ? undefined : this.persona(card.persona);
+    if (!persona) throw new NotFound(String(card.persona));
+    const by = `gap ${card.gap}`;
+    const file = path.join(d.personasDir, persona.file);
+    const shown = repoRelative(d.repoRoot, file);
+    const changes: Change[] = [];
+    const written = (c: Change[]): void => {
+      // Logged as soon as the file holds them, so the log never misses a step that ran before a later one failed.
+      if (c.length > 0) d.changes.append(c);
+      changes.push(...c);
+    };
+    const step = <T>(name: string, run: () => T): T => {
+      try {
+        return run();
+      } catch (e) {
+        let message = `apply failed at ${name}: ${errText(e)}`;
+        if (changes.length > 0) {
+          message += ` (already written: ${changes.map((c) => c.field).join(', ')}; commit ${shown})`;
+          d.emit({ type: 'persona', persona: personaEvent(persona) });
+        }
+        throw e instanceof UnsupportedLayout ? new UnsupportedLayout(message) : new Error(message);
+      }
+    };
+    if (card.specialty !== undefined) written(step('specialty', () => applyPersonaEdit(file, persona, { specialty: card.specialty }, by)));
+    for (const { entry } of card.uses) {
+      if (persona.uses.includes(entry)) continue;
+      step(`uses (${entry})`, () => {
+        const { changed } = appendPersonaUse(file, entry);
+        if (!changed) return;
+        persona.uses = [...persona.uses, entry];
+        written([{ persona: persona.id, field: 'uses', from: '', to: entry, by, at: new Date().toISOString() }]);
+      });
+    }
+
+    const done = d.gapCards.update(card.id, { status: 'applied' });
+    if (changes.length > 0) d.emit({ type: 'persona', persona: personaEvent(persona) });
+    d.emit({ type: 'gap', card: done });
+    const fields = [...new Set(changes.map((c) => c.field))];
+    this.host.post({
+      channel: card.channel, author: 'system', kind: 'status',
+      text: fields.length === 0
+        ? `Gap ${card.gap}: nothing changed (${persona.name} already matches).`
+        : `Gap ${card.gap}: applied ${fields.join(', ')} to ${persona.name}. ${shown} changed; commit it.`,
+    });
+    return done;
+  }
+
+  /** Closes the card and dismisses its gap at the gap's current measure, so only a worse one reopens it. */
+  private dismiss(card: GapCard): GapCard {
+    const d = this.d;
+    const done = d.gapCards.update(card.id, { status: 'dismissed' });
+    d.gaps.dismiss(card.gap);
+    d.emit({ type: 'gap', card: done });
+    d.emit({ type: 'org' });
+    return done;
+  }
+
+  /** HR posted an offer group in `channel`: the latest recruited card there with no group yet leads to it. */
+  noteOffer(channel: string, group: string): void {
+    const d = this.d;
+    try {
+      const card = d.gapCards.list().filter((c) => c.channel === channel && c.status === 'recruited' && c.offerGroup === undefined).at(-1);
+      if (card) d.emit({ type: 'gap', card: d.gapCards.update(card.id, { offerGroup: group }) });
+    } catch (e) {
+      console.error(`claude-team: could not link offer ${group} to its gap card: ${errText(e)}`);
     }
   }
 

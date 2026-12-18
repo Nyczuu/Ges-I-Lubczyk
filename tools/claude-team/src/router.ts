@@ -37,7 +37,7 @@ import {
 } from './team/scouting-desk.ts';
 import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type {
-  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
+  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
 } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -345,6 +345,17 @@ export class Router {
     return this.gapDesk.cards();
   }
 
+  /** The gaps known now, optionally of one status. */
+  gaps(status?: GapRecord['status']): GapRecord[] {
+    const all = this.deps.gaps.current();
+    return status === undefined ? all : all.filter((g) => g.status === status);
+  }
+
+  /** The developer's choice on a gap card; throws `NotFound`, `Conflict` or `UnsupportedLayout`. */
+  decideGapCard(cardId: string, action: 'recruit' | 'apply' | 'dismiss'): GapCard {
+    return this.gapDesk.decide(cardId, action);
+  }
+
   /** PM only; throws `Forbidden` otherwise. */
   openTicket(author: string, title: string): Ticket {
     return this.desk.open(author, title);
@@ -390,6 +401,7 @@ export class Router {
       if (old) d.emit({ type: 'offer', group: old });
     }
     this.post({ channel, author: persona, kind: 'offer', text: `${v.candidates.length} candidates for ${v.candidates[0]!.draft.role}`, offerGroup: group.id });
+    this.gapDesk.noteOffer(channel, group.id);
     return { ok: true, group };
   }
 

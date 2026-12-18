@@ -454,3 +454,172 @@ test('a card that cannot be stored is not reported, posted or marked proposed', 
   assert.ok(!s.log.list('dm-hania').some((m) => m.kind === 'gap'));
   assert.ok(!s.events.some((e) => e.type === 'gap'));
 });
+
+// ---- gap card actions ----
+
+const RETRAIN = { gap: 'G-001', proposal: 'retrain', role: 'Developer', persona: 'bartek', specialty: 'Product analytics', uses: [{ entry: 'alpha', reason: 'Checks the funnels' }, { entry: 'beta', reason: 'Checks the cohorts' }], why: 'Analytics has 0 members' };
+
+/** Opens the gaps and proposes `input` as a card. */
+function propose(s: ReturnType<typeof setup>, input: unknown = HIRE): GapCard {
+  s.router.org();
+  const r = s.router.proposeGap('hania', 'dm-hania', input);
+  assert.ok(r.ok, JSON.stringify(r));
+  return (r as { card: GapCard }).card;
+}
+
+/** Copies a real persona file into the temp personas dir; `flowUses` rewrites its uses list into flow style. */
+function personaFile(s: ReturnType<typeof setup>, id: string, flowUses = false): string {
+  const file = path.join(s.personasDir, `${id}.md`);
+  let text = fs.readFileSync(fileURLToPath(new URL(`../personas/${id}.md`, import.meta.url)), 'utf8');
+  if (flowUses) text = text.replace(/^uses:\r?\n(  - .*\r?\n)+/m, 'uses: [plan-and-implement]\n');
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+test('recruit asks HR for candidates', async () => {
+  const s = setup({ turnsPerDay: 0 });
+  const card = propose(s);
+  const done = s.router.decideGapCard(card.id, 'recruit');
+  assert.equal(done.status, 'recruited');
+  assert.equal(s.gapCards.get(card.id)!.status, 'recruited');
+  assert.ok(s.events.some((e) => e.type === 'gap' && e.card.id === card.id && e.card.status === 'recruited'));
+  await s.settle();
+  const call = s.calls.find((c) => c.input.startsWith('[gap G-001 · recruit]'));
+  assert.ok(call, 'HR got a recruit turn');
+  assert.ok(call.args[call.args.indexOf('--mcp-config') + 1]!.includes('dm-hania'));
+  for (const part of ['Analyst', 'Analytics', 'Product analytics', 'alpha', 'Checks the funnels']) assert.ok(call.input.includes(part), part);
+  assert.ok(call.input.endsWith('Post candidates with make_candidates.'));
+  assert.throws(() => s.router.decideGapCard(card.id, 'recruit'), { name: 'Conflict' });
+});
+
+test('recruit names every uses entry with its reason and no specialty when there is none', async () => {
+  const s = setup({ turnsPerDay: 0 });
+  const { specialty: _s, ...noSpecialty } = HIRE;
+  const card = propose(s, { ...noSpecialty, uses: [{ entry: 'alpha', reason: 'First reason' }, { entry: 'beta', reason: 'Second reason' }] });
+  s.router.decideGapCard(card.id, 'recruit');
+  await s.settle();
+  const input = s.calls.find((c) => c.input.startsWith('[gap G-001 · recruit]'))!.input;
+  for (const part of ['alpha', 'First reason', 'beta', 'Second reason']) assert.ok(input.includes(part), part);
+  assert.ok(!/specialty/i.test(input));
+});
+
+test('recruit is only for a pending hire card, and needs an HR persona', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const retrain = propose(s, RETRAIN);
+  assert.throws(() => s.router.decideGapCard(retrain.id, 'recruit'), { name: 'Conflict' });
+  assert.equal(s.gapCards.get(retrain.id)!.status, 'pending');
+  assert.throws(() => s.router.decideGapCard('nope', 'recruit'), { name: 'NotFound' });
+
+  const none = setup({ turnsPerDay: 0, personas: inCore().filter((p) => p.role !== 'HR') });
+  none.gapCards.add({ gap: 'G-001', by: 'hania', channel: 'dm-hania', proposal: 'hire', role: 'Analyst', team: 'analytics', uses: [{ entry: 'alpha', reason: 'r' }], why: 'Analytics has 0 members' });
+  const card = none.gapCards.list()[0]!;
+  assert.throws(() => none.router.decideGapCard(card.id, 'recruit'), /HR/);
+  assert.equal(none.gapCards.get(card.id)!.status, 'pending');
+  assert.equal(none.calls.length, 0);
+});
+
+test('the next offer HR posts in its channel is linked to the recruited card', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
+  const draft = (id: string, use: string) => ({
+    id, name: id, role: 'Analyst', model: 'sonnet', effort: 'medium', team: 'analytics', tools: ['Read'], uses: [use], traits,
+    compactFocus: { keep: ['funnels'], drop: ['raw tool output'] }, character: 'Reads numbers.', duties: 'Reports. Handoff contract: to PM, the verdict.',
+  });
+  const group = (a: string, b: string) => ({ candidates: [[a, 'alpha'], [b, 'beta']].map(([id, use]) => ({ draft: draft(id!, use!), pitch: 'differs', reasons: { [use!]: 'needed' } })) });
+
+  // An offer with no recruited card leaves cards alone.
+  const card = propose(s);
+  const first = s.router.makeCandidates('hania', 'dm-hania', group('ana-one', 'ana-two'));
+  assert.ok(first.ok, JSON.stringify(first));
+  assert.equal(s.gapCards.get(card.id)!.offerGroup, undefined);
+
+  s.router.decideGapCard(card.id, 'recruit');
+  const second = s.router.makeCandidates('hania', 'dm-hania', group('ana-three', 'ana-four'));
+  assert.ok(second.ok);
+  const linked = s.gapCards.get(card.id)!;
+  assert.equal(linked.offerGroup, (second as { group: { id: string } }).group.id);
+  assert.ok(s.events.some((e) => e.type === 'gap' && e.card.id === card.id && e.card.offerGroup === linked.offerGroup));
+  // Linked once: a later offer does not move it.
+  const third = s.router.makeCandidates('hania', 'dm-hania', group('ana-five', 'ana-six'));
+  assert.ok(third.ok);
+  assert.equal(s.gapCards.get(card.id)!.offerGroup, linked.offerGroup);
+});
+
+test('apply writes the specialty and the new uses entries', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const file = personaFile(s, 'bartek');
+  const card = propose(s, { ...RETRAIN, uses: [{ entry: 'alpha', reason: 'r' }, { entry: 'plan-and-implement', reason: 'already there' }] });
+  const done = s.router.decideGapCard(card.id, 'apply');
+  assert.equal(done.status, 'applied');
+  assert.equal(s.gapCards.get(card.id)!.status, 'applied');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^specialty: Product analytics\r?$/m);
+  assert.match(text, /^ {2}- alpha\r?$/m);
+  assert.equal(text.match(/plan-and-implement/g)!.length, 1, 'an entry already there is skipped');
+  const bartek = s.personas.find((p) => p.id === 'bartek')!;
+  assert.equal(bartek.specialty, 'Product analytics');
+  assert.ok(bartek.uses.includes('alpha'));
+  const rows = new ChangeLog(statePaths(s.root).memoryDir).list('bartek');
+  assert.deepEqual(rows.map((r) => [r.field, r.to, r.by]).sort(), [['specialty', 'Product analytics', 'gap G-001'], ['uses', 'alpha', 'gap G-001']]);
+  const msg = s.log.list('dm-hania').at(-1)!;
+  assert.equal(msg.kind, 'status');
+  assert.match(msg.text, /bartek\.md changed; commit it\.$/);
+  assert.ok(s.events.some((e) => e.type === 'persona' && e.persona.id === 'bartek'));
+  assert.ok(s.events.some((e) => e.type === 'gap' && e.card.id === card.id && e.card.status === 'applied'));
+  assert.throws(() => s.router.decideGapCard(card.id, 'apply'), { name: 'Conflict' });
+});
+
+test('apply that finds the persona already matching changes nothing and still closes the card', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const file = personaFile(s, 'bartek');
+  const before = fs.readFileSync(file, 'utf8');
+  const card = propose(s, { ...RETRAIN, specialty: undefined, uses: [{ entry: 'plan-and-implement', reason: 'r' }] });
+  assert.equal(s.router.decideGapCard(card.id, 'apply').status, 'applied');
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.match(s.log.list('dm-hania').at(-1)!.text, /nothing changed/);
+});
+
+test('an apply that fails midway keeps what was written, leaves the card pending and names the step', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const file = personaFile(s, 'bartek', true);
+  const card = propose(s, RETRAIN);
+  assert.throws(() => s.router.decideGapCard(card.id, 'apply'), /apply failed at uses.*alpha/);
+  assert.equal(s.gapCards.get(card.id)!.status, 'pending');
+  assert.match(fs.readFileSync(file, 'utf8'), /^specialty: Product analytics\r?$/m);
+  const rows = new ChangeLog(statePaths(s.root).memoryDir).list('bartek');
+  assert.deepEqual(rows.map((r) => r.field), ['specialty']);
+  assert.ok(s.events.some((e) => e.type === 'persona' && e.persona.id === 'bartek'), 'the written specialty reaches the UI');
+});
+
+test('dismiss closes the card and dismisses the gap at its current measure', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const card = propose(s);
+  const done = s.router.decideGapCard(card.id, 'dismiss');
+  assert.equal(done.status, 'dismissed');
+  const gap = s.gaps.get('G-001')!;
+  assert.equal(gap.status, 'dismissed');
+  assert.equal(gap.dismissedMeasure, gap.measure);
+  assert.ok(s.events.some((e) => e.type === 'gap' && e.card.id === card.id && e.card.status === 'dismissed'));
+  assert.ok(s.events.some((e) => e.type === 'org'));
+});
+
+test('a decided or superseded card refuses further actions', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const first = propose(s);
+  const second = (s.router.proposeGap('hania', 'dm-hania', { ...HIRE, specialty: 'Marketing analytics' }) as { card: GapCard }).card;
+  for (const action of ['recruit', 'apply', 'dismiss'] as const) {
+    assert.throws(() => s.router.decideGapCard(first.id, action), { name: 'Conflict' }, `superseded ${action}`);
+  }
+  s.router.decideGapCard(second.id, 'dismiss');
+  for (const action of ['recruit', 'apply', 'dismiss'] as const) {
+    assert.throws(() => s.router.decideGapCard(second.id, action), { name: 'Conflict' }, `dismissed ${action}`);
+  }
+  assert.throws(() => s.router.decideGapCard('nope', 'dismiss'), { name: 'NotFound' });
+});
+
+test('apply is only for a pending retrain card', () => {
+  const s = setup({ turnsPerDay: 0 });
+  const card = propose(s);
+  assert.throws(() => s.router.decideGapCard(card.id, 'apply'), { name: 'Conflict' });
+  assert.equal(s.gapCards.get(card.id)!.status, 'pending');
+});
