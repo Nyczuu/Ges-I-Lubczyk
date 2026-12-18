@@ -447,7 +447,10 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   team, specialty, who they report to, `uses` entries with their catalog descriptions, and the first sentence of their
   duties; `read_profile {persona}` returns everything about one persona (settings, tools, traits, character, full
   duties, skills, accepted agreements, tickets and stats). She names people as `@<id>`: in any persona's message a
-  known `@id` is a link that opens that persona's chat. She points; she never forwards your question.
+  known `@id` is a link that opens that persona's chat.
+- **Forwarding.** When you ask her to pass something on, Hania uses `forward_message` (HR only, from `dm-hania`): the
+  text lands in that persona's chat as `Forwarded by Hania at the developer's request: ...`, the persona gets a turn
+  there and answers you in its own chat, and `dm-hania` shows `Forwarded to <name>.`
 - **Roles in the list.** The channel list shows each persona's role in small text under the name; in the team view the
   line reads `role · specialty` when a specialty is set.
 - **The backend never commits.** Commit `teams.yml` and any persona file a hire or a retrain changed.
@@ -500,7 +503,7 @@ subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona t
 built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
 `make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills`, `close_scouting`, `propose_gap`,
-`close_gap`, `read_directory` and `read_profile` for HR,
+`close_gap`, `read_directory`, `read_profile` and `forward_message` for HR,
 `search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review`,
 `list_skills`, `read_stats`, `list_agreements`, `propose_memory` and `propose_tuning` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
 

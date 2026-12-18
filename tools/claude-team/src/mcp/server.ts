@@ -362,6 +362,19 @@ if (offered('read_profile')) server.registerTool(
   },
 );
 
+if (offered('forward_message')) server.registerTool(
+  'forward_message',
+  {
+    description: "Only when the developer asks you to pass something on: post text into another persona's direct chat, signed as forwarded by you at the developer's request, and wake them there. They answer the developer in their own chat; link them as @<id>. Use it from your own channel.",
+    inputSchema: { persona: short.describe('The recipient persona id, e.g. rafal.'), text: z.string().min(1).max(4000) },
+  },
+  async ({ persona: to, text: body }) => {
+    const r = await callBackend('/internal/forward', { method: 'POST', body: { persona, channel, to, text: body } });
+    if (!r.ok) return r.result;
+    return text(`Forwarded to @${r.json?.persona}; they answer the developer in their own chat.`);
+  },
+);
+
 // ---- skill scouting: HR ----
 
 // Permissive on purpose: the backend validates each item and its error text is what HR needs to fix the card.
