@@ -297,3 +297,11 @@ test('directory tools go to HR only, by exact role', () => {
     for (const tool of ['read_directory', 'read_profile']) assert.ok(!teamTools({ ...persona, role }).includes(t(tool)), `${role} ${tool}`);
   }
 });
+
+test('forward_message goes to HR only, by exact role', () => {
+  const tool = 'mcp__team__forward_message';
+  assert.ok(teamTools({ ...persona, role: 'HR' }).includes(tool));
+  for (const role of ['PM', 'PO', 'TechLead', 'Architect', 'Developer', 'QA', 'R&D', 'AI Engineer', 'hr']) {
+    assert.ok(!teamTools({ ...persona, role }).includes(tool), role);
+  }
+});

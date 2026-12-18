@@ -1530,3 +1530,14 @@ test('directory routes: HR reads the directory and a profile; role and subject a
     assert.equal((await t.call('POST', '/internal/profile', { persona: 'bartek', channel: 'dm-bartek', subject: 'ada' })).status, 403);
   } finally { await t.close(); }
 });
+
+test('forward route: HR forwards from its own channel; others are refused', async () => {
+  const t = await setupTeam();
+  try {
+    const ok = await t.call('POST', '/internal/forward', { persona: 'hania', channel: 'dm-hania', to: 'rafal', text: 'Please research X.' });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { persona: 'rafal' });
+    assert.equal((await t.call('POST', '/internal/forward', { persona: 'bartek', channel: 'dm-bartek', to: 'rafal', text: 'x' })).status, 403);
+    assert.equal((await t.call('POST', '/internal/forward', { persona: 'hania', channel: 'dm-hania', to: 'nobody', text: 'x' })).status, 400);
+  } finally { await t.close(); }
+});
