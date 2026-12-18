@@ -29,7 +29,6 @@ using Nop.Core.Configuration;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Media;
-using Nop.Core.Domain.Tax;
 using Nop.Core.Events;
 using Nop.Core.Http;
 using Nop.Core.Infrastructure;
@@ -78,6 +77,7 @@ using Nop.Services.Themes;
 using Nop.Services.Topics;
 using Nop.Services.Vendors;
 using Nop.Tests.Nop.Services.Tests.ScheduleTasks;
+using Nop.Tests.Nop.Services.Tests.Tax;
 using Nop.Tests.Nop.Web.Tests.Public.Factories;
 using Nop.Web.Areas.Admin.Factories;
 using Nop.Web.Framework;
@@ -461,6 +461,7 @@ public partial class BaseNopTest
         services.AddTransient<ITaxPluginManager, TaxPluginManager>();
         services.AddTransient<ISmsPluginManager, SmsPluginManager>();
         services.AddScoped<ISearchPluginManager, SearchPluginManager>();
+        services.AddTransient<IAiRecommendationPluginManager, AiRecommendationPluginManager>();
 
         //picture thumb service
         services.AddScoped<IThumbService, ThumbService>();
@@ -703,31 +704,6 @@ public partial class BaseNopTest
         public async Task<Customer> GetAuthenticatedCustomerAsync()
         {
             return await _serviceProvider.GetService<ICustomerService>().GetCustomerByEmailAsync(NopTestsDefaults.AdminEmail);
-        }
-    }
-
-    /// <summary>
-    /// Deterministic stand-in for the real VIES SOAP client (CheckVatService), so tests never depend on
-    /// a live external network call to the EU VAT web service - that call is flaky in CI (timeouts,
-    /// throttling, the service itself being down) and, on failure, TaxService.DoVatCheckAsync's own
-    /// catch block falls back to VatNumberStatus.Unknown, which looks exactly like a real assertion
-    /// failure rather than a network hiccup. Statuses mirror TaxServiceTests.CanCheckVatNumber's
-    /// existing test cases.
-    /// </summary>
-    public class TestCheckVatService : ICheckVatService
-    {
-        public Task<(VatNumberStatus vatNumberStatus, string name, string address)> CheckVatAsync(string twoLetterIsoCode, string vatNumber)
-        {
-            var status = (twoLetterIsoCode, vatNumber) switch
-            {
-                ("GB", "553557881") => VatNumberStatus.Valid,
-                ("NO", "974761076") => VatNumberStatus.Unknown,
-                ("GB", "430479893") => VatNumberStatus.Invalid,
-                ("IT", "00478390347") => VatNumberStatus.Valid,
-                _ => VatNumberStatus.Unknown
-            };
-
-            return Task.FromResult((status, string.Empty, string.Empty));
         }
     }
 

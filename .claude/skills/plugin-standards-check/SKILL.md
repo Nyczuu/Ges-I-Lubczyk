@@ -40,7 +40,7 @@ This is the checklist form. To generate a new skeleton, use `plugin-scaffold`.
 - [ ] `SystemName` **globally unique and permanent**. Changing it later orphans every setting,
       permission, and installed-state row tied to the old name — the store silently loses the plugin's
       configuration. Treat it like a database primary key.
-- [ ] `SupportedVersions` includes `"5.00"`, or the plugin will not load.
+- [ ] `SupportedVersions` includes `"5.10"` (the current `NopVersion.CURRENT_VERSION`), or the plugin will not load.
 - [ ] `FileName` matches the built assembly.
 - [ ] `Version` bumped whenever a migration is added (drives `UpdateAsync` and the migration runner).
 

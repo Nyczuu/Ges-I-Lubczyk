@@ -1,7 +1,7 @@
 # Settings, Permissions, Validation
 
 Source: adapted from `developer/tutorials/settings.html`, `developer/tutorials/permissions.html`
-(4.80+ variant — this repo is 5.00), `developer/tutorials/data-validation.html`.
+(4.80+ variant — this repo is 5.10), `developer/tutorials/data-validation.html`.
 
 ## Settings — `ISettings` classes, not raw key/value calls
 

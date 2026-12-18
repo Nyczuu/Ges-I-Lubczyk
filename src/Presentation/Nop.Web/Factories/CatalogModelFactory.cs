@@ -1,5 +1,4 @@
-﻿using System.Globalization;
-using Microsoft.AspNetCore.Mvc.Rendering;
+﻿using Microsoft.AspNetCore.Mvc.Rendering;
 using Newtonsoft.Json;
 using Nop.Core;
 using Nop.Core.Caching;
@@ -160,11 +159,11 @@ public partial class CatalogModelFactory : ICatalogModelFactory
         if (fromTo.Length == 2)
         {
             var rawFromPrice = fromTo[0]?.Trim();
-            if (!string.IsNullOrEmpty(rawFromPrice) && decimal.TryParse(rawFromPrice, NumberStyles.Any, CultureInfo.InvariantCulture, out var from))
+            if (!string.IsNullOrEmpty(rawFromPrice) && decimal.TryParse(rawFromPrice, out var from))
                 result.From = from;
 
             var rawToPrice = fromTo[1]?.Trim();
-            if (!string.IsNullOrEmpty(rawToPrice) && decimal.TryParse(rawToPrice, NumberStyles.Any, CultureInfo.InvariantCulture, out var to))
+            if (!string.IsNullOrEmpty(rawToPrice) && decimal.TryParse(rawToPrice, out var to))
                 result.To = to;
 
             if (result.From > result.To)
@@ -1282,7 +1281,8 @@ public partial class CatalogModelFactory : ICatalogModelFactory
 
             return await vendorReviews.SelectAwait(async pr =>
             {
-                var customer = await _customerService.GetCustomerByIdAsync(pr.CustomerId);
+                var customer = await _customerService.GetCustomerByIdAsync(pr.CustomerId ?? 0);
+                var isGuest = customer is null || await _customerService.IsGuestAsync(customer);
                 var product = await _productService.GetProductByIdAsync(pr.ProductId);
 
                 var model = new VendorProductReviewModel
@@ -1290,8 +1290,10 @@ public partial class CatalogModelFactory : ICatalogModelFactory
                     ProductName = await _localizationService.GetLocalizedAsync(product, x => x.Name),
                     ProductSeName = await _urlRecordService.GetSeNameAsync(product),
                     CustomerId = pr.CustomerId,
-                    CustomerName = await _customerService.FormatUsernameAsync(customer),
-                    AllowViewingProfiles = _customerSettings.AllowViewingProfiles && customer != null && !await _customerService.IsGuestAsync(customer),
+                    CustomerName = isGuest
+                        ? await _localizationService.GetResourceAsync("Customer.Guest")
+                        : await _customerService.FormatUsernameAsync(customer),
+                    AllowViewingProfiles = _customerSettings.AllowViewingProfiles && !isGuest,
                     Title = pr.Title,
                     ReviewText = pr.ReviewText,
                     ReplyText = pr.ReplyText,
@@ -1307,9 +1309,11 @@ public partial class CatalogModelFactory : ICatalogModelFactory
 
                 if (_customerSettings.AllowCustomersToUploadAvatars)
                 {
-                    model.CustomerAvatarUrl = await _pictureService.GetPictureUrlAsync(
-                        await _genericAttributeService.GetAttributeAsync<int>(customer, NopCustomerDefaults.AvatarPictureIdAttribute),
-                        _mediaSettings.AvatarPictureSize, _customerSettings.DefaultAvatarEnabled, defaultPictureType: PictureType.Avatar);
+                    model.CustomerAvatarUrl = isGuest
+                        ? await _pictureService.GetDefaultPictureUrlAsync(_mediaSettings.AvatarPictureSize, PictureType.Avatar)
+                        : await _pictureService.GetPictureUrlAsync(
+                            await _genericAttributeService.GetAttributeAsync<int>(customer, NopCustomerDefaults.AvatarPictureIdAttribute),
+                            _mediaSettings.AvatarPictureSize, _customerSettings.DefaultAvatarEnabled, defaultPictureType: PictureType.Avatar);
                 }
 
                 return model;
@@ -1786,7 +1790,7 @@ public partial class CatalogModelFactory : ICatalogModelFactory
                     {
                         Keyword = searchTerms,
                         StoreId = currentStore.Id,
-                        CustomerId = customer.Id,
+                        CustomerId = await _customerService.IsGuestAsync(customer) ? null : customer.Id,
                         CreatedOnUtc = DateTime.UtcNow
                     });
                 }

@@ -51,7 +51,7 @@ gracefully (empty/null reads), not throw.
    solution. Reference `Nop.Web.Framework` (pulls in `Nop.Core`/`Nop.Data`/`Nop.Services`
    transitively). Set `<OutDir>$(SolutionDir)\Presentation\Nop.Web\Plugins\{Group}.{Name}</OutDir>`.
 2. Add `plugin.json` (`Copy to Output Directory = Copy if newer`) with a globally-unique `SystemName`
-   and `SupportedVersions` including `"5.00"`.
+   and `SupportedVersions` including `"5.10"`.
 3. Add the domain/data layer if the plugin owns new data — domain class(es) extending `BaseEntity`
    (no navigation properties), a `NopEntityBuilder<T>` per entity, a `[NopMigration(...)]` (**not**
    `[NopSchemaMigration(...)]` — that attribute forces the migration to run before the DI container is
@@ -78,7 +78,7 @@ gracefully (empty/null reads), not throw.
 7. If the plugin needs an admin menu entry: subscribe to `AdminMenuCreatedEvent` via
    `IConsumer<AdminMenuCreatedEvent>` and call `eventMessage.RootMenuItem.InsertBefore(...)` guarded
    by a permission check. **Never** edit a sitemap/config file — that's the pre-4.80 mechanism and
-   does not apply to this 5.00 codebase.
+   does not apply to this 5.x codebase.
 8. If the plugin needs a custom permission: `IPermissionConfigManager.AllConfigs` (4.80+ mechanism —
    records install automatically), remove the permission record explicitly in `UninstallAsync`.
 

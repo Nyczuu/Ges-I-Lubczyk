@@ -95,7 +95,7 @@ is a `MigrationBase` extension method — it checks `Schema.Table(tableName).Exi
 re-run), then reads the matching `NopEntityBuilder<T>` automatically via `RetrieveTableExpressions`.
 You do not hand-write `Create.Table("MyRecord").WithColumn(...)` unless you skip the builder class
 entirely. (An older nopCommerce doc page references `Create.TableFor<T>()` / `IMigrationManager.BuildTable<T>()`
-— that API does **not** exist in this 5.00 codebase; `CreateTableIfNotExists<T>()` is the current,
+— that API does **not** exist in this 5.x codebase; `CreateTableIfNotExists<T>()` is the current,
 verified equivalent. Always prefer whichever name is actually present in
 `Nop.Data.Extensions.FluentMigratorExtensions` over a doc snippet if the two ever disagree again in a
 future version.)

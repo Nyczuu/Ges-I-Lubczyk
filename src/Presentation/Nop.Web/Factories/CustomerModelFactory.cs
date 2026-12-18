@@ -12,6 +12,7 @@ using Nop.Core.Domain.Security;
 using Nop.Core.Domain.Tax;
 using Nop.Core.Domain.Vendors;
 using Nop.Core.Http;
+using Nop.Services.Affiliates;
 using Nop.Services.Attributes;
 using Nop.Services.Authentication.External;
 using Nop.Services.Authentication.MultiFactor;
@@ -49,6 +50,7 @@ public partial class CustomerModelFactory : ICustomerModelFactory
     protected readonly ExternalAuthenticationSettings _externalAuthenticationSettings;
     protected readonly GdprSettings _gdprSettings;
     protected readonly IAddressModelFactory _addressModelFactory;
+    protected readonly IAffiliateService _affiliateService;
     protected readonly IAttributeParser<CustomerAttribute, CustomerAttributeValue> _customerAttributeParser;
     protected readonly IAttributeService<CustomerAttribute, CustomerAttributeValue> _customerAttributeService;
     protected readonly IAuthenticationPluginManager _authenticationPluginManager;
@@ -95,6 +97,7 @@ public partial class CustomerModelFactory : ICustomerModelFactory
         ExternalAuthenticationSettings externalAuthenticationSettings,
         GdprSettings gdprSettings,
         IAddressModelFactory addressModelFactory,
+        IAffiliateService affiliateService,
         IAttributeParser<CustomerAttribute, CustomerAttributeValue> customerAttributeParser,
         IAttributeService<CustomerAttribute, CustomerAttributeValue> customerAttributeService,
         IAuthenticationPluginManager authenticationPluginManager,
@@ -139,6 +142,7 @@ public partial class CustomerModelFactory : ICustomerModelFactory
         _externalAuthenticationSettings = externalAuthenticationSettings;
         _gdprSettings = gdprSettings;
         _addressModelFactory = addressModelFactory;
+        _affiliateService = affiliateService;
         _customerAttributeParser = customerAttributeParser;
         _customerAttributeService = customerAttributeService;
         _authenticationPluginManager = authenticationPluginManager;
@@ -218,6 +222,8 @@ public partial class CustomerModelFactory : ICustomerModelFactory
             model.AvailableTimeZones.Add(new SelectListItem { Text = tzi.DisplayName, Value = tzi.Id, Selected = (excludeProperties ? tzi.Id == model.TimeZoneId : tzi.Id == (await _dateTimeHelper.GetCurrentTimeZoneAsync()).Id) });
 
         var store = await _storeContext.GetCurrentStoreAsync();
+        var newsLetterSubscriptionTypes = await _newsLetterSubscriptionTypeService.GetAllNewsLetterSubscriptionTypesAsync(store.Id);
+
         if (!excludeProperties)
         {
             model.VatNumber = customer.VatNumber;
@@ -245,8 +251,7 @@ public partial class CustomerModelFactory : ICustomerModelFactory
             model.Fax = customer.Fax;
 
             //newsletter subscriptions
-            var currentSubscriptions = await _newsLetterSubscriptionService.GetNewsLetterSubscriptionsByEmailAsync(customer.Email, storeId: store.Id);
-            var newsLetterSubscriptionTypes = await _newsLetterSubscriptionTypeService.GetAllNewsLetterSubscriptionTypesAsync(store.Id);
+            var currentSubscriptions = await _newsLetterSubscriptionService.GetNewsLetterSubscriptionsByEmailAsync(customer.Email, storeId: store.Id);            
             foreach (var newsLetterSubscriptionType in newsLetterSubscriptionTypes)
             {
                 var nsModel = new NewsLetterSubscriptionModel
@@ -265,6 +270,13 @@ public partial class CustomerModelFactory : ICustomerModelFactory
         {
             if (_customerSettings.UsernamesEnabled && !_customerSettings.AllowUsersToChangeUsernames)
                 model.Username = customer.Username;
+
+            //prepare newsletter subscriptions by model
+            foreach (var newsLetterSubscription in model.NewsLetterSubscriptions)
+            {
+                var newsLetterSubscriptionType = newsLetterSubscriptionTypes.FirstOrDefault(x => x.Id == newsLetterSubscription.TypeId);
+                newsLetterSubscription.Name = await _localizationService.GetLocalizedAsync(newsLetterSubscriptionType, x => x.Name);
+            }
         }
 
         if (_customerSettings.UserRegistrationType == UserRegistrationType.EmailValidation)
@@ -458,11 +470,12 @@ public partial class CustomerModelFactory : ICustomerModelFactory
         model.HoneypotEnabled = _securitySettings.HoneypotEnabled;
         model.DisplayCaptcha = _captchaSettings.Enabled && _captchaSettings.ShowOnRegistrationPage;
         model.EnteringEmailTwice = _customerSettings.EnteringEmailTwice;
+
+        var store = await _storeContext.GetCurrentStoreAsync();
+        var newsLetterSubscriptionTypes = await _newsLetterSubscriptionTypeService.GetAllNewsLetterSubscriptionTypesAsync(store.Id);
         if (setDefaultValues)
         {
             //newsletter subscriptions
-            var store = await _storeContext.GetCurrentStoreAsync();
-            var newsLetterSubscriptionTypes = await _newsLetterSubscriptionTypeService.GetAllNewsLetterSubscriptionTypesAsync(store.Id);
             foreach (var newsLetterSubscriptionType in newsLetterSubscriptionTypes)
             {
                 var nsModel = new NewsLetterSubscriptionModel
@@ -472,6 +485,15 @@ public partial class CustomerModelFactory : ICustomerModelFactory
                     IsActive = newsLetterSubscriptionType.TickedByDefault
                 };
                 model.NewsLetterSubscriptions.Add(nsModel);
+            }
+        }
+        else
+        {
+            //prepare newsletter subscriptions by model
+            foreach (var newsLetterSubscription in model.NewsLetterSubscriptions)
+            {
+                var newsLetterSubscriptionType = newsLetterSubscriptionTypes.FirstOrDefault(x => x.Id == newsLetterSubscription.TypeId);
+                newsLetterSubscription.Name = await _localizationService.GetLocalizedAsync(newsLetterSubscriptionType, x => x.Name);
             }
         }
 
@@ -770,6 +792,20 @@ public partial class CustomerModelFactory : ICustomerModelFactory
                 ItemClass = "customer-vendor-info"
             });
         }
+
+        var affiliate = await _affiliateService.GetAffiliateByCustomerIdAsync(customer.Id);
+
+        if (affiliate != null)
+        {
+            model.CustomerNavigationItems.Add(new CustomerNavigationItemModel
+            {
+                RouteName = NopRouteNames.Standard.CUSTOMER_AFFILIATES_INFO,
+                Title = await _localizationService.GetResourceAsync("Account.Affiliates"),
+                Tab = (int)CustomerNavigationEnum.AffiliateInfo,
+                ItemClass = "customer-affiliate-info"
+            });
+        }
+
         if (_gdprSettings.GdprEnabled)
         {
             model.CustomerNavigationItems.Add(new CustomerNavigationItemModel

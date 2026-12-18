@@ -7,8 +7,9 @@ namespace Nop.Plugin.Misc.ProductionLabels.Services.Pdf;
 /// Renders a label's HTML through headless Chromium via PuppeteerSharp - the library spec Section 13
 /// named as its build-and-render smoke test candidate, confirmed working against this repo's actual
 /// Alpine-based runtime image: the <c>chromium</c> apk package launches headless and prints to PDF once
-/// "--no-sandbox" is passed (the image's container process runs as root, and Chromium's setuid sandbox
-/// refuses to run as root at all).
+/// "--no-sandbox" is passed (the container gives Chromium neither a setuid sandbox helper nor the user
+/// namespaces its sandbox needs under Docker's default seccomp profile, whether the process runs as root
+/// or, as it does since nopCommerce 5.10's Dockerfile, as the unprivileged <c>app</c> user).
 /// </summary>
 /// <remarks>
 /// Launching a browser process costs roughly a second, so it is cached in a static field and reused by
@@ -53,8 +54,7 @@ public class PuppeteerSharpHtmlToPdfConverter : IHtmlToPdfConverter
                 ExecutablePath = string.IsNullOrEmpty(executablePath) ? null : executablePath,
                 Args =
                 [
-                    //the runtime container runs as root, and Chromium's setuid sandbox refuses to run as
-                    //root at all
+                    //the runtime container offers Chromium no working sandbox (see the class summary)
                     "--no-sandbox",
                     //the container's /dev/shm defaults to Docker's own 64MB, too small for Chromium's
                     //shared-memory use and a common cause of renderer crashes under load

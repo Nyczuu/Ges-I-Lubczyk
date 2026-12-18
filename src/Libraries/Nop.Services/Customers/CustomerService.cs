@@ -1,14 +1,10 @@
 ﻿using System.Xml;
 using Nop.Core;
 using Nop.Core.Caching;
-using Nop.Core.Domain.Blogs;
-using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Common;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Orders;
-using Nop.Core.Domain.Shipping;
 using Nop.Core.Domain.Tax;
-using Nop.Core.Events;
 using Nop.Core.Infrastructure;
 using Nop.Data;
 using Nop.Services.Common;
@@ -25,12 +21,10 @@ public partial class CustomerService : ICustomerService
     #region Fields
 
     protected readonly CustomerSettings _customerSettings;
-    protected readonly IEventPublisher _eventPublisher;
     protected readonly IGenericAttributeService _genericAttributeService;
     protected readonly IHtmlFormatter _htmlFormatter;
     protected readonly INopDataProvider _dataProvider;
     protected readonly IRepository<Address> _customerAddressRepository;
-    protected readonly IRepository<BlogComment> _blogCommentRepository;
     protected readonly IRepository<Customer> _customerRepository;
     protected readonly IRepository<CustomerAddressMapping> _customerAddressMappingRepository;
     protected readonly IRepository<CustomerCustomerRoleMapping> _customerCustomerRoleMappingRepository;
@@ -39,8 +33,6 @@ public partial class CustomerService : ICustomerService
     protected readonly IRepository<GenericAttribute> _gaRepository;
     protected readonly IRepository<Order> _orderRepository;
     protected readonly IRepository<PrivateMessage> _privateMessageRepository;
-    protected readonly IRepository<ProductReview> _productReviewRepository;
-    protected readonly IRepository<ProductReviewHelpfulness> _productReviewHelpfulnessRepository;
     protected readonly IRepository<ShoppingCartItem> _shoppingCartRepository;
     protected readonly IShortTermCacheManager _shortTermCacheManager;
     protected readonly IStaticCacheManager _staticCacheManager;
@@ -53,12 +45,10 @@ public partial class CustomerService : ICustomerService
     #region Ctor
 
     public CustomerService(CustomerSettings customerSettings,
-        IEventPublisher eventPublisher,
         IGenericAttributeService genericAttributeService,
         IHtmlFormatter htmlFormatter,
         INopDataProvider dataProvider,
         IRepository<Address> customerAddressRepository,
-        IRepository<BlogComment> blogCommentRepository,
         IRepository<Customer> customerRepository,
         IRepository<CustomerAddressMapping> customerAddressMappingRepository,
         IRepository<CustomerCustomerRoleMapping> customerCustomerRoleMappingRepository,
@@ -67,8 +57,6 @@ public partial class CustomerService : ICustomerService
         IRepository<GenericAttribute> gaRepository,
         IRepository<Order> orderRepository,
         IRepository<PrivateMessage> privateMessageRepository,
-        IRepository<ProductReview> productReviewRepository,
-        IRepository<ProductReviewHelpfulness> productReviewHelpfulnessRepository,
         IRepository<ShoppingCartItem> shoppingCartRepository,
         IShortTermCacheManager shortTermCacheManager,
         IStaticCacheManager staticCacheManager,
@@ -77,12 +65,10 @@ public partial class CustomerService : ICustomerService
         TaxSettings taxSettings)
     {
         _customerSettings = customerSettings;
-        _eventPublisher = eventPublisher;
         _genericAttributeService = genericAttributeService;
         _htmlFormatter = htmlFormatter;
         _dataProvider = dataProvider;
         _customerAddressRepository = customerAddressRepository;
-        _blogCommentRepository = blogCommentRepository;
         _customerRepository = customerRepository;
         _customerAddressMappingRepository = customerAddressMappingRepository;
         _customerCustomerRoleMappingRepository = customerCustomerRoleMappingRepository;
@@ -91,8 +77,6 @@ public partial class CustomerService : ICustomerService
         _gaRepository = gaRepository;
         _orderRepository = orderRepository;
         _privateMessageRepository = privateMessageRepository;
-        _productReviewRepository = productReviewRepository;
-        _productReviewHelpfulnessRepository = productReviewHelpfulnessRepository;
         _shoppingCartRepository = shoppingCartRepository;
         _shortTermCacheManager = shortTermCacheManager;
         _staticCacheManager = staticCacheManager;
@@ -255,7 +239,7 @@ public partial class CustomerService : ICustomerService
     /// <summary>
     /// Gets customers with shopping carts
     /// </summary>
-    /// <param name="shoppingCartType">Shopping cart type; pass null to load all records</param>
+    /// <param name="shoppingCartTypes">Shopping cart types; pass null to load all records</param>
     /// <param name="storeId">Store identifier; pass 0 to load all records</param>
     /// <param name="productId">Product identifier; pass null to load all records</param>
     /// <param name="createdFromUtc">Created date from (UTC); pass null to load all records</param>
@@ -267,7 +251,7 @@ public partial class CustomerService : ICustomerService
     /// A task that represents the asynchronous operation
     /// The task result contains the customers
     /// </returns>
-    public virtual async Task<IPagedList<Customer>> GetCustomersWithShoppingCartsAsync(ShoppingCartType? shoppingCartType = null,
+    public virtual async Task<IPagedList<Customer>> GetCustomersWithShoppingCartsAsync(List<int> shoppingCartTypes = null,
         int storeId = 0, int? productId = null,
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null, int? countryId = null,
         int pageIndex = 0, int pageSize = int.MaxValue)
@@ -276,8 +260,8 @@ public partial class CustomerService : ICustomerService
         var items = _shoppingCartRepository.Table;
 
         //filter by type
-        if (shoppingCartType.HasValue)
-            items = items.Where(item => item.ShoppingCartTypeId == (int)shoppingCartType.Value);
+        if (shoppingCartTypes is not null)
+            items = items.Where(item => shoppingCartTypes.Contains(item.ShoppingCartTypeId));
 
         //filter shopping cart items by store
         if (storeId > 0 && !_shoppingCartSettings.CartsSharedBetweenStores)
@@ -299,13 +283,15 @@ public partial class CustomerService : ICustomerService
         //filter customers by billing country
         if (countryId > 0)
         {
-            customers = from c in customers
+            customers =
+                from c in customers
                 join a in _customerAddressRepository.Table on c.BillingAddressId equals a.Id
                 where a.CountryId == countryId
                 select c;
         }
 
-        var customersWithCarts = from c in customers
+        var customersWithCarts =
+            from c in customers
             join item in items on c.Id equals item.CustomerId
             //we change ordering for the MySQL engine to avoid problems with the ONLY_FULL_GROUP_BY server property that is set by default since the 5.7.5 version
             orderby _dataProvider.ConfigurationName == "MySql" ? c.CreatedOnUtc : item.CreatedOnUtc descending
@@ -325,8 +311,7 @@ public partial class CustomerService : ICustomerService
     public virtual async Task<Customer> GetShoppingCartCustomerAsync(IList<ShoppingCartItem> shoppingCart)
     {
         var customerId = shoppingCart.FirstOrDefault()?.CustomerId;
-
-        return customerId.HasValue && customerId != 0 ? await GetCustomerByIdAsync(customerId.Value) : null;
+        return await GetCustomerByIdAsync(customerId ?? 0);
     }
 
     /// <summary>
@@ -394,7 +379,8 @@ public partial class CustomerService : ICustomerService
         if (customerGuids == null)
             return null;
 
-        var query = from c in _customerRepository.Table
+        var query =
+            from c in _customerRepository.Table
             where customerGuids.Contains(c.CustomerGuid)
             select c;
         var customers = await query.ToListAsync();
@@ -415,7 +401,8 @@ public partial class CustomerService : ICustomerService
         if (customerGuid == Guid.Empty)
             return null;
 
-        var query = from c in _customerRepository.Table
+        var query =
+            from c in _customerRepository.Table
             where c.CustomerGuid == customerGuid
             orderby c.Id
             select c;
@@ -436,7 +423,8 @@ public partial class CustomerService : ICustomerService
         if (string.IsNullOrWhiteSpace(email))
             return null;
 
-        var query = from c in _customerRepository.Table
+        var query =
+            from c in _customerRepository.Table
             orderby c.Id
             where c.Email == email
             select c;
@@ -458,7 +446,8 @@ public partial class CustomerService : ICustomerService
         if (string.IsNullOrWhiteSpace(systemName))
             return null;
 
-        var query = from c in _customerRepository.Table
+        var query =
+            from c in _customerRepository.Table
             orderby c.Id
             where c.SystemName == systemName
             select c;
@@ -557,7 +546,8 @@ public partial class CustomerService : ICustomerService
         if (string.IsNullOrWhiteSpace(username))
             return null;
 
-        var query = from c in _customerRepository.Table
+        var query =
+            from c in _customerRepository.Table
             orderby c.Id
             where c.Username == username
             select c;
@@ -660,55 +650,6 @@ public partial class CustomerService : ICustomerService
     }
 
     /// <summary>
-    /// Reset data required for checkout
-    /// </summary>
-    /// <param name="customer">Customer</param>
-    /// <param name="storeId">Store identifier</param>
-    /// <param name="clearCouponCodes">A value indicating whether to clear coupon code</param>
-    /// <param name="clearCheckoutAttributes">A value indicating whether to clear selected checkout attributes</param>
-    /// <param name="clearRewardPoints">A value indicating whether to clear "Use reward points" flag</param>
-    /// <param name="clearShippingMethod">A value indicating whether to clear selected shipping method</param>
-    /// <param name="clearPaymentMethod">A value indicating whether to clear selected payment method</param>
-    /// <returns>A task that represents the asynchronous operation</returns>
-    public virtual async Task ResetCheckoutDataAsync(Customer customer, int storeId,
-        bool clearCouponCodes = false, bool clearCheckoutAttributes = false,
-        bool clearRewardPoints = true, bool clearShippingMethod = true,
-        bool clearPaymentMethod = true)
-    {
-        ArgumentNullException.ThrowIfNull(customer);
-
-        //clear entered coupon codes
-        if (clearCouponCodes)
-        {
-            await _genericAttributeService.SaveAttributeAsync<string>(customer, NopCustomerDefaults.DiscountCouponCodeAttribute, null);
-            await _genericAttributeService.SaveAttributeAsync<string>(customer, NopCustomerDefaults.GiftCardCouponCodesAttribute, null);
-        }
-
-        //clear checkout attributes
-        if (clearCheckoutAttributes)
-            await _genericAttributeService.SaveAttributeAsync<string>(customer, NopCustomerDefaults.CheckoutAttributes, null, storeId);
-
-        //clear reward points flag
-        if (clearRewardPoints)
-            await _genericAttributeService.SaveAttributeAsync(customer, NopCustomerDefaults.UseRewardPointsDuringCheckoutAttribute, false, storeId);
-
-        //clear selected shipping method
-        if (clearShippingMethod)
-        {
-            await _genericAttributeService.SaveAttributeAsync<ShippingOption>(customer, NopCustomerDefaults.SelectedShippingOptionAttribute, null, storeId);
-            await _genericAttributeService.SaveAttributeAsync<ShippingOption>(customer, NopCustomerDefaults.OfferedShippingOptionsAttribute, null, storeId);
-            await _genericAttributeService.SaveAttributeAsync<PickupPoint>(customer, NopCustomerDefaults.SelectedPickupPointAttribute, null, storeId);
-            await _genericAttributeService.SaveAttributeAsync<DateTime?>(customer, NopCustomerDefaults.DesiredDeliveryDate, null, storeId);
-        }
-
-        //clear selected payment method
-        if (clearPaymentMethod)
-            await _genericAttributeService.SaveAttributeAsync<string>(customer, NopCustomerDefaults.SelectedPaymentMethodAttribute, null, storeId);
-
-        await _eventPublisher.PublishAsync(new ResetCheckoutDataEvent(customer, storeId));
-    }
-
-    /// <summary>
     /// Delete guest customer records
     /// </summary>
     /// <param name="createdFromUtc">Created date from (UTC); null to load all records</param>
@@ -722,21 +663,19 @@ public partial class CustomerService : ICustomerService
     {
         var guestRole = await GetCustomerRoleBySystemNameAsync(NopCustomerDefaults.GuestsRoleName);
 
-        var allGuestCustomers = from guest in _customerRepository.Table
+        var allGuestCustomers =
+            from guest in _customerRepository.Table
             join ccm in _customerCustomerRoleMappingRepository.Table on guest.Id equals ccm.CustomerId
             where ccm.CustomerRoleId == guestRole.Id
             select guest;
 
-        var guestsToDelete = from guest in _customerRepository.Table
+        var guestsToDelete =
+            from guest in _customerRepository.Table
             join g in allGuestCustomers on guest.Id equals g.Id
             from sCart in _shoppingCartRepository.Table.Where(sci => sci.CustomerId == guest.Id).DefaultIfEmpty()
             from order in _orderRepository.Table.Where(o => o.CustomerId == guest.Id).DefaultIfEmpty()
-            from blogComment in _blogCommentRepository.Table.Where(o => o.CustomerId == guest.Id).DefaultIfEmpty()
-            from productReview in _productReviewRepository.Table.Where(o => o.CustomerId == guest.Id).DefaultIfEmpty()
-            from productReviewHelpfulness in _productReviewHelpfulnessRepository.Table.Where(o => o.CustomerId == guest.Id).DefaultIfEmpty()
-            where (!onlyWithoutShoppingCart || sCart == null) &&
-                order == null && blogComment == null && productReview == null && productReviewHelpfulness == null &&
-                !guest.IsSystemAccount &&
+            where !guest.IsSystemAccount && order == null &&
+                (!onlyWithoutShoppingCart || sCart == null) &&
                 (createdFromUtc == null || guest.CreatedOnUtc > createdFromUtc) &&
                 (createdToUtc == null || guest.CreatedOnUtc < createdToUtc)
             select new { CustomerId = guest.Id };
@@ -896,6 +835,10 @@ public partial class CustomerService : ICustomerService
             default:
                 break;
         }
+
+        result = string.IsNullOrEmpty(result)
+            ? await EngineContext.Current.Resolve<ILocalizationService>().GetResourceAsync("Customer.Guest")
+            : result;
 
         if (stripTooLong && maxLength > 0)
             result = CommonHelper.EnsureMaximumLength(result, maxLength);
@@ -1271,7 +1214,8 @@ public partial class CustomerService : ICustomerService
 
         var key = _staticCacheManager.PrepareKeyForDefaultCache(NopCustomerServicesDefaults.CustomerRolesBySystemNameCacheKey, systemName);
 
-        var query = from cr in _customerRoleRepository.Table
+        var query =
+            from cr in _customerRoleRepository.Table
             orderby cr.Id
             where cr.SystemName == systemName
             select cr;
@@ -1520,14 +1464,15 @@ public partial class CustomerService : ICustomerService
     {
         ArgumentNullException.ThrowIfNull(customer);
 
+        if (string.IsNullOrEmpty(token))
+            return false;
+
         var cPrt = await _genericAttributeService.GetAttributeAsync<string>(customer, NopCustomerDefaults.PasswordRecoveryTokenAttribute);
+        
         if (string.IsNullOrEmpty(cPrt))
             return false;
 
-        if (!cPrt.Equals(token, StringComparison.InvariantCultureIgnoreCase))
-            return false;
-
-        return true;
+        return CommonHelper.FixedTimeEquals(cPrt, token);
     }
 
     /// <summary>
@@ -1657,7 +1602,8 @@ public partial class CustomerService : ICustomerService
     /// </returns>
     public virtual async Task<IList<Address>> GetAddressesByCustomerIdAsync(int customerId)
     {
-        var query = from address in _customerAddressRepository.Table
+        var query =
+            from address in _customerAddressRepository.Table
             join cam in _customerAddressMappingRepository.Table on address.Id equals cam.AddressId
             where cam.CustomerId == customerId
             select address;
@@ -1679,7 +1625,8 @@ public partial class CustomerService : ICustomerService
         if (customerId == 0 || addressId == 0)
             return null;
 
-        var query = from address in _customerAddressRepository.Table
+        var query =
+            from address in _customerAddressRepository.Table
             join cam in _customerAddressMappingRepository.Table on address.Id equals cam.AddressId
             where cam.CustomerId == customerId && address.Id == addressId
             select address;

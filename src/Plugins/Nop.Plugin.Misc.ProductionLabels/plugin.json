@@ -3,7 +3,7 @@
   "FriendlyName": "Production labels",
   "SystemName": "Misc.ProductionLabels",
   "Version": "5.00.2",
-  "SupportedVersions": [ "5.00" ],
+  "SupportedVersions": [ "5.10" ],
   "Author": "Ges I Lubczyk",
   "DisplayOrder": 1,
   "FileName": "Nop.Plugin.Misc.ProductionLabels.dll",
