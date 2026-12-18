@@ -1,7 +1,7 @@
 # Claude team: HR forwards a message — design
 
 **Date:** 2026-12-18
-**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-18 ("Yes, add forwarding").
+**Status:** SHIPPED AS DESIGNED — see `forwardMessage` in `tools/claude-team/src/router.ts` and the `forward_message` tool in `tools/claude-team/src/mcp/server.ts`; this doc will not be kept in sync with them.
 
 ## Problem
 
