@@ -208,3 +208,9 @@ export interface DetectedGap {
   team?: string; persona?: string;
   data?: { questions?: string[]; skills?: { name: string; description: string }[]; tickets?: string[] };
 }
+
+export interface GapRecord {
+  id: string; key: string; kind: GapKind; measure: number; detail: string; team?: string; persona?: string; wakes: boolean;
+  firstSeen: string; status: 'open' | 'proposed' | 'dismissed' | 'resolved';
+  offers: number; dismissedAt?: string; dismissedMeasure?: number; reason?: string; cardId?: string;
+}
