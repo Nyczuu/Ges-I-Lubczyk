@@ -202,3 +202,9 @@ export interface PersonaStatsRecord {
   persona: string; turns: number; tickets: Record<string, number>; asks: Record<string, number>;
   compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
 }
+export type GapKind = 'empty-team' | 'overload' | 'escalations' | 'skills-unowned' | 'single' | 'no-lead' | 'no-team' | 'lead-outside';
+export interface DetectedGap {
+  key: string; kind: GapKind; measure: number; detail: string; wakes: boolean;
+  team?: string; persona?: string;
+  data?: { questions?: string[]; skills?: { name: string; description: string }[]; tickets?: string[] };
+}
