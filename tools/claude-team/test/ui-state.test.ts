@@ -628,7 +628,7 @@ const aieCard = (id: string, statuses: ('pending' | 'applied' | 'skipped')[], st
   id, key: `MC-${id}`, kind: 'memory', by: 'marta', channel: 'dm-marta', persona: 'bartek', evidence: 'three overlapping rules', status, at,
   items: statuses.map((st, i) => ({ id: `i${i}`, action: 'retire' as const, agreement: 'a1', why: 'w', status: st })),
 });
-const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 };
+const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 };
 const record = (o: Partial<PersonaStatsRecord> = {}): PersonaStatsRecord => ({
   persona: 'bartek', turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, ...o,
 });

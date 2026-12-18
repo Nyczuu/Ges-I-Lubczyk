@@ -360,6 +360,24 @@ export function createServer(deps: ServerDeps): http.Server {
         }
         return send(res, 404, { error: 'not found' });
       }
+      if (method === 'POST' && seg.length === 3 && seg[1] === 'gaps') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const channel = typeof b.channel === 'string' ? b.channel : '';
+        // Each tool checks the caller's role and channel itself; the MCP offer list is not a permission.
+        switch (seg[2]) {
+          case 'propose': {
+            const x = deps.router.proposeGap(persona.id, channel, b.card);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'close': {
+            const x = deps.router.closeGap(persona.id, channel, { gap: b.gap, reason: b.reason });
+            return x.ok ? send(res, 200, { ok: true }) : send(res, x.status, { error: x.error });
+          }
+        }
+        return send(res, 404, { error: 'not found' });
+      }
       if (method === 'GET' && seg.length === 2 && seg[1] === 'skills') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
         if (!persona) throw new HttpError(400, 'unknown persona');

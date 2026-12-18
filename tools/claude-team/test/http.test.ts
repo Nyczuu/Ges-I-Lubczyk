@@ -25,6 +25,8 @@ import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
+import { GapCardStore } from '../src/state/gap-cards.ts';
+import { GapStore } from '../src/state/gaps.ts';
 import { ScoutError } from '../src/scout/run.ts';
 import { RunStore } from '../src/state/runs.ts';
 import type { Change, Message, Persona } from '../src/types.ts';
@@ -36,7 +38,7 @@ const personas = realPersonas;
 const TOKEN = 'tok-123';
 const INTERNAL = 'int-456';
 const RUNS_FIXTURES = fileURLToPath(new URL('./fixtures/runs', import.meta.url));
-const TEAM_DEFAULTS = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 };
+const TEAM_DEFAULTS = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 };
 /** Live team settings and persona stats under `root`. */
 const teamDeps = (root: string) => ({
   settings: new SettingsStore(path.join(root, 'settings.json'), TEAM_DEFAULTS),
@@ -316,6 +318,7 @@ async function setupTeam(gitOverride?: TicketGit) {
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements, approvals, tickets, git,
     offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats, aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
+    gaps: new GapStore(path.join(root, 'gaps.json')), gapCards: new GapCardStore(path.join(root, 'gap-cards.json')),
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async () => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
@@ -1400,5 +1403,32 @@ test('PATCH persona edits team and specialty, validated against teams.yml', asyn
     const ev = events.find((e) => e.type === 'persona');
     assert.ok(ev && ev.type === 'persona' && ev.persona.team === 'qa' && ev.persona.specialty === 'Test design');
     assert.match(fs.readFileSync(path.join(own.personasDir, 'ada.md'), 'utf8'), /\nteam: qa\r?\nspecialty: Test design\r?\n/);
+  } finally { await t.close(); }
+});
+
+test('gap routes: HR proposes a card and closes a gap; role, channel and op are checked', async () => {
+  const t = await setupTeam();
+  try {
+    t.router.org();
+    const qa = t.router.org().gaps.find((g) => g.key === 'empty-team:qa')!;
+    const gaps = (op: string, persona: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/gaps/${op}`, { persona, channel: `dm-${persona}`, ...body });
+    const card = { gap: qa.id, proposal: 'hire', role: 'QA', team: 'qa', uses: [], why: 'Quality has 0 members' };
+
+    assert.equal((await gaps('propose', 'bartek', { card })).status, 403);
+    assert.equal((await t.call('POST', '/internal/gaps/propose', { persona: 'hania', channel: 'dm-bartek', card })).status, 403);
+    assert.equal((await gaps('nope', 'hania')).status, 404);
+    assert.equal((await gaps('propose', 'nobody', { card })).status, 400);
+    const bad = await gaps('propose', 'hania', { card: { ...card, why: 'no number' } });
+    assert.equal(bad.status, 400);
+    assert.equal(((await bad.json()) as { error: string }).error, 'why must contain the gap\'s measure 0');
+
+    const ok = await gaps('propose', 'hania', { card });
+    assert.equal(ok.status, 201);
+    assert.equal(((await ok.json()) as { card: { key: string } }).card.key, 'GC-001');
+    assert.equal((await gaps('close', 'hania', { gap: qa.id, reason: '' })).status, 400);
+    const closed = await gaps('close', 'hania', { gap: qa.id, reason: 'QA is covered for now' });
+    assert.equal(closed.status, 200);
+    assert.deepEqual(await closed.json(), { ok: true });
+    assert.equal(t.log.list('dm-hania').at(-1)!.text, `No gap ${qa.id}: QA is covered for now`);
   } finally { await t.close(); }
 });

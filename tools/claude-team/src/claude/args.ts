@@ -14,10 +14,11 @@ export interface ArgsInput {
 
 /**
  * MCP tools every persona gets; the PM additionally opens tickets and its draft PR, and the Developer declares files,
- * and HR searches skills, posts candidates, runs feedback sessions (proposes a change or closes) and skill scouting
- * (starts, proposes suggestions or closes). In scouting, R&D searches the marketplaces and GitHub, and the AI Engineer
- * fetches and reviews sources and searches the installed skills for overlap; the AI Engineer also reads the stats and a
- * persona's agreements and proposes memory-cleanup and tuning cards. The backend checks every role again.
+ * and HR searches skills, posts candidates, runs feedback sessions (proposes a change or closes), skill scouting
+ * (starts, proposes suggestions or closes) and gap reviews (proposes a gap card or closes a gap). In scouting, R&D
+ * searches the marketplaces and GitHub, and the AI Engineer fetches and reviews sources and searches the installed
+ * skills for overlap; the AI Engineer also reads the stats and a persona's agreements and proposes memory-cleanup and
+ * tuning cards. The backend checks every role again.
  */
 export function teamTools(p: Persona): string[] {
   return [
@@ -30,6 +31,7 @@ export function teamTools(p: Persona): string[] {
     ...(p.role === 'HR' ? [
       'mcp__team__list_skills', 'mcp__team__make_candidates', 'mcp__team__propose_change', 'mcp__team__close_feedback',
       'mcp__team__propose_skills', 'mcp__team__close_scouting', 'mcp__team__start_scouting',
+      'mcp__team__propose_gap', 'mcp__team__close_gap',
     ] : []),
     ...(p.role === 'R&D' ? ['mcp__team__search_marketplaces', 'mcp__team__search_github', 'mcp__team__search_marketplace_repos'] : []),
     ...(p.role === 'AI Engineer' ? [

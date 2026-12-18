@@ -9,6 +9,8 @@ import type { AieCardStore } from './state/aie-cards.ts';
 import type { ApprovalStore } from './state/approvals.ts';
 import type { ChannelLog } from './state/channels.ts';
 import type { FeedbackStore } from './state/feedback.ts';
+import type { GapCardStore } from './state/gap-cards.ts';
+import type { GapStore } from './state/gaps.ts';
 import { NoteStore } from './state/notes.ts';
 import type { OfferStore } from './state/offers.ts';
 import type { ScoutingStore } from './state/scouting.ts';
@@ -28,16 +30,18 @@ import type { ChangeLog } from './state/changes.ts';
 import { AieDesk, type AieAgreementsResult, type AieCardResult, type AieStatsResult, type PromoteResult } from './team/aie-desk.ts';
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
+import { GapDesk, type GapCardResult, type GapCloseResult, type OrgView } from './team/gap-desk.ts';
 import {
   ScoutingDesk, type CardResult, type FetchResult, type GithubResult, type MarketplaceResult, type RepoListResult, type ReviewResult,
   type ScoutingCloseResult, type StartScoutingResult,
 } from './team/scouting-desk.ts';
 import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type {
-  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
+  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
 } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
+export type { OrgView } from './team/gap-desk.ts';
 
 export interface RouterDeps {
   personas: Persona[];
@@ -67,12 +71,18 @@ export interface RouterDeps {
   /** `<repo>/Docs/Specs`, read for ticket key allocation. */
   specsDir: string;
   ticketPrefix: string;
-  /** Live team settings (`compactAt`, `ticketTurnCap`, `sweepHours`), read at each use; the flags are its defaults. */
+  /** Live team settings (`compactAt`, `ticketTurnCap`, `sweepHours`, `gapTurnsPerDay`), read at each use; the flags are its defaults. */
   settings: SettingsStore;
   /** Per-persona counters the AI Engineer reads. */
   stats: StatsStore;
   /** The AI Engineer's memory-cleanup and tuning cards. */
   aieCards: AieCardStore;
+  /** Detected gaps with their lifecycle and the per-day review-turn counter. */
+  gaps: GapStore;
+  /** HR's gap cards. */
+  gapCards: GapCardStore;
+  /** Debounce before a scheduled gap detection pass. Default 5000. */
+  gapDelayMs?: number;
   runDir: string;
   notesFile: string;
   repoRoot: string;
@@ -97,6 +107,7 @@ export class Router {
   private feedbackDesk: FeedbackDesk;
   private scoutingDesk: ScoutingDesk;
   private aieDesk: AieDesk;
+  private gapDesk: GapDesk;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
@@ -111,6 +122,7 @@ export class Router {
     this.feedbackDesk = new FeedbackDesk(host);
     this.scoutingDesk = new ScoutingDesk(host);
     this.aieDesk = new AieDesk(host);
+    this.gapDesk = new GapDesk(host, { delayMs: deps.gapDelayMs ?? 5000, queued: (channel) => this.inFlight.get(channel) ?? 0 });
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
@@ -299,6 +311,36 @@ export class Router {
   /** The knowledge-base files a rule may be promoted into. */
   knowledgeFiles(): string[] {
     return this.aieDesk.knowledgeFiles();
+  }
+
+  /** Runs a gap detection pass after the debounce delay (startup, and every event that may change a gap). */
+  scheduleGapReview(): void {
+    this.gapDesk.schedule();
+  }
+
+  /** Every team event, from the emitter: schedules gap detection and notices the end of HR's gap review. */
+  noteEvent(e: TeamEvent): void {
+    this.gapDesk.noteEvent(e);
+  }
+
+  /** HR's propose_gap. */
+  proposeGap(persona: string, channel: string, input: unknown): GapCardResult {
+    return this.gapDesk.propose(persona, channel, input);
+  }
+
+  /** HR's close_gap. */
+  closeGap(persona: string, channel: string, input: unknown): GapCloseResult {
+    return this.gapDesk.close(persona, channel, input);
+  }
+
+  /** The org chart and the current gaps, after a detection pass. */
+  org(): OrgView {
+    return this.gapDesk.org();
+  }
+
+  /** Every gap card, oldest first. */
+  gapCards(): GapCard[] {
+    return this.gapDesk.cards();
   }
 
   /** PM only; throws `Forbidden` otherwise. */

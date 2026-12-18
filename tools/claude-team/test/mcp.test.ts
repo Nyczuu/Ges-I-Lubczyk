@@ -73,8 +73,8 @@ test('config points at server with env', () => {
 });
 
 const ALL_TOOLS = [
-  'close_feedback', 'close_scouting', 'declare_files', 'fetch_source', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
-  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_stats',
+  'close_feedback', 'close_gap', 'close_scouting', 'declare_files', 'fetch_source', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
+  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_gap', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_stats',
   'record_review', 'request_approval', 'retitle_ticket', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
 ];
 
@@ -567,4 +567,29 @@ test('propose_memory says a merge\'s why is the reason for the merged rule', asy
     const items = String(tool.inputSchema.properties.items.description);
     assert.match(items, /A merge's why is the reason for the merged rule, written to follow "because" in the persona's prompt; put why the merge is needed in evidence\./);
   }, undefined, {}, { env: { TEAM_TOOLS: env.TEAM_TOOLS! } });
+});
+
+test('HR gap tools call the backend and state their limits', async () => {
+  const card = { gap: 'G-001', proposal: 'hire', role: 'Analyst', team: 'analytics', uses: [{ entry: 'alpha', reason: 'r' }], why: '0 members' };
+  await withServer(201, async (client, seen) => {
+    const tool: any = (await client.listTools()).tools.find((t) => t.name === 'propose_gap');
+    const described = `${tool.description} ${JSON.stringify(tool.inputSchema)}`;
+    for (const limit of ['300', '120', '200', '12']) assert.ok(described.includes(limit), limit);
+    const r: any = await client.callTool({ name: 'propose_gap', arguments: card });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Posted GC-001 for G-001; the developer decides.');
+    assert.equal(seen.url, '/internal/gaps/propose');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', card });
+  }, undefined, { card: { key: 'GC-001', gap: 'G-001' } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'propose_gap', arguments: card });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'why must contain the gap\'s measure 0');
+  }, undefined, { error: 'why must contain the gap\'s measure 0' });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'close_gap', arguments: { gap: 'G-002', reason: 'Covered by the globs' } });
+    assert.equal(r.content[0].text, 'Closed G-002 as not a gap.');
+    assert.equal(seen.url, '/internal/gaps/close');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', gap: 'G-002', reason: 'Covered by the globs' });
+  }, undefined, { ok: true });
 });

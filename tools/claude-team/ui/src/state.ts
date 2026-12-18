@@ -463,6 +463,10 @@ export function reduce(s: UiState, e: UiAction): UiState {
       };
     case 'aie':
       return { ...s, aieCards: { ...s.aieCards, [e.card.id]: e.card } };
+    // Not shown yet: the org chart and gap cards land with their UI.
+    case 'gap':
+    case 'org':
+      return s;
     case 'settings':
       return { ...s, settings: e.settings };
     case 'stats':

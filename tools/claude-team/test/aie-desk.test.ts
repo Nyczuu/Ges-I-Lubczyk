@@ -9,6 +9,8 @@ import { ChannelLog } from '../src/state/channels.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore, NotFound } from '../src/state/agreements.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
+import { GapCardStore } from '../src/state/gap-cards.ts';
+import { GapStore } from '../src/state/gaps.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
 import { FeedbackStore } from '../src/state/feedback.ts';
 import { ChangeLog } from '../src/state/changes.ts';
@@ -43,7 +45,7 @@ function setup() {
   const agreements = new AgreementStore(p.memoryDir);
   const changes = new ChangeLog(p.memoryDir);
   const aieCards = new AieCardStore(path.join(root, 'aie-cards.json'));
-  const settings = new SettingsStore(path.join(root, 'settings.json'), { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 });
+  const settings = new SettingsStore(path.join(root, 'settings.json'), { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 });
   const tickets = new TicketStore(p.ticketsFile);
   const events: TeamEvent[] = [];
   const router = new Router({
@@ -65,6 +67,7 @@ function setup() {
     },
     pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL',
     settings, stats: new StatsStore(path.join(root, 'stats.json')), aieCards,
+    gaps: new GapStore(path.join(root, 'gaps.json')), gapCards: new GapCardStore(path.join(root, 'gap-cards.json')),
     runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async (): Promise<RunResult> => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
@@ -108,7 +111,7 @@ test('read_stats returns the records, the settings and every persona\'s tunables
   const r = s.router.aieStats('marta', 'dm-marta');
   assert.ok(r.ok);
   if (!r.ok) return;
-  assert.deepEqual(r.settings, { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 });
+  assert.deepEqual(r.settings, { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 });
   assert.deepEqual(r.stats, []);
   const bartek = s.personas.find((p) => p.id === 'bartek')!;
   assert.deepEqual(r.personas.find((p) => p.id === 'bartek'), {

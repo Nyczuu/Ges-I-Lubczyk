@@ -1,0 +1,384 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadPersonas } from '../src/personas.ts';
+import { ChannelLog } from '../src/state/channels.ts';
+import { SessionMap } from '../src/state/sessions.ts';
+import { AgreementStore } from '../src/state/agreements.ts';
+import { AieCardStore } from '../src/state/aie-cards.ts';
+import { ApprovalStore } from '../src/state/approvals.ts';
+import { FeedbackStore } from '../src/state/feedback.ts';
+import { ChangeLog } from '../src/state/changes.ts';
+import { GapCardStore } from '../src/state/gap-cards.ts';
+import { GapStore } from '../src/state/gaps.ts';
+import { OfferStore } from '../src/state/offers.ts';
+import { ScoutingStore } from '../src/state/scouting.ts';
+import { SettingsStore } from '../src/state/settings.ts';
+import { SnapshotStore } from '../src/state/snapshots.ts';
+import { StatsStore } from '../src/state/stats.ts';
+import { statePaths } from '../src/state/paths.ts';
+import { TicketStore } from '../src/state/tickets.ts';
+import { Router } from '../src/router.ts';
+import type { RunOptions, RunResult } from '../src/claude/runner.ts';
+import type { GapCard, Persona, TeamEvent, Ticket } from '../src/types.ts';
+
+const REAL = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const TEAMS = 'teams:\n  - id: core\n    name: Core\n    lead: piotr\n  - id: analytics\n    name: Analytics\n';
+
+/** Every real persona in team `core`, so the only gaps are the empty Analytics team and the two unowned skills. */
+const inCore = (): Persona[] => REAL.map((p) => ({ ...structuredClone(p), team: 'core' }));
+
+function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gap-desk-'));
+  const p = statePaths(root);
+  fs.mkdirSync(p.runDir, { recursive: true });
+  const personasDir = path.join(root, 'personas');
+  fs.mkdirSync(personasDir, { recursive: true });
+  fs.writeFileSync(path.join(personasDir, 'teams.yml'), TEAMS);
+  for (const [name, description] of [['alpha', 'Alpha checks'], ['beta', 'Beta checks']]) {
+    fs.mkdirSync(path.join(root, '.claude', 'skills', name!), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'skills', name!, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\nBody.\n`);
+  }
+  const personas = o.personas ?? inCore();
+  const log = new ChannelLog(p.channelsDir);
+  const tickets = new TicketStore(p.ticketsFile);
+  const gaps = new GapStore(path.join(root, 'gaps.json'));
+  const gapCards = new GapCardStore(path.join(root, 'gap-cards.json'));
+  const events: TeamEvent[] = [];
+  const calls: RunOptions[] = [];
+  const router = new Router({
+    personas, log, sessions: new SessionMap(p.sessionsFile), agreements: new AgreementStore(p.memoryDir), approvals: new ApprovalStore(p.approvalsFile),
+    tickets, offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir),
+    scouting: new ScoutingStore({
+      sessions: path.join(root, 'sc', 'sessions.json'), cards: path.join(root, 'sc', 'cards.json'), skips: path.join(root, 'sc', 'skips.json'),
+      fetches: path.join(root, 'sc', 'fetches.json'), reviews: path.join(root, 'sc', 'reviews.json'),
+    }),
+    snapshots: new SnapshotStore(path.join(root, 'sc', 'snapshots.json')),
+    runner: () => Promise.reject(new Error('not used')), scoutCache: path.join(root, 'cache'),
+    git: { create: () => { throw new Error('not used'); }, openDraftPr: () => Promise.reject(new Error('not used')), knownKeys: () => [] },
+    pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL',
+    settings: new SettingsStore(path.join(root, 'settings.json'), { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: o.turnsPerDay ?? 3 }),
+    stats: new StatsStore(path.join(root, 'stats.json')), aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
+    gaps, gapCards, gapDelayMs: 0,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
+    run: async (opts: RunOptions): Promise<RunResult> => { calls.push(opts); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
+    bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
+    emit: (e) => events.push(e),
+  });
+  /** The gap-review turns run so far, with the channel each ran in. */
+  const reviews = () => calls.filter((c) => c.input.startsWith('[gap review]')).map((c) => ({
+    input: c.input, config: c.args[c.args.indexOf('--mcp-config') + 1]!,
+  }));
+  /** Lets the debounce timer fire and every queued turn finish. */
+  const settle = async () => { await sleep(20); await router.idle(); };
+  const idle = () => router.noteEvent({ type: 'status', persona: 'hania', channel: 'dm-hania', status: 'idle' });
+  const idOf = (key: string) => gaps.current().find((g) => g.key === key)!.id;
+  const addTeam = (id: string) => fs.appendFileSync(path.join(personasDir, 'teams.yml'), `  - id: ${id}\n    name: ${id.toUpperCase()}\n`);
+  return { router, log, tickets, gaps, gapCards, events, calls, reviews, settle, idle, idOf, addTeam, root, personas, personasDir };
+}
+
+test('a new gap wakes HR once, batched', async () => {
+  const s = setup();
+  s.router.scheduleGapReview();
+  await s.settle();
+  const r = s.reviews();
+  assert.equal(r.length, 1);
+  assert.ok(r[0]!.config.endsWith('hania-dm-hania.mcp.json'), r[0]!.config);
+  const input = r[0]!.input;
+  assert.match(input, /^\[gap review\]/);
+  assert.match(input, /G-001 \(empty-team\): Analytics has no members/);
+  assert.match(input, /G-002 \(skills-unowned\): 2 repo skills or agents are named by no persona/);
+  assert.match(input, /alpha: Alpha checks/);
+  assert.match(input, /beta: Beta checks/);
+  // The roster, in the same line format as every prompt's Team section.
+  assert.match(input, /- bartek: Bartek, Developer, Core/);
+  assert.ok(input.endsWith('Answer each gap with propose_gap or close_gap. Propose a specialist only when the data shows a repeated need; never propose cap, limit or compaction changes.'));
+  assert.ok(s.events.some((e) => e.type === 'org'));
+
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+});
+
+test('the review input carries escalated questions and overloaded tickets', async () => {
+  const personas = inCore();
+  personas.find((p) => p.id === 'bartek')!.traits.maxActiveTickets = 1;
+  const s = setup({ personas });
+  s.tickets.open({ key: 'GIL-001', title: 'One', openedBy: 'piotr', turnCap: 60 });
+  const t = s.tickets.addMember('gil-001', 'bartek');
+  for (let i = 1; i <= 3; i++) s.log.append({ channel: t.id, author: 'bartek', kind: 'team', type: 'question', to: 'you', text: `Question ${i}\nsecond line`, escalatedFrom: 'bartek' });
+  s.router.scheduleGapReview();
+  await s.settle();
+  const input = s.reviews()[0]!.input;
+  assert.match(input, /\(escalations\): 3 questions from Core escalated/);
+  assert.match(input, /Question 3 second line/);
+  assert.match(input, /\(overload\): Bartek is in 1 active tickets/);
+  assert.match(input, new RegExp(t.key));
+});
+
+test('events schedule a review', async () => {
+  const persona = REAL[0]!;
+  const events: TeamEvent[] = [
+    { type: 'persona', persona },
+    { type: 'ticket', ticket: { id: 'gil-001', key: 'GIL-001', title: 't', openedBy: 'piotr', at: '', status: 'open', members: ['piotr'], turnsUsed: 0, turnCap: 60 } },
+    { type: 'message', message: { id: 'm', channel: 'gil-001', author: 'bartek', kind: 'team', text: 'q', at: new Date().toISOString(), escalatedFrom: 'bartek' } },
+  ];
+  for (const e of events) {
+    const s = setup();
+    s.router.noteEvent(e);
+    await s.settle();
+    assert.equal(s.reviews().length, 1, e.type);
+  }
+  const quiet: TeamEvent[] = [
+    { type: 'status', persona: 'bartek', channel: 'dm-bartek', status: 'idle' },
+    { type: 'message', message: { id: 'm', channel: 'dm-bartek', author: 'bartek', kind: 'text', text: 'hi', at: new Date().toISOString() } },
+    { type: 'org' },
+  ];
+  for (const e of quiet) {
+    const s = setup();
+    s.router.noteEvent(e);
+    await s.settle();
+    assert.equal(s.reviews().length, 0, e.type);
+  }
+});
+
+test('a ticket event schedules a pass only when the ticket is new or its status or members changed', async (t) => {
+  const s = setup();
+  const passes = t.mock.method(s.gaps, 'reconcile');
+  const ticket = { id: 'gil-001', key: 'GIL-001', title: 't', openedBy: 'piotr', at: '', status: 'open' as Ticket['status'], members: ['piotr'], turnsUsed: 0, turnCap: 60 };
+  const note = async (o: Partial<typeof ticket>) => { s.router.noteEvent({ type: 'ticket', ticket: { ...ticket, ...o } }); await s.settle(); };
+  await note({});
+  assert.equal(passes.mock.callCount(), 1);
+  await note({ turnsUsed: 1 });
+  assert.equal(passes.mock.callCount(), 1);
+  await note({ status: 'held' });
+  assert.equal(passes.mock.callCount(), 2);
+  await note({ status: 'held', members: ['piotr', 'bartek'] });
+  assert.equal(passes.mock.callCount(), 3);
+});
+
+test('daily cap', async () => {
+  const one = setup({ turnsPerDay: 1 });
+  one.router.scheduleGapReview();
+  await one.settle();
+  assert.equal(one.reviews().length, 1);
+  one.idle();
+  one.addTeam('ops');
+  one.router.scheduleGapReview();
+  await one.settle();
+  assert.equal(one.reviews().length, 1);
+  assert.equal(one.gaps.current().find((g) => g.key === 'empty-team:ops')?.status, 'open');
+
+  const none = setup({ turnsPerDay: 0 });
+  none.router.scheduleGapReview();
+  await none.settle();
+  assert.equal(none.reviews().length, 0);
+  assert.deepEqual(none.router.org().gaps.map((g) => g.key), ['empty-team:analytics', 'skills-unowned']);
+  await none.settle();
+  assert.equal(none.reviews().length, 0);
+});
+
+test('one review in flight', async () => {
+  const s = setup();
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+  // HR's gap turn has not ended (no idle event yet): a new gap waits.
+  s.addTeam('ops');
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 2);
+  const second = s.reviews()[1]!.input;
+  for (const id of ['G-001', 'G-002', 'G-003']) assert.ok(second.includes(id), id);
+
+  // Unanswered gaps are offered at most twice: G-001 and G-002 are done, G-003 gets its second offer.
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 3);
+  const third = s.reviews()[2]!.input;
+  assert.ok(third.includes('G-003'));
+  assert.ok(!third.includes('G-001') && !third.includes('G-002'));
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 3);
+});
+
+test('an idle event while another HR turn is still queued keeps the review in flight', async () => {
+  const s = setup();
+  s.router.scheduleGapReview();
+  await s.settle();
+  // The developer talks to Hania; that turn's own idle must not end the gap review early.
+  s.addTeam('ops');
+  s.router.send('dm-hania', 'hello');
+  s.router.send('dm-hania', 'again');
+  // Simulates the first of the two queued turns finishing while the second is still queued.
+  s.router.noteEvent({ type: 'status', persona: 'hania', channel: 'dm-hania', status: 'idle' });
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+  s.idle();
+  await s.settle();
+  assert.equal(s.reviews().length, 2);
+});
+
+test('no HR, no turn', async () => {
+  const s = setup({ personas: inCore().filter((p) => p.role !== 'HR') });
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.calls.length, 0);
+  assert.ok(s.router.org().gaps.length > 0);
+});
+
+test('org lists teams with members, the persona with no team, the gaps and a teams.yml warning once', async (t) => {
+  const personas = inCore();
+  delete personas.find((p) => p.id === 'ada')!.team;
+  personas.find((p) => p.id === 'ola')!.team = 'nope';
+  const s = setup({ personas, turnsPerDay: 0 });
+  const view = s.router.org();
+  assert.deepEqual(view.teams.map((x) => x.id), ['core', 'analytics']);
+  assert.equal(view.teams[0]!.lead, 'piotr');
+  assert.ok(view.teams[0]!.members.includes('bartek'));
+  assert.deepEqual(view.teams[1]!.members, []);
+  assert.deepEqual(view.noTeam.sort(), ['ada', 'ola']);
+  assert.ok(view.gaps.some((g) => g.key === 'no-team:ada'));
+  assert.equal(view.warning, undefined);
+
+  const errors = t.mock.method(console, 'error', () => {});
+  fs.writeFileSync(path.join(s.personasDir, 'teams.yml'), 'teams: [unclosed');
+  const bad = s.router.org();
+  assert.match(bad.warning!, /teams\.yml is not valid YAML/);
+  assert.deepEqual(bad.teams, []);
+  s.router.org();
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(String(errors.mock.calls[0]!.arguments[0]), /^claude-team: teams\.yml is not valid YAML/);
+});
+
+const HIRE = { gap: 'G-001', proposal: 'hire', role: 'Analyst', team: 'analytics', specialty: 'Product analytics', uses: [{ entry: 'alpha', reason: 'Checks the funnels' }], why: 'Analytics has 0 members' };
+
+test('propose_gap validates', () => {
+  const personas = inCore();
+  delete personas.find((p) => p.id === 'ada')!.team;
+  const s = setup({ personas, turnsPerDay: 0 });
+  s.router.org();
+  const empty = s.idOf('empty-team:analytics');
+  const skills = s.idOf('skills-unowned');
+  const noTeam = s.idOf('no-team:ada');
+  const hire = { ...HIRE, gap: empty };
+  const bad = (input: unknown, persona = 'hania', channel = 'dm-hania') => {
+    const r = s.router.proposeGap(persona, channel, input);
+    assert.equal(r.ok, false, JSON.stringify(input));
+    return r as { ok: false; status: number; error: string };
+  };
+
+  // Only the HR persona, from its own direct channel.
+  assert.equal(bad(hire, 'bartek', 'dm-bartek').status, 403);
+  assert.equal(bad(hire, 'hania', 'dm-bartek').status, 403);
+  assert.equal(bad(hire, 'hania', 'gil-001').status, 403);
+
+  const status400 = (input: unknown, error?: RegExp) => {
+    const r = bad(input);
+    assert.equal(r.status, 400, JSON.stringify(input));
+    if (error) assert.match(r.error, error);
+  };
+  status400({ ...hire, gap: 'G-999' }, /unknown gap/);
+  status400({ ...hire, gap: noTeam, why: 'Ada is in 0 teams' }, /does not wake/);
+  status400({ ...hire, proposal: 'fire' }, /proposal/);
+  status400({ ...hire, team: 'nope' }, /team/);
+  status400({ ...hire, team: undefined }, /team/);
+  status400({ ...hire, proposal: 'retrain', persona: 'nobody', role: 'Developer', team: undefined }, /persona/);
+  status400({ ...hire, proposal: 'retrain', persona: 'bartek', role: 'QA', team: undefined }, /role/);
+  status400({ ...hire, proposal: 'retrain', persona: 'bartek', role: 'Developer', team: 'analytics' }, /team/);
+  status400({ ...hire, gap: skills, why: 'Two skills have no owner' }, /measure/);
+  status400({ ...hire, gap: skills, why: '12 skills have no owner' }, /measure/);
+  status400({ ...hire, why: 'x'.repeat(301) });
+  status400({ ...hire, why: 'Analytics has 0 members\nsecond line' });
+  status400({ ...hire, why: '' });
+  status400({ ...hire, specialty: 'x'.repeat(121) });
+  status400({ ...hire, specialty: 'a\nb' });
+  status400({ ...hire, role: '' });
+  status400({ ...hire, uses: Array.from({ length: 13 }, (_, i) => ({ entry: `e${i}`, reason: 'r' })) });
+  status400({ ...hire, uses: [{ entry: 'x'.repeat(201), reason: 'r' }] });
+  status400({ ...hire, uses: [{ entry: 'alpha', reason: 'r' }, { entry: 'alpha', reason: 's' }] }, /duplicate/);
+  status400({ ...hire, uses: [{ entry: 'alpha', reason: 'a\nb' }] });
+  status400({ ...hire, uses: [{ entry: 'alpha', reason: 'r', extra: 1 }] });
+  status400({ ...hire, uses: 'alpha' });
+  status400({ ...hire, extra: 1 }, /unknown field/);
+  status400('not an object');
+
+  // A dismissed gap is no longer open to a card.
+  assert.ok(s.router.closeGap('hania', 'dm-hania', { gap: skills, reason: 'Covered by the globs' }).ok);
+  status400({ ...hire, gap: skills, why: '2 skills have no owner' }, /dismissed/);
+
+  // Valid shapes.
+  assert.ok(s.router.proposeGap('hania', 'dm-hania', hire).ok);
+  assert.ok(s.router.proposeGap('hania', 'dm-hania', { ...hire, uses: [] }).ok);
+  const retrain = s.router.proposeGap('hania', 'dm-hania', { gap: empty, proposal: 'retrain', persona: 'bartek', role: 'Developer', specialty: 'Analytics too', uses: [{ entry: 'beta', reason: 'r' }], why: '0 analysts today' });
+  assert.ok(retrain.ok, JSON.stringify(retrain));
+  assert.equal((retrain as { card: GapCard }).card.team, 'core');
+});
+
+test('propose_gap posts', () => {
+  const s = setup({ turnsPerDay: 0 });
+  s.router.org();
+  const r = s.router.proposeGap('hania', 'dm-hania', HIRE);
+  assert.ok(r.ok, JSON.stringify(r));
+  const card = (r as { card: GapCard }).card;
+  assert.equal(card.key, 'GC-001');
+  assert.deepEqual(
+    { gap: card.gap, by: card.by, channel: card.channel, proposal: card.proposal, role: card.role, team: card.team, specialty: card.specialty, uses: card.uses, why: card.why, status: card.status },
+    { gap: 'G-001', by: 'hania', channel: 'dm-hania', proposal: 'hire', role: 'Analyst', team: 'analytics', specialty: 'Product analytics', uses: HIRE.uses, why: HIRE.why, status: 'pending' },
+  );
+  assert.deepEqual(s.gapCards.get(card.id), card);
+  const msg = s.log.list('dm-hania').at(-1)!;
+  assert.deepEqual({ kind: msg.kind, author: msg.author, gapCardId: msg.gapCardId, text: msg.text }, { kind: 'gap', author: 'hania', gapCardId: card.id, text: 'Gap G-001: hire Analyst for Analytics' });
+  const cardEvent = s.events.findIndex((e) => e.type === 'gap' && e.card.id === card.id);
+  const msgEvent = s.events.findIndex((e) => e.type === 'message' && e.message.id === msg.id);
+  assert.ok(cardEvent >= 0 && cardEvent < msgEvent, 'the card is emitted before its message');
+  assert.equal(s.gaps.get('G-001')!.status, 'proposed');
+  assert.equal(s.gaps.get('G-001')!.cardId, card.id);
+
+  // A second card for the same gap supersedes the first.
+  const again = s.router.proposeGap('hania', 'dm-hania', { ...HIRE, specialty: 'Marketing analytics' });
+  assert.ok(again.ok);
+  const second = (again as { card: GapCard }).card;
+  assert.equal(second.key, 'GC-002');
+  assert.equal(s.gapCards.get(card.id)!.status, 'superseded');
+  assert.ok(s.events.some((e) => e.type === 'gap' && e.card.id === card.id && e.card.status === 'superseded'));
+  assert.equal(s.gaps.get('G-001')!.cardId, second.id);
+  assert.deepEqual(s.router.gapCards().map((c) => c.id), [card.id, second.id]);
+});
+
+test('close_gap dismisses', () => {
+  const s = setup({ turnsPerDay: 0 });
+  s.router.org();
+  const proposed = s.router.proposeGap('hania', 'dm-hania', HIRE) as { ok: true; card: GapCard };
+  assert.equal(s.router.closeGap('bartek', 'dm-bartek', { gap: 'G-001', reason: 'r' }).ok, false);
+  const bad = (input: unknown) => {
+    const r = s.router.closeGap('hania', 'dm-hania', input) as { ok: false; status: number };
+    assert.equal(r.ok, false, JSON.stringify(input));
+    assert.equal(r.status, 400, JSON.stringify(input));
+  };
+  bad({ gap: 'G-001', reason: '' });
+  bad({ gap: 'G-001', reason: 'x'.repeat(301) });
+  bad({ gap: 'G-001', reason: 'a\nb' });
+  bad({ gap: 'G-999', reason: 'r' });
+  bad({ gap: 'G-001', reason: 'r', extra: 1 });
+
+  assert.deepEqual(s.router.closeGap('hania', 'dm-hania', { gap: 'G-001', reason: 'Analytics is planned for later' }), { ok: true });
+  const g = s.gaps.get('G-001')!;
+  assert.equal(g.status, 'dismissed');
+  assert.equal(g.reason, 'Analytics is planned for later');
+  const msg = s.log.list('dm-hania').at(-1)!;
+  assert.deepEqual({ author: msg.author, kind: msg.kind, text: msg.text }, { author: 'system', kind: 'status', text: 'No gap G-001: Analytics is planned for later' });
+  // Its pending card closes with it.
+  assert.equal(s.gapCards.get(proposed.card.id)!.status, 'dismissed');
+  bad({ gap: 'G-001', reason: 'again' });
+});

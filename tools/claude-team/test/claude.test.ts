@@ -277,3 +277,13 @@ test('add-dir lists read-only folders before the variadic allowedTools', () => {
   assert.ok(i < args.indexOf('--allowedTools'));
   assert.equal(args[i + 3]!.startsWith('--'), true);
 });
+
+test('gap tools go to HR only, by exact role', () => {
+  const t = (tool: string) => `mcp__team__${tool}`;
+  const hr = teamTools({ ...persona, role: 'HR' });
+  for (const tool of ['propose_gap', 'close_gap']) assert.ok(hr.includes(t(tool)), tool);
+  assert.equal(new Set(hr).size, hr.length);
+  for (const role of ['PM', 'PO', 'TechLead', 'Architect', 'Developer', 'QA', 'R&D', 'AI Engineer', 'hr', 'HR Lead']) {
+    for (const tool of ['propose_gap', 'close_gap']) assert.ok(!teamTools({ ...persona, role }).includes(t(tool)), `${role} ${tool}`);
+  }
+});

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { SettingsStore, overrideNotes, watchSettings } from '../src/state/settings.ts';
 import type { TeamEvent } from '../src/types.ts';
 
-const defaults = { compactAt: 0.8, ticketTurnCap: 60, sweepHours: 24 };
+const defaults = { compactAt: 0.8, ticketTurnCap: 60, sweepHours: 24, gapTurnsPerDay: 3 };
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'set-')), 'settings.json');
 
 test('defaults apply when there is no file', () => {
@@ -32,7 +32,7 @@ test('set persists, returns the new settings, and a new store sees it', () => {
   const s = new SettingsStore(f, defaults);
   assert.deepEqual(s.set('ticketTurnCap', 120), { ...defaults, ticketTurnCap: 120 });
   s.set('sweepHours', 0);
-  assert.deepEqual(new SettingsStore(f, defaults).get(), { compactAt: 0.8, ticketTurnCap: 120, sweepHours: 0 });
+  assert.deepEqual(new SettingsStore(f, defaults).get(), { compactAt: 0.8, ticketTurnCap: 120, sweepHours: 0, gapTurnsPerDay: 3 });
 });
 
 test('onChange listeners hear each successful set, not a refused one', () => {
@@ -104,7 +104,7 @@ test('watchSettings starts the sweep at sweepHours, restarts it only when sweepH
   assert.deepEqual(started, [24, 6]);
   assert.deepEqual(events, [
     { type: 'settings', settings: { ...defaults, compactAt: 0.7 } },
-    { type: 'settings', settings: { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 6 } },
+    { type: 'settings', settings: { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 6, gapTurnsPerDay: 3 } },
   ]);
   stop();
   assert.deepEqual(stopped, [24, 6]);
@@ -120,8 +120,8 @@ test('only keys explicitly set are persisted; the others keep following the defa
   const f = file();
   new SettingsStore(f, defaults).set('compactAt', 0.6);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { compactAt: 0.6 });
-  const other = { compactAt: 0.7, ticketTurnCap: 90, sweepHours: 3 };
-  assert.deepEqual(new SettingsStore(f, other).get(), { compactAt: 0.6, ticketTurnCap: 90, sweepHours: 3 });
+  const other = { compactAt: 0.7, ticketTurnCap: 90, sweepHours: 3, gapTurnsPerDay: 5 };
+  assert.deepEqual(new SettingsStore(f, other).get(), { compactAt: 0.6, ticketTurnCap: 90, sweepHours: 3, gapTurnsPerDay: 5 });
 });
 
 test('watchSettings: sweepHours going to 0 stops the sweep and starts nothing; a sweep off at start starts nothing', () => {
@@ -208,10 +208,23 @@ test('get falls back to the defaults on a read or parse failure, logging once, a
 
 test('overrideNotes names each persisted value that differs from its flag', () => {
   const f = file();
-  fs.writeFileSync(f, '{"compactAt":0.8,"ticketTurnCap":120,"sweepHours":24}');
-  assert.deepEqual(overrideNotes(new SettingsStore(f, { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 24 })), [
+  fs.writeFileSync(f, '{"compactAt":0.8,"ticketTurnCap":120,"sweepHours":24,"gapTurnsPerDay":1}');
+  assert.deepEqual(overrideNotes(new SettingsStore(f, { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 24, gapTurnsPerDay: 3 })), [
     'settings.json overrides --compact-at (0.8 instead of 0.7)',
     'settings.json overrides --ticket-turn-cap (120 instead of 60)',
+    'settings.json overrides --gap-turns-per-day (1 instead of 3)',
   ]);
   assert.deepEqual(overrideNotes(new SettingsStore(file(), defaults)), []);
+});
+
+test('gapTurnsPerDay: an integer 0-20 that defaults from its flag', () => {
+  const s = new SettingsStore(file(), defaults);
+  assert.equal(s.get().gapTurnsPerDay, 3);
+  assert.equal(s.set('gapTurnsPerDay', 0).gapTurnsPerDay, 0);
+  assert.equal(s.set('gapTurnsPerDay', 20).gapTurnsPerDay, 20);
+  assert.throws(() => s.set('gapTurnsPerDay', 21), /gapTurnsPerDay must be an integer between 0 and 20/);
+  assert.throws(() => s.set('gapTurnsPerDay', 1.5));
+  assert.throws(() => s.set('gapTurnsPerDay', -1));
+  assert.equal(s.get().gapTurnsPerDay, 20);
+  assert.equal(new SettingsStore(file(), { ...defaults, gapTurnsPerDay: 7 }).get().gapTurnsPerDay, 7);
 });

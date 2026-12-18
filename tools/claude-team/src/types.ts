@@ -19,7 +19,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie' | 'gap';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -38,6 +38,7 @@ export interface Message {
   proposalId?: string;         // kind 'feedback': ChangeProposal id
   cardId?: string;             // kind 'scouting': SuggestionCard id
   aieCardId?: string;          // kind 'aie': AieCard id
+  gapCardId?: string;          // kind 'gap': GapCard id
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -95,6 +96,8 @@ export type TeamEvent =
   | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal }
   | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
   | { type: 'aie'; card: AieCard }
+  | { type: 'gap'; card: GapCard }
+  | { type: 'org' }
   | { type: 'settings'; settings: TeamSettings };
 export interface SkillEntry {
   name: string;            // what a persona puts in `uses`: '<skill>' for repo, '<plugin>:<skill>' for plugins
@@ -177,7 +180,7 @@ export interface SuggestionCard {
 export interface SkipRecord { persona: string; uses: string; at: string }
 
 /** Team-wide numbers the AI Engineer may tune. */
-export interface TeamSettings { compactAt: number; ticketTurnCap: number; sweepHours: number }
+export interface TeamSettings { compactAt: number; ticketTurnCap: number; sweepHours: number; gapTurnsPerDay: number }
 export type AieItemStatus = 'pending' | 'applied' | 'skipped';
 export type MemoryItem =
   | { id: string; action: 'merge'; agreements: string[]; rule: string; why: string; status: AieItemStatus }
@@ -213,4 +216,22 @@ export interface GapRecord {
   id: string; key: string; kind: GapKind; measure: number; detail: string; team?: string; persona?: string; wakes: boolean;
   firstSeen: string; status: 'open' | 'proposed' | 'dismissed' | 'resolved';
   offers: number; dismissedAt?: string; dismissedMeasure?: number; reason?: string; cardId?: string;
+}
+
+/** HR's answer to a gap: hire a new persona or retrain an existing one. */
+export interface GapCard {
+  id: string;
+  key: string;                      // 'GC-001'
+  gap: string;                      // the GapRecord id, 'G-001'
+  by: string; channel: string;      // the HR persona and its dm channel
+  proposal: 'hire' | 'retrain';
+  role: string;
+  team: string;                     // hire: the new persona's team; retrain: the persona's own team ('' when it has none)
+  specialty?: string;
+  persona?: string;                 // retrain only
+  uses: { entry: string; reason: string }[];
+  why: string;                      // single line, contains the gap's measure
+  status: 'pending' | 'recruited' | 'applied' | 'dismissed' | 'superseded';
+  offerGroup?: string;              // recruit: the OfferGroup it led to
+  at: string;
 }

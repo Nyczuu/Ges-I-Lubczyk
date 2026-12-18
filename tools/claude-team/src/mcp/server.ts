@@ -296,6 +296,44 @@ if (offered('close_feedback')) server.registerTool(
   },
 );
 
+// ---- gap review: HR ----
+
+// Permissive on purpose: the backend validates the card and its error text is what HR needs to fix it.
+if (offered('propose_gap')) server.registerTool(
+  'propose_gap',
+  {
+    description: 'Answer one gap from a [gap review] with a card for the developer: hire a new persona, or retrain an existing one (new specialty and uses). A new card for the same gap replaces the previous one.',
+    inputSchema: {
+      gap: short.describe('The gap id, e.g. G-001.'),
+      proposal: z.enum(['hire', 'retrain']),
+      role: z.string().describe('The role (single line, at most 30 characters). For retrain, the persona\'s current role.'),
+      team: z.string().describe('hire: the new persona\'s team id from teams.yml (required). retrain: omit; the persona keeps its team.').optional(),
+      specialty: z.string().describe('One line, at most 120 characters.').optional(),
+      persona: z.string().describe('retrain only: the id of the persona to retrain.').optional(),
+      uses: z.array(z.object({ entry: z.string(), reason: z.string() }).passthrough()).describe('0-12 suggested uses entries (skills/agents/docs by name or path), each with a one-line reason; entry and reason single lines of at most 200 characters, no duplicate entries.'),
+      why: z.string().describe('Single line, at most 300 characters; must contain the gap\'s measure (the number in its detail).'),
+    },
+  },
+  async (card) => {
+    const r = await callBackend('/internal/gaps/propose', { method: 'POST', body: { persona, channel, card } });
+    if (!r.ok) return r.result;
+    return text(`Posted ${r.json?.card?.key} for ${r.json?.card?.gap}; the developer decides.`);
+  },
+);
+
+if (offered('close_gap')) server.registerTool(
+  'close_gap',
+  {
+    description: 'Answer one gap from a [gap review] as not a real gap. Say why in one line (at most 300 characters); the developer sees it and the gap is dismissed.',
+    inputSchema: { gap: short.describe('The gap id, e.g. G-001.'), reason: field },
+  },
+  async ({ gap, reason }) => {
+    const r = await callBackend('/internal/gaps/close', { method: 'POST', body: { persona, channel, gap, reason } });
+    if (!r.ok) return r.result;
+    return text(`Closed ${gap} as not a gap.`);
+  },
+);
+
 // ---- skill scouting: HR ----
 
 // Permissive on purpose: the backend validates each item and its error text is what HR needs to fix the card.

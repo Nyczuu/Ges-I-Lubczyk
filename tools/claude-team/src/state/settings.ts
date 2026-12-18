@@ -8,6 +8,7 @@ export const SETTING_RANGES: Record<keyof TeamSettings, { min: number; max: numb
   compactAt: { min: 0.5, max: 0.9, integer: false },
   ticketTurnCap: { min: 10, max: 500, integer: true },
   sweepHours: { min: 0, max: 168, integer: true },
+  gapTurnsPerDay: { min: 0, max: 20, integer: true },
 };
 
 const inRange = (key: keyof TeamSettings, v: number): boolean => {
@@ -113,7 +114,9 @@ export class SettingsStore {
   }
 }
 
-const FLAGS: Record<keyof TeamSettings, string> = { compactAt: 'compact-at', ticketTurnCap: 'ticket-turn-cap', sweepHours: 'sweep-hours' };
+const FLAGS: Record<keyof TeamSettings, string> = {
+  compactAt: 'compact-at', ticketTurnCap: 'ticket-turn-cap', sweepHours: 'sweep-hours', gapTurnsPerDay: 'gap-turns-per-day',
+};
 
 /** One line for each persisted value that differs from its command-line flag, logged at startup. */
 export function overrideNotes(store: SettingsStore): string[] {

@@ -17,6 +17,8 @@ import { AgreementStore } from './state/agreements.ts';
 import { AieCardStore } from './state/aie-cards.ts';
 import { ApprovalStore } from './state/approvals.ts';
 import { FeedbackStore } from './state/feedback.ts';
+import { GapCardStore } from './state/gap-cards.ts';
+import { GapStore } from './state/gaps.ts';
 import { OfferStore } from './state/offers.ts';
 import { ScoutingStore } from './state/scouting.ts';
 import { SnapshotStore } from './state/snapshots.ts';
@@ -51,6 +53,7 @@ const { values } = parseArgs({
     'scout-cache': { type: 'string' },
     'scout-max-kb': { type: 'string', default: '20000' },
     'sweep-hours': { type: 'string', default: '0' },
+    'gap-turns-per-day': { type: 'string', default: '3' },
     'scout-topics': { type: 'string', default: 'claude-code-plugin,claude-code-skills,claude-skills' },
   },
 });
@@ -74,6 +77,7 @@ if (compactAt < 0.5 || compactAt > 0.9) {
 const ticketTurnCap = num('ticket-turn-cap', values['ticket-turn-cap']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const scoutMaxKb = num('scout-max-kb', values['scout-max-kb']!, (n) => Number.isInteger(n) && n > 0, 'a positive integer');
 const sweepHours = num('sweep-hours', values['sweep-hours']!, (n) => n >= 0, 'a number of hours, 0 or more');
+const gapTurnsPerDay = num('gap-turns-per-day', values['gap-turns-per-day']!, (n) => Number.isInteger(n) && n >= 0 && n <= 20, 'an integer from 0 to 20');
 const scoutTopics = values['scout-topics']!.split(',').map((t) => t.trim()).filter((t) => t !== '');
 
 function resolveRepo(): string {
@@ -143,12 +147,14 @@ let api = '';
 
 const changes = new ChangeLog(paths.memoryDir);
 // The flags are the defaults; a value the AI Engineer's tuning card applied overrides them, live.
-const settings = new SettingsStore(path.join(stateRoot, 'settings.json'), { compactAt, ticketTurnCap, sweepHours });
+const settings = new SettingsStore(path.join(stateRoot, 'settings.json'), { compactAt, ticketTurnCap, sweepHours, gapTurnsPerDay });
 for (const note of overrideNotes(settings)) console.error(`claude-team: ${note}`);
 const stats = new StatsStore(path.join(stateRoot, 'stats.json'));
 const aieCards = new AieCardStore(path.join(stateRoot, 'aie-cards.json'));
+const gaps = new GapStore(path.join(stateRoot, 'gaps.json'));
+const gapCards = new GapCardStore(path.join(stateRoot, 'gap-cards.json'));
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,
@@ -167,6 +173,8 @@ const router = new Router({
   turnTimeoutMs: Math.round(turnTimeoutMin * 60000),
   emit,
 });
+// Gap detection follows every event that may change a gap, and the end of HR's gap review.
+emitter.on('event', (e: TeamEvent) => router.noteEvent(e));
 
 const runs = new RunStore(values['runs-dir'] ? path.resolve(values['runs-dir']) : path.join(os.homedir(), '.northmill-harness', 'runs'));
 const server = createServer({ token, internalToken, personas, log, agreements, approvals, router, tickets, runs, changes, personasDir, uiDir, emitter, settings, stats });
@@ -179,6 +187,8 @@ server.listen(port, '127.0.0.1', () => {
   api = `http://127.0.0.1:${bound}`;
   console.log(`claude-team: ${api}`);
   console.log(`claude-team: base ${base}`);
+  // At startup: the first pass, once the API a review turn's MCP server calls is known.
+  router.scheduleGapReview();
 });
 
 // Star snapshots for growth, every `sweepHours` (the --sweep-hours flag unless tuned); off at 0. A change restarts it.

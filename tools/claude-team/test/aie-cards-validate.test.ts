@@ -15,7 +15,7 @@ const agreement = (id: string, o: Partial<Agreement> = {}): Agreement => ({
 });
 const accepted = [agreement('a1'), agreement('a2'), agreement('a3'), agreement('a4')];
 const memCtx = { persona: bartek, accepted, kbFiles: KB };
-const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0 };
+const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 };
 const tunCtx = { settings: SETTINGS, personas };
 
 const refusesMemory = (items: unknown, message: RegExp | string) =>

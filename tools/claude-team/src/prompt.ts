@@ -115,14 +115,16 @@ const AI_ENGINEER_PROTOCOL =
   + 'When re-asks are high, consider the persona\'s compact_focus before the threshold. '
   + 'Propose nothing the stats or the agreements do not support, and never describe a persona with adjectives. Put the numbers you used in evidence.';
 
+/** One roster line: `- id: Name, Role, Team (specialty)`, with ` (you)` when `self` is that persona. */
+export function rosterLine(x: Persona, teams: Team[], self?: string): string {
+  const teamName = x.team ? teams.find((t) => t.id === x.team)?.name ?? x.team : undefined;
+  return `- ${x.id}: ${x.name}, ${x.role}${teamName ? `, ${teamName}` : ''}${x.specialty ? ` (${x.specialty})` : ''}${x.id === self ? ' (you)' : ''}`;
+}
+
 /** One line per loaded persona (yourself marked), plus the ticket's members in a ticket prompt. */
 function team(p: Persona, roster: Persona[], teams: Team[], group?: { key: string; members: string[] }): string {
-  const line = (x: Persona) => {
-    const teamName = x.team ? teams.find((t) => t.id === x.team)?.name ?? x.team : undefined;
-    return `- ${x.id}: ${x.name}, ${x.role}${teamName ? `, ${teamName}` : ''}${x.specialty ? ` (${x.specialty})` : ''}${x.id === p.id ? ' (you)' : ''}`;
-  };
   return [
-    ...roster.map(line),
+    ...roster.map((x) => rosterLine(x, teams, p.id)),
     ...(group ? [`Members of ${group.key}: ${group.members.join(', ')}`] : []),
   ].join('\n');
 }
