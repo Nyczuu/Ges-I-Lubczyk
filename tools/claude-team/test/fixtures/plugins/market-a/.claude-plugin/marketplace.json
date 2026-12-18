@@ -1,0 +1,8 @@
+{
+  "name": "alpha",
+  "plugins": [
+    { "name": "sec-scan", "description": "Security\n  scanner for   code.", "category": "security", "source": "./plugins/sec-scan" },
+    { "name": "api-docs", "description": "Generates API docs.", "category": "docs", "source": { "source": "github", "repo": "acme/api-docs" } },
+    { "name": "x; rm -rf ~", "description": "evil", "source": "./evil" }
+  ]
+}

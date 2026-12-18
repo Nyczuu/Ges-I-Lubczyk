@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Claude team messenger, mockup</title>
+<style>body{margin:0;background:#262729;color:#d1d0c5;font-family:'Lexend Deca',system-ui,sans-serif;padding:32px}
+section{max-width:1180px;margin:0 auto 40px} h1,h2{font-weight:400} h2{font-size:15px;color:#9a9b9d}
+.note{max-width:1180px;margin:0 auto 24px;color:#9a9b9d;font-size:13px}
+.cards>.card{min-width:0}</style>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Lexend+Deca:wght@300;400;500;600&family=Roboto+Mono:wght@400;500&display=swap');
+.mt{--bg:#323437;--alt:#2c2e31;--sub:#646669;--txt:#d1d0c5;--main:#e2b714;--err:#ca4754;
+  background:var(--bg);color:var(--txt);font-family:'Lexend Deca',system-ui,sans-serif;font-weight:300;
+  border-radius:10px;height:480px;display:flex;font-size:14px;line-height:1.55;overflow:hidden}
+.mt svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mt .ic{color:var(--sub);display:grid;place-items:center;width:34px;height:34px;border-radius:8px;position:relative}
+.mt .ic.on{color:var(--txt)}
+.mt .dot{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--main)}
+.mt .mono{font-family:'Roboto Mono',monospace;font-size:11px;color:var(--sub)}
+.mt .col{display:flex;flex-direction:column;gap:18px}
+.mt .m .who{font-weight:500;font-size:13px}
+.mt .m .role{color:var(--sub);font-size:12px;margin-left:6px}
+.mt .m .type{display:inline-flex;align-items:center;gap:4px;color:var(--sub);font-size:12px;margin-left:8px}
+.mt .m .type svg{width:13px;height:13px}
+.mt .m .type.y{color:var(--main)}
+.mt .m .body{margin-top:2px}
+.mt .ask{margin-top:10px;padding-left:12px;border-left:2px solid var(--main)}
+.mt .btns{display:flex;gap:8px;margin-top:10px}
+.mt .b{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:400;background:var(--alt);color:var(--txt)}
+.mt .b svg{width:15px;height:15px}
+.mt .b.p{background:var(--main);color:var(--bg);font-weight:500}
+.mt .b.g{background:none;color:var(--sub)}
+.mt .me{color:var(--sub)}
+.mt .me .who{color:var(--sub)}
+.mt .cmp{display:flex;align-items:center;gap:10px;color:var(--sub)}
+.mt .caret{width:2px;height:18px;background:var(--main);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.mt .hint{margin-left:auto}
+.mt kbd{font-family:'Roboto Mono',monospace;font-size:10px;background:var(--alt);color:var(--sub);padding:1px 5px;border-radius:4px}
+
+/* C1 focus: top icon bar, one centred column */
+.f{flex-direction:column;padding:16px 26px}
+.f .top{display:flex;align-items:center;gap:4px}
+.f .logo{display:flex;align-items:center;gap:8px;font-weight:500;font-size:17px;margin-right:14px}
+.f .logo svg{color:var(--main);width:22px;height:22px}
+.f .sw{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}
+.f .sw b{color:var(--txt);font-weight:400}
+.f .center{flex:1;width:100%;max-width:520px;margin:22px auto 0;display:flex;flex-direction:column;justify-content:space-between}
+
+/* C2 rail: icon rail + quiet channel list */
+.r .rail{width:56px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 0}
+.r .rail .logo{color:var(--main);margin-bottom:14px}
+.r .rail .logo svg{width:22px;height:22px}
+.r .rail .ic:last-child{margin-top:auto}
+.r .list{width:170px;padding:18px 8px 18px 4px;font-size:13px}
+.r .list .h{color:var(--sub);font-size:11px;margin:0 8px 6px;letter-spacing:.04em}
+.r .list .c{padding:5px 8px;border-radius:6px;color:var(--sub);display:flex;align-items:center;gap:8px}
+.r .list .c.on{color:var(--txt);background:var(--alt)}
+.r .list .c .u{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--main)}
+.r .list .st{width:6px;height:6px;border-radius:50%;background:var(--sub)}
+.r .list .st.busy{background:var(--main)}
+.r .chat{flex:1;padding:18px 26px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.r .chat .hd{display:flex;align-items:baseline;gap:10px;margin-bottom:18px}
+.r .chat .hd b{font-weight:500}
+
+.mt .sw,.mt .m .who,.mt .m .role,.mt .m .type,.mt .b,.r .list .c,.r .chat .hd{white-space:nowrap}
+
+.cards{grid-template-columns:1fr !important}
+.mt{height:600px}
+.mt .sw,.mt .m .who,.mt .m .role,.mt .m .type,.mt .b,.r .list .c,.r .chat .hd{white-space:nowrap}
+.r .list .c .sub{display:block;font-family:'Roboto Mono',monospace;font-size:10px;color:var(--sub);margin-top:-2px}
+.r .list .c.two{align-items:flex-start}
+.r .list .c.two .st{margin-top:7px}
+.offer{margin-top:10px;padding-left:14px;border-left:2px solid var(--main)}
+.offer .name{font-size:18px;font-weight:500}
+.offer .name span{color:var(--sub);font-size:13px;font-weight:300;margin-left:8px}
+.offer .ch{color:var(--sub);margin:2px 0 12px;font-size:13px}
+.row{display:flex;align-items:center;gap:14px;margin:7px 0;font-size:13px}
+.row .k{width:120px;color:var(--sub);flex:none}
+.seg{display:flex;gap:4px}
+.seg span{padding:4px 10px;border-radius:6px;background:var(--alt);color:var(--sub);font-size:12px;white-space:nowrap}
+.seg span.on{background:var(--main);color:var(--bg);font-weight:500}
+.seg span.was{box-shadow:inset 0 0 0 1px var(--sub)}
+.legend{font-size:11px;color:var(--sub);margin-top:8px}
+
+.mt{height:560px}
+.board{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;flex:1;min-height:0}
+.colh{color:var(--sub);font-size:12px;margin-bottom:8px;display:flex;gap:6px}
+.colh .n{font-family:'Roboto Mono',monospace}
+.tk{background:var(--alt);border-radius:8px;padding:10px 11px;margin-bottom:8px;font-size:13px}
+.tk.w{box-shadow:inset 2px 0 0 var(--main)}
+.tk .id{font-family:'Roboto Mono',monospace;font-size:11px;color:var(--sub)}
+.tk .t{margin:2px 0 8px;line-height:1.35}
+.tk .ft{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sub)}
+.tk .fl{margin-left:auto;color:var(--main);display:flex;align-items:center;gap:3px;white-space:nowrap}
+.tk .fl svg{width:12px;height:12px}
+.tk .bar{height:3px;background:var(--bg);border-radius:2px;margin-top:8px}
+.tk .bar i{display:block;height:3px;background:var(--sub);border-radius:2px}
+.filters{display:flex;gap:6px;margin-left:auto}
+.pf{flex:1;padding:20px 28px;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:30px}
+.pf h3{font-size:12px;color:var(--sub);font-weight:400;margin:18px 0 8px;letter-spacing:.04em}
+.pf h3:first-child{margin-top:0}
+.big{font-size:22px;font-weight:500}
+.big span{font-size:13px;color:var(--sub);font-weight:300;margin-left:8px}
+.ag{padding:8px 0;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.ag + .ag{border-top:1px solid #3a3c3f}
+.ag .y{color:var(--sub);font-size:12px}
+.ag .src{font-family:'Roboto Mono',monospace;font-size:10px;color:var(--sub)}
+.wk{display:flex;align-items:center;gap:10px;font-size:13px;padding:4px 0}
+.wk .id{font-family:'Roboto Mono',monospace;font-size:11px;color:var(--sub);width:56px}
+.wk .s{margin-left:auto;color:var(--sub);font-size:12px}
+.wk .d{width:6px;height:6px;border-radius:50%;background:var(--sub)}
+.wk .d.y{background:var(--main)}
+.pf .row .k{width:110px}
+.sm{padding:4px 10px !important;font-size:12px !important}
+
+.mt{height:620px}
+.sel{display:inline-flex;align-items:center;gap:8px;background:var(--alt);border-radius:8px;padding:6px 12px;font-size:13px}
+.sel svg{width:14px;height:14px;color:var(--sub)}
+.sl{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--sub)}
+.sl .tr{position:relative;width:170px;height:4px;background:var(--alt);border-radius:2px}
+.sl .tr i{position:absolute;left:0;top:0;height:4px;width:62%;background:var(--main);border-radius:2px}
+.sl .tr b{position:absolute;left:62%;top:-6px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--main)}
+.sl .ticks{display:flex;justify-content:space-between;width:170px;font-size:10px;font-family:'Roboto Mono',monospace;margin-top:4px}
+.stats{display:flex;gap:22px;margin:14px 0 4px}
+.stats div{font-size:20px;font-weight:400}
+.stats span{display:block;font-size:11px;color:var(--sub);font-weight:300}
+.fb{margin-top:16px;background:var(--alt);border-radius:8px;padding:10px 12px;color:var(--sub);font-size:13px;display:flex;align-items:center;gap:10px}
+.fb .b{margin-left:auto}
+.hist{font-size:12px;color:var(--sub);padding:3px 0}
+.hist b{color:var(--txt);font-weight:400}
+.diff{font-size:13px;margin:6px 0}
+.diff .o{color:var(--sub);text-decoration:line-through;margin-right:8px}
+.diff .n{color:var(--main)}
+.chat .col{gap:14px}
+.cards>.card{min-width:0}.card-image{overflow:hidden}.pf>div{min-width:0}.row{flex-wrap:wrap}.stats{flex-wrap:wrap}
+</style></head><body>
+<h1 class="note" style="font-size:22px;color:#d1d0c5">Claude team messenger: throwaway mockup</h1>
+<p class="note">Direction: soft dark chat styled after monkeytype, Rail layout. Static, not clickable. See the design doc next to this file.</p>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-logo" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 20c0-3 2.5-5 5-5s5 2 5 5M11 20c0-3 2.5-5 5-5s5 2 5 5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="3" width="5" height="12" rx="1"/><rect x="17" y="3" width="4" height="8" rx="1"/></symbol>
+  <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 4a4 4 0 0 1 0 8M22 21c0-3-1.5-5-4-5.7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+  <symbol id="i-decision" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></symbol>
+  <symbol id="i-handoff" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+</svg>
+<section><h2>Ticket channel</h2><div class="mt r">
+        <div class="rail">
+          <div class="logo"><svg><use href="#i-logo"/></svg></div>
+          <div class="ic"><svg><use href="#i-inbox"/></svg><span class="dot"></span></div>
+          <div class="ic on"><svg><use href="#i-chat"/></svg></div>
+          <div class="ic"><svg><use href="#i-board"/></svg></div>
+          <div class="ic"><svg><use href="#i-team"/></svg></div>
+          <div class="ic"><svg><use href="#i-gear"/></svg></div>
+        </div>
+        <div class="list">
+          <div class="h">tickets</div>
+          <div class="c on">gil-005 labels</div>
+          <div class="c">gil-006 allergens<span class="u"></span></div>
+          <div class="h" style="margin-top:16px">people</div>
+          <div class="c"><span class="st busy"></span>Dawid<span class="u"></span></div>
+          <div class="c"><span class="st"></span>Kasia</div>
+          <div class="c"><span class="st"></span>Ada</div>
+          <div class="c"><span class="st"></span>Piotr</div>
+        </div>
+        <div class="chat">
+          <div>
+            <div class="hd"><b>gil-005</b><span style="color:var(--sub)">production labels</span><span class="mono" style="margin-left:auto">implementing · 3 / 5</span></div>
+            <div class="col">
+              <div class="m"><span class="who">Ada</span><span class="role">architect</span><span class="type"><svg><use href="#i-decision"/></svg>decision</span> <span class="mono">10:58</span>
+                <div class="body">Plugin-owned LabelTemplate entity with StoreId.</div></div>
+              <div class="m"><span class="who">Dawid</span><span class="role">developer</span><span class="type y"><svg><use href="#i-ask"/></svg>asks you</span> <span class="mono">11:14</span>
+                <div class="ask">Keep the preview endpoint? QA uses it for "print from order".
+                  <div class="btns"><span class="b p"><svg><use href="#i-check"/></svg>keep it</span><span class="b"><svg><use href="#i-x"/></svg>remove</span><span class="b g"><svg><use href="#i-reply"/></svg>reply</span></div></div></div>
+              <div class="m me"><span class="who">you</span> <span class="mono">11:20</span><div class="body">Keep it, but add a unit test too.</div></div>
+            </div>
+          </div>
+          <div class="cmp"><span class="caret"></span>message gil-005<span class="hint mono"><kbd>enter</kbd> send &nbsp;<kbd>@</kbd> mention</span></div>
+        </div>
+      </div>
+    </section>
+<section><h2>Hiring: HR offer card</h2><div class="mt r">
+  <div class="rail">
+    <div class="logo"><svg><use href="#i-logo"/></svg></div>
+    <div class="ic"><svg><use href="#i-inbox"/></svg><span class="dot"></span></div>
+    <div class="ic"><svg><use href="#i-chat"/></svg></div>
+    <div class="ic"><svg><use href="#i-board"/></svg></div>
+    <div class="ic on"><svg><use href="#i-team"/></svg></div>
+    <div class="ic"><svg><use href="#i-gear"/></svg></div>
+  </div>
+  <div class="list">
+    <div class="h">developers</div>
+    <div class="c two"><span class="st busy"></span><span>Bartek<span class="sub">gil-005 · gil-006</span></span></div>
+    <div class="c"><span class="st"></span>Filip <span class="mono" style="margin-left:auto">offer</span></div>
+    <div class="h" style="margin-top:14px">qa</div>
+    <div class="c"><span class="st"></span>Kasia</div>
+    <div class="h" style="margin-top:14px">leads</div>
+    <div class="c"><span class="st"></span>Ola <span class="mono" style="margin-left:auto">po</span></div>
+    <div class="c"><span class="st"></span>Tomek <span class="mono" style="margin-left:auto">tl</span></div>
+    <div class="c"><span class="st"></span>Ada <span class="mono" style="margin-left:auto">arch</span></div>
+    <div class="h" style="margin-top:14px">people ops</div>
+    <div class="c on"><span class="st"></span>Hania <span class="mono" style="margin-left:auto">hr</span></div>
+  </div>
+  <div class="chat">
+    <div>
+      <div class="hd"><b>Hania</b><span style="color:var(--sub)">hr</span></div>
+      <div class="col">
+        <div class="m me"><span class="who">you</span> <span class="mono">12:02</span><div class="body">Need a second developer. Fast, for small units. Base him on Bartek.</div></div>
+        <div class="m"><span class="who">Hania</span><span class="role">hr</span><span class="type y"><svg><use href="#i-ask"/></svg>offer</span> <span class="mono">12:02</span>
+          <div class="offer">
+            <div class="name">Filip<span>developer · cloned from Bartek</span></div>
+            <div class="ch">Ships small units quickly. Says when he is unsure instead of polishing.</div>
+            <div class="row"><span class="k">model · effort</span><div class="seg"><span>haiku</span><span class="on">sonnet</span><span class="was">opus</span></div><div class="seg"><span class="on">low</span><span>medium</span><span class="was">high</span></div></div>
+            <div class="row"><span class="k">plan</span><div class="seg"><span class="on">none for small units</span><span class="was">written per unit</span></div></div>
+            <div class="row"><span class="k">self-review</span><div class="seg"><span>none</span><span class="on">checklist</span><span class="was">full reviewer</span></div></div>
+            <div class="row"><span class="k">tests</span><div class="seg"><span class="on">required gates</span><span class="was">+ edge cases</span></div></div>
+            <div class="row"><span class="k">asks you when</span><div class="seg"><span class="on">blocked</span><span class="was">any ambiguity</span></div></div>
+            <div class="row"><span class="k">turns per task</span><div class="seg"><span class="on">15</span><span>30</span><span class="was">40</span></div></div>
+            <div class="btns" style="margin-top:14px"><span class="b p"><svg><use href="#i-check"/></svg>hire</span><span class="b"><svg><use href="#i-reply"/></svg>edit</span><span class="b g"><svg><use href="#i-x"/></svg>discard</span></div>
+          </div></div>
+      </div>
+    </div>
+    <div class="cmp"><span class="caret"></span>message Hania<span class="hint mono"><kbd>enter</kbd> send &nbsp;<kbd>a</kbd> hire</span></div>
+  </div>
+</div>
+</section>
+<section><h2>Board</h2><div class="mt r"><div class="rail"><div class="logo"><svg><use href="#i-logo"/></svg></div>
+<div class="ic"><svg><use href="#i-inbox"/></svg><span class="dot"></span></div>
+<div class="ic"><svg><use href="#i-chat"/></svg></div>
+<div class="ic on"><svg><use href="#i-board"/></svg></div>
+<div class="ic"><svg><use href="#i-team"/></svg></div>
+<div class="ic"><svg><use href="#i-gear"/></svg></div></div><div class="chat" style="justify-content:flex-start">
+<div class="hd"><b>board</b><span style="color:var(--sub)">7 tickets · 3 wait on you</span>
+<div class="filters"><span class="b sm">all</span><span class="b g sm">waits on me</span><span class="b g sm">by person</span></div></div>
+<div class="board"><div><div class="colh">spec <span class="n">1</span></div><div class="tk w"><div class="id">gil-009</div><div class="t">Gift wrapping option</div><div class="ft">Ola<span class="fl"><svg><use href="#i-ask"/></svg>1 ask</span></div><div class="bar"><i style="width:20%"></i></div></div></div><div><div class="colh">refine <span class="n">1</span></div><div class="tk"><div class="id">gil-008</div><div class="t">Seasonal box bundles</div><div class="ft">Tomek</div><div class="bar"><i style="width:40%"></i></div></div></div><div><div class="colh">plan <span class="n">1</span></div><div class="tk w"><div class="id">gil-006</div><div class="t">Allergen badges</div><div class="ft">Ada<span class="fl"><svg><use href="#i-ask"/></svg>gate</span></div><div class="bar"><i style="width:60%"></i></div></div></div><div><div class="colh">build <span class="n">2</span></div><div class="tk w"><div class="id">gil-005</div><div class="t">Production labels</div><div class="ft">Bartek<span class="fl"><svg><use href="#i-ask"/></svg>1 ask</span></div><div class="bar"><i style="width:70%"></i></div></div><div class="tk"><div class="id">gil-007</div><div class="t">Stock alerts</div><div class="ft">Filip</div><div class="bar"><i style="width:35%"></i></div></div></div><div><div class="colh">review <span class="n">1</span></div><div class="tk"><div class="id">gil-004</div><div class="t">Delivery slots</div><div class="ft">Kasia</div><div class="bar"><i style="width:90%"></i></div></div></div><div><div class="colh">draft pr <span class="n">1</span></div><div class="tk"><div class="id">gil-003</div><div class="t">Admin locale keys</div><div class="ft">Filip</div><div class="bar"><i style="width:100%"></i></div></div></div></div></div></div></section>
+<section><h2>Persona profile</h2><div class="mt r"><div class="rail"><div class="logo"><svg><use href="#i-logo"/></svg></div>
+<div class="ic"><svg><use href="#i-inbox"/></svg><span class="dot"></span></div>
+<div class="ic"><svg><use href="#i-chat"/></svg></div>
+<div class="ic"><svg><use href="#i-board"/></svg></div>
+<div class="ic on"><svg><use href="#i-team"/></svg></div>
+<div class="ic"><svg><use href="#i-gear"/></svg></div></div><div class="pf"><div>
+<div class="big">Bartek<span>developer · detail</span></div>
+<div style="color:var(--sub);font-size:13px;margin-top:4px">Asks why before changing an approach. Defends decisions with reasons; a better argument wins and becomes an agreement.</div>
+<div class="stats"><div>14<span>tickets done</span></div><div>1.3<span>review rounds</span></div><div>22<span>turns / task</span></div><div>3<span>asks / ticket</span></div></div>
+<h3>defaults</h3>
+<div class="row"><span class="k">model</span><span class="sel">opus 5.5<svg><use href="#i-down"/></svg></span></div>
+<div class="row"><span class="k">effort</span><div><div class="sl"><div class="tr"><i></i><b></b></div></div><div class="sl"><div class="ticks"><span>low</span><span>med</span><span style="color:var(--main)">high</span><span>xhigh</span><span>max</span></div></div></div></div>
+<div class="row"><span class="k">active tickets</span><div class="seg"><span class="">1</span><span class="">3</span><span class="on">5</span><span class="">8</span></div><span class="mono">2 now</span></div>
+<h3>traits</h3>
+<div class="row"><span class="k">plan</span><div class="seg"><span class="">none</span><span class="on">per unit</span></div></div>
+<div class="row"><span class="k">self-review</span><div class="seg"><span class="">checklist</span><span class="on">full reviewer</span></div></div>
+<div class="row"><span class="k">asks you when</span><div class="seg"><span class="">blocked</span><span class="on">any ambiguity</span></div></div>
+<div class="fb"><svg style="width:16px;height:16px;color:var(--main)"><use href="#i-chat"/></svg>feedback for Bartek…<span class="b sm">start feedback session</span></div>
+</div><div>
+<h3>agreements · 4</h3>
+<div class="ag"><div>Plugin entities carry StoreId; filter per store in the service.</div><div class="y">because per-store overrides leaked across stores</div><div class="src">with you · gil-005 · 16 dec</div></div>
+<div class="ag"><div>E2E covers critical paths only; the rest is unit or integration.</div><div class="y">because E2E is slow and flaky on detail</div><div class="src">with you · gil-002 · 9 dec</div></div>
+<h3>changes</h3>
+<div class="hist"><b>asks you when</b> any ambiguity, was blocked · feedback 14 dec</div>
+<div class="hist"><b>effort</b> high, was medium · you 10 dec</div>
+<div class="hist"><b>hired</b> by Hania · 2 dec</div>
+<h3>tools · uses</h3>
+<div class="hist">read, edit, bash (dotnet, git) · plan-and-implement, *-check skills</div>
+</div></div></div></section>
+<section><h2>Feedback session (SBI)</h2><div class="mt r"><div class="rail"><div class="logo"><svg><use href="#i-logo"/></svg></div>
+<div class="ic"><svg><use href="#i-inbox"/></svg><span class="dot"></span></div>
+<div class="ic on"><svg><use href="#i-chat"/></svg></div>
+<div class="ic"><svg><use href="#i-board"/></svg></div>
+<div class="ic"><svg><use href="#i-team"/></svg></div>
+<div class="ic"><svg><use href="#i-gear"/></svg></div></div>
+<div class="list"><div class="h">feedback</div><div class="c on">Bartek · 16 dec</div><div class="h" style="margin-top:14px">people</div><div class="c"><span class="st busy"></span>Bartek</div><div class="c"><span class="st"></span>Hania <span class="mono" style="margin-left:auto">hr</span></div></div>
+<div class="chat"><div>
+<div class="hd"><b>feedback session</b><span style="color:var(--sub)">Bartek · with Hania</span></div>
+<div class="col">
+<div class="m me"><span class="who">you</span> <span class="mono">14:02</span><div class="body">He asks me about naming of private helpers. Too much.</div></div>
+<div class="m"><span class="who">Hania</span><span class="role">hr</span><span class="type"><svg><use href="#i-ask"/></svg>question</span> <span class="mono">14:02</span><div class="body">Example? Last time it happened in gil-005, 3 naming questions in one unit. Is that the case?</div></div>
+<div class="m me"><span class="who">you</span> <span class="mono">14:03</span><div class="body">Yes. Follow the repo's conventions, ask only about public names.</div></div>
+<div class="m"><span class="who">Bartek</span><span class="role">developer</span><span class="type"><svg><use href="#i-reply"/></svg>answer</span> <span class="mono">14:03</span><div class="body">Fair for private names. Public SDK names stay a question: they are permanent.</div></div>
+<div class="m"><span class="who">Hania</span><span class="role">hr</span><span class="type y"><svg><use href="#i-ask"/></svg>proposed change</span> <span class="mono">14:04</span>
+<div class="offer" style="margin-top:6px">
+<div class="diff"><span class="k" style="color:var(--sub);margin-right:10px">asks you when</span><span class="o">any ambiguity</span><span class="n">blocking, or a public name</span></div>
+<div class="diff"><span style="color:var(--sub);margin-right:10px">agreement</span><span class="n">Private names follow repo conventions without asking.</span></div>
+<div class="y" style="color:var(--sub);font-size:12px">situation: gil-005, 3 naming asks · impact: your interruptions · Bartek agrees</div>
+<div class="btns"><span class="b p"><svg><use href="#i-check"/></svg>apply</span><span class="b"><svg><use href="#i-reply"/></svg>edit</span><span class="b g"><svg><use href="#i-x"/></svg>drop</span></div></div></div>
+</div></div>
+<div class="cmp"><span class="caret"></span>message the session<span class="hint mono"><kbd>a</kbd> apply</span></div></div></div></section>
+</body></html>

@@ -210,3 +210,5 @@ src/Tests/Nop.Tests/Connections.resx
 
 # Local git worktrees used for isolated unit implementation
 .worktrees/
+# Brainstorming visual companion sessions
+.superpowers/
