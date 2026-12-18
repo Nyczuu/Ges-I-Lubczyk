@@ -386,9 +386,11 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   a hire writes both, and a clone keeps the role and team and asks Hania for a different specialty. Routing is
   unchanged: the PM still picks by role, and the roster lets it choose between two personas of one role.
 - **Org chart.** The `team` rail button shows the chart: you at the top, then each team with its lead first, its
-  members with role and specialty, and gap badges. `GET /api/org` returns the same data (teams with members, personas
-  with no team, gaps, an optional warning). **Reporting lines are derived**, not stored: a member reports to the lead of
-  their team, a lead reports to you, and a persona in a team without a lead, or with no team, reports to you.
+  members with role and specialty, and gap badges: red and linking to Hania's channel for a gap she reviews (open or
+  proposed), muted for a chart-only flag; dismissed gaps are left off. `GET /api/org` returns the same data (teams
+  with members, personas with no team, gaps, an optional warning). **Reporting lines are derived**, not stored: a
+  member reports to the lead of their team, a lead reports to you, and a persona in a team without a lead, or with no
+  team, reports to you.
 - **Gap rules.** Detection is plain code over the personas, `teams.yml`, tickets, ticket channel logs and the skill
   catalog. It runs at startup, on `GET /api/org`, and (debounced by 5 seconds) after a hire, a profile edit, a card
   apply, a ticket opening or changing, and an escalation.
@@ -412,17 +414,23 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   A key seen for the first time, or again after it resolved, is new. A key no longer detected becomes `resolved`. A
   `dismissed` gap stays dismissed while detected, and comes back as new only when its measure rises above the one it
   was dismissed at; an empty team therefore does not return after a dismissal. A `proposed` gap is not offered again
-  while its card is pending. There is no baseline pass: the first start treats every detected gap as new.
-  `GET /api/gaps` lists them, `?status=open|proposed|dismissed|resolved` filters.
+  while its card is pending. Once you decide its card (recruit or apply) the gap stays `proposed` at the measure it had
+  then, and comes back as new (`open`, offered again) only when its measure rises above that one. There is no baseline
+  pass: the first start treats every detected gap as new. `GET /api/gaps` lists the current ones,
+  `?status=open|proposed|dismissed|resolved` filters, and `?status=all` lists every record, resolved ones included.
 - **Hania's gap turn.** New gaps from one pass are batched into **one** `[gap review]` turn for Hania in `dm-hania`,
   with each gap's data (the last 5 escalated questions, the unowned names with descriptions, the overloaded persona's
   tickets) and the roster. She gets no new read access; she answers each gap with `propose_gap` (a card) or
   `close_gap` (`{ gap, reason }`, reason up to 300 characters, which dismisses the gap with a status line). A gap she
-  leaves unanswered stays `open` and is offered again. No review runs while she is busy or has no turn to spare.
+  leaves unanswered stays `open` and is offered again, at most twice until its measure changes; after that it waits
+  silently on the chart. The review input names each team with its id (`Analytics (analytics)`), since her tools take
+  team ids. No review runs while she is busy or has no turn to spare.
   `--gap-turns-per-day` caps these turns per local calendar day; the day and its count live in
   `gaps.json`, so a restart does not reset it, and gaps found at the cap wait for the next allowed turn. `0` means
-  rules only: gaps show on the chart and nobody is woken.
-- **Gap card.** `propose_gap` posts a card in `dm-hania` (a new one for the same gap supersedes the pending one). It
+  rules only: gaps show on the chart and nobody is woken. The settings view shows the value as the "HR gap reviews per
+  day" row, next to its default; it is not editable there, and the AI Engineer's tuning cards do not change it.
+- **Gap card.** `propose_gap` posts a card in `dm-hania` (a new one for the same gap supersedes the pending one); a
+  pending card also shows in the inbox and puts the waiting dot on Hania's row. It
   carries the gap, a `proposal`, `role`, `team`, `specialty` (up to 120 characters), `uses` suggestions with reasons,
   and a single-line `why` of up to 300 characters that must contain the gap's measure.
   - `hire` (a new role, or a second profile of a role with a different specialty): **recruit** asks Hania for
