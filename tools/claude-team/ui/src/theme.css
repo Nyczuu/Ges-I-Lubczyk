@@ -3,6 +3,8 @@
   --bg: #323437;
   --alt: #2c2e31;
   --sub: #646669;
+  /* Muted text that must still be read (4.9:1 on --bg); --sub is for decoration and placeholders. */
+  --sub-txt: #a0a2a5;
   --txt: #d1d0c5;
   --main: #e2b714;
   --err: #ca4754;
@@ -249,4 +251,5 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .pf .ag { overflow-wrap: anywhere; }
 .settings .vals { border-collapse: collapse; width: 100%; font-size: 13px; }
 .settings .vals th, .settings .vals td { text-align: left; padding: 6px 12px 6px 0; vertical-align: top; font-weight: 400; }
-.settings .vals thead th { color: var(--sub); font-size: 12px; }
+.settings .vals thead th { color: var(--sub-txt); font-size: 12px; }
+.settings .src, .settings .ag .src { color: var(--sub-txt); font-size: 11px; }
