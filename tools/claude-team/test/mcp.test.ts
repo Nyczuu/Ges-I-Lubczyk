@@ -75,7 +75,7 @@ test('config points at server with env', () => {
 const ALL_TOOLS = [
   'close_feedback', 'close_scouting', 'declare_files', 'fetch_source', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
   'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_stats',
-  'record_review', 'request_approval', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
+  'record_review', 'request_approval', 'retitle_ticket', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
 ];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
@@ -269,6 +269,16 @@ test('declare_files posts to /internal/files and reports a hold', async () => {
     assert.equal(r.isError, true);
     assert.equal(r.content[0].text, 'not approved');
   }, undefined, { error: 'not approved' });
+});
+
+test('retitle_ticket posts to /internal/ticket-title and reports the new title', async () => {
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'retitle_ticket', arguments: { title: 'Ingredient count under price' } });
+    assert.notEqual(r.isError, true);
+    assert.equal(r.content[0].text, 'Renamed GIL-007: Ingredient count under price');
+    assert.equal(seen.url, '/internal/ticket-title');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', title: 'Ingredient count under price' });
+  }, undefined, { key: 'GIL-007', title: 'Ingredient count under price' });
 });
 
 test('open_draft_pr posts to /internal/pr and reports the url', async () => {

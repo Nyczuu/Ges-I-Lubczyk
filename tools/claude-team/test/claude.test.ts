@@ -186,7 +186,7 @@ test('a throwing onEvent consumer does not crash the runner', async () => {
 
 test('PM gets open_ticket, others do not', () => {
   const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval'];
-  assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket', 'mcp__team__open_draft_pr']);
+  assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket', 'mcp__team__retitle_ticket', 'mcp__team__open_draft_pr']);
   assert.deepEqual(teamTools({ ...persona, role: 'PO' }), [...common, 'mcp__team__note_direct_task']);
   assert.deepEqual(teamTools(persona), [...common, 'mcp__team__note_direct_task']);
 });

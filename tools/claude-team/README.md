@@ -90,6 +90,8 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
 - **Idle ticket.** When a ticket turn ends without the persona posting any typed message and no other turn of the
   ticket is queued or running, the channel gets a `system` line saying the ticket is idle; `@mention` a persona to
   resume.
+- **Renaming.** When you change a ticket's scope, the PM renames it with `retitle_ticket` (PM only, from the ticket
+  channel), so the board and the header show the new goal; the channel gets a `system` line with the old title.
 - **Refinement ends at the gate.** Once Tomek hands back a refined ticket, Piotr posts `Ready for the spec gate.` and
   the ticket becomes `ready-for-gate` (see below).
 

@@ -109,6 +109,10 @@ export class TicketStore {
     return this.update(id, (t) => { t.turnCap += by; t.status = 'open'; });
   }
 
+  setTitle(id: string, title: string): Ticket {
+    return this.update(id, (t) => { t.title = title; });
+  }
+
   setSpec(id: string, spec: string): Ticket {
     return this.update(id, (t) => { t.spec = spec; });
   }

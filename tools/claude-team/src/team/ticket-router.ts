@@ -141,6 +141,20 @@ export class TicketDesk {
     return ticket;
   }
 
+  /**
+   * PM only: renames a ticket after its scope changed, so the board and header stop showing the old goal.
+   * Posts one `system` line with the old title; a title equal to the current one changes nothing.
+   */
+  retitle(author: string, id: string, title: string): Ticket {
+    if (this.persona(author)?.role !== 'PM') throw new Forbidden('only the PM can rename a ticket');
+    const ticket = this.existing(id);
+    if (ticket.title === title) return ticket;
+    const updated = this.d.tickets.setTitle(id, title);
+    this.emitTicket(updated);
+    this.system(id, 'status', `${this.name(author)} renamed ${ticket.key} (was: ${ticket.title}).`);
+    return updated;
+  }
+
   /** Developer message: to the asker when it answers an open question, else to a leading `@<id>`, else to the PM. */
   developerMessage(ticket: Ticket, text: string, replyTo?: string): Message {
     const log = this.d.log.list(ticket.id);

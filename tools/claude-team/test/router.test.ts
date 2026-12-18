@@ -363,6 +363,21 @@ test('openTicket is PM only and allocates the next key', () => {
   assert.equal(router.openTicket('piotr', 'Second').key, 'GIL-002');
 });
 
+test('retitleTicket is PM only, posts the old title once, and skips an unchanged title', () => {
+  const { router, events, log } = setup(() => ({}));
+  const t = router.openTicket('piotr', 'Shelf life under price');
+  assert.throws(() => router.retitleTicket('ola', t.id, 'Ingredient count under price'), Forbidden);
+  assert.throws(() => router.retitleTicket('piotr', 'gil-999', 'x'));
+  const before = events.length;
+  const r = router.retitleTicket('piotr', t.id, 'Ingredient count under price');
+  assert.equal(r.title, 'Ingredient count under price');
+  assert.ok(events.slice(before).some((e) => e.type === 'ticket' && e.ticket.title === 'Ingredient count under price'));
+  const lines = log.list(t.id).filter((m) => m.author === 'system' && m.text.includes('renamed'));
+  assert.deepEqual(lines.map((m) => m.text), ['Piotr renamed GIL-001 (was: Shelf life under price).']);
+  router.retitleTicket('piotr', t.id, 'Ingredient count under price');
+  assert.equal(log.list(t.id).filter((m) => m.text.includes('renamed')).length, 1);
+});
+
 test('unknown ticket channel throws synchronously', () => {
   const { router } = setup(() => ({}));
   assert.throws(() => router.send('gil-999', 'x'));

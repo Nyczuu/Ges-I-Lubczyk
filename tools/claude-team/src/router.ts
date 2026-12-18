@@ -305,6 +305,11 @@ export class Router {
     return this.desk.open(author, title);
   }
 
+  /** PM only; throws `Forbidden` otherwise and `NotFound` for an unknown ticket. */
+  retitleTicket(author: string, id: string, title: string): Ticket {
+    return this.desk.retitle(author, id, title);
+  }
+
   /** Reopens a stopped ticket (answering its cap card, if open). Throws `Conflict` unless the ticket is stopped. */
   continueTicket(id: string): Ticket {
     return this.desk.continueTicket(id);

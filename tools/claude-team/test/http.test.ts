@@ -528,6 +528,23 @@ test('open ticket returns 409 on a git error', async () => {
   } finally { await t.close(); }
 });
 
+test('internal ticket-title renames from the ticket channel, PM only', async () => {
+  const t = await setupTeam();
+  try {
+    const a = await t.open();
+    const title = (persona: string, channel: string, x: unknown) => t.call('POST', '/internal/ticket-title', { persona, channel, title: x });
+    assert.equal((await title('nobody', a.id, 'New')).status, 400);
+    assert.equal((await title('piotr', 'dm-piotr', 'New')).status, 400);
+    assert.equal((await title('piotr', a.id, '')).status, 400);
+    assert.equal((await title('piotr', a.id, 'x'.repeat(121))).status, 400);
+    assert.equal((await title('ola', a.id, 'New')).status, 403);
+    const r = await title('piotr', a.id, 'New goal');
+    assert.equal(r.status, 200);
+    assert.equal(((await r.json()) as { title: string }).title, 'New goal');
+    assert.equal(t.tickets.get(a.id)!.title, 'New goal');
+  } finally { await t.close(); }
+});
+
 test('internal files and the overlap API', async () => {
   const t = await setupTeam();
   try {

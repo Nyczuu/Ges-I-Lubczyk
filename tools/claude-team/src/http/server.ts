@@ -403,6 +403,16 @@ export function createServer(deps: ServerDeps): http.Server {
         if (title.length > MAX_TITLE) throw new HttpError(400, `title must be at most ${MAX_TITLE} characters`);
         return send(res, 201, deps.router.openTicket(persona.id, title));
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'ticket-title') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const ticket = typeof b.channel === 'string' ? ticketOf(b.channel) : undefined;
+        if (!ticket) throw new HttpError(400, 'rename a ticket from its own channel');
+        const title = field(b.title, 'title');
+        if (title.length > MAX_TITLE) throw new HttpError(400, `title must be at most ${MAX_TITLE} characters`);
+        return send(res, 200, deps.router.retitleTicket(persona.id, ticket.id, title));
+      }
       return send(res, 404, { error: 'not found' });
     }
 

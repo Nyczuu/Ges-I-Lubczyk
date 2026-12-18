@@ -149,6 +149,19 @@ if (offered('open_ticket')) server.registerTool(
   },
 );
 
+if (offered('retitle_ticket')) server.registerTool(
+  'retitle_ticket',
+  {
+    description: 'Rename the current ticket (PM only, from the ticket channel). Call it when the developer changes the ticket\'s scope, so the title states the new goal.',
+    inputSchema: { title: field.max(120) },
+  },
+  async ({ title }) => {
+    const r = await callBackend('/internal/ticket-title', { method: 'POST', body: { persona, channel, title } });
+    if (!r.ok) return r.result;
+    return text(`Renamed ${r.json?.key}: ${r.json?.title}`);
+  },
+);
+
 if (offered('declare_files')) server.registerTool(
   'declare_files',
   {
