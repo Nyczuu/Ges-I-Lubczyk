@@ -51,7 +51,8 @@ function ticketProtocol(t: Ticket): string {
     + 'Point at files instead of summarising them. Keep each message under 150 words. '
     + 'Never acknowledge or thank; there is no message type for that. '
     + 'Run commands from your working directory with relative paths, one command per Bash call, without cd, &&, ; or |; '
-    + 'anything not matching your allowed patterns is denied without asking.'
+    + 'anything not matching your allowed patterns is denied without asking. '
+    + "If you started a harness run with mark (kind run, phase start), close it with mark (kind run, phase end, with a result) before you hand off or ask for your gate; an open run absorbs the next persona's run in this ticket."
     + (t.worktree ? ' Your working directory is this ticket\'s own git worktree and branch; commit there, never push.' : '');
 }
 

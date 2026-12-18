@@ -76,3 +76,50 @@ test('walks nested folders, skips symlinks and caps depth', () => {
     assert.deepEqual(store.list('GIL-020').map((r) => r.runId), ['nested']);
   }
 });
+
+test('a running run reads the way the observer page shows it', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nmh-'));
+  const root = path.join(home, 'runs');
+  const sessions = path.join(home, 'sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+  const NOW = Date.parse('2026-12-18T12:00:00Z');
+  const write = (id: string, ageMs: number, extra: Record<string, unknown> = {}) => {
+    const dir = path.join(root, 'GIL-030.runs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ runId: id, ticket: 'GIL-030', startedAt: '2026-12-18T08:00:00Z', status: 'running', ...extra }));
+    const t = new Date(NOW - ageMs);
+    fs.utimesSync(file, t, t);
+  };
+  const presence = (sessionId: string, state: string, ageMs: number) => fs.writeFileSync(
+    path.join(sessions, `${sessionId}.json`),
+    JSON.stringify({ schema: 1, sessionId, state, updatedAt: new Date(NOW - ageMs).toISOString() }),
+  );
+  write('fresh', 10_000);
+  write('gate', 4 * 60_000);
+  write('stale', 13 * 3_600_000);
+  write('short-stale', 2 * 3_600_000, { staleAfterMs: 3_600_000 });
+  write('alive', 4 * 60_000, { sessionIds: ['old', 's-alive'] });
+  presence('s-alive', 'running', 20_000);
+  write('ended', 10_000, { sessionIds: ['s-ended'] });
+  presence('s-ended', 'ended', 5_000);
+  write('silent', 10_000, { sessionIds: ['s-silent'] });
+  presence('s-silent', 'running', 120_000);
+  write('done', 13 * 3_600_000, { status: 'completed', endedAt: '2026-12-18T09:00:00Z', sessionIds: ['s-ended'] });
+  write('odd-id', 10_000, { sessionIds: ['../x'] });
+
+  const store = new RunStore(root, () => NOW);
+  const status = Object.fromEntries(store.list('GIL-030').map((r) => [r.runId, r.status]));
+  assert.deepEqual(status, {
+    fresh: 'running',
+    gate: 'waiting at gate',
+    stale: 'abandoned',
+    'short-stale': 'abandoned',
+    alive: 'running',
+    ended: 'ended without closing',
+    silent: 'ended without closing',
+    done: 'completed',
+    'odd-id': 'running',
+  });
+  assert.equal(store.get('ended')!.status, 'ended without closing');
+});

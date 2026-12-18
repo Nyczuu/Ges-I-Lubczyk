@@ -9,9 +9,9 @@ interface Props {
   onBack: () => void;
 }
 
-/** `running` for a live run, otherwise the elapsed time. */
+/** `running` for a live run, nothing for one left open (its status says why), otherwise the elapsed time. */
 function duration(r: RunSummary): string {
-  if (!r.endedAt) return 'running';
+  if (!r.endedAt) return r.status === 'running' ? 'running' : '–';
   const ms = Date.parse(r.endedAt) - Date.parse(r.startedAt);
   return Number.isNaN(ms) ? '' : formatDuration(ms);
 }

@@ -32,7 +32,7 @@ killed, with its whole process tree, and reported in the channel), `--base` (def
 points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft PRs target `<base>`),
 `--push-remote` (default `origin`; a remote name or URL the backend pushes ticket branches to), `--pr-repo
 <owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree),
-`--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from) and `--personas-dir` (default:
+`--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from, not where they are written: see [Run details](#board-run-details-and-profile-editing-slice-3)) and `--personas-dir` (default:
 the repo's `personas/`; point it at a copy to try profile edits without touching the real files). `--plugins-dir`,
 `--scout-cache`, `--scout-max-kb`, `--sweep-hours` and `--scout-topics`: see [Hiring](#hiring-through-hr-slice-4a) and
 [Skill scouting](#skill-scouting-slice-4c). `--compact-at`, `--ticket-turn-cap` and `--sweep-hours` are defaults the AI Engineer can
@@ -142,6 +142,17 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   plus cache reads plus cache writes tokens, `out` is output tokens). Run files are read fresh on every
   request from `<runs-dir>/**/<KEY>.runs/*.json`; the default `<runs-dir>` is `~/.northmill-harness/runs`. Only runs that
   used the observer's markers and hooks show up, and malformed files are skipped. Symlinks are not followed.
+  The observer plugin writes every persona turn's run to `~/.northmill-harness/runs` whatever `--runs-dir` says: it
+  takes the folder from the home directory, and claude-team does not change the observer. A scratch server that must
+  leave the real runs folder alone has to move the files it produced afterwards.
+  A `running` file is shown the way the observer's page shows it: the last session's presence file
+  (`<runs-dir>/../sessions/<id>.json`) says `ended without closing` once that session ended or went silent for 90
+  seconds; without one, a file not written for 3 minutes is `waiting at gate` and one older than its `staleAfterMs`
+  (12 hours by default) is `abandoned`. A stopped turn never closes its run, so the written status alone would stay
+  `running`.
+  The observer keeps one open run per working directory and ticket, and a persona's `run start` joins that open run
+  instead of starting its own. Persona turns in a ticket share its worktree, so the ticket protocol tells each persona
+  to close its run with `mark` `run` `end` before it hands off or asks for its gate.
 - **Profile editing.** In a persona's profile you can change `model` (`haiku`, `sonnet`, `opus`, or its current value),
   `effort` (`low`, `medium`, `high`, `xhigh`, `max`) and the traits `plan` (`none | per-unit`), `selfReview`
   (`none | checklist | full-reviewer`), `tests` (`gates | edge-cases`), `asksWhen` (`blocked | any-ambiguity`),

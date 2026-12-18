@@ -3,7 +3,12 @@ import path from 'node:path';
 import type { RunAgent, RunDetail, RunSummary, RunUnit } from '../types.ts';
 
 const RUN_ID = /^[A-Za-z0-9._-]{1,120}$/;
+const SESSION_ID = /^[A-Za-z0-9_-]{1,120}$/;
 const MAX_DEPTH = 6;
+/** The observer page's thresholds for a `running` file: presence silent, no write while at a gate, stale. */
+const PRESENCE_SILENT_MS = 90_000;
+const GATE_SILENT_MS = 3 * 60_000;
+const STALE_DEFAULT_MS = 12 * 3_600_000;
 
 type Json = Record<string, unknown>;
 
@@ -52,8 +57,34 @@ function summary(d: RunDetail): RunSummary {
 /** Reads observer run files (`<root>/**\/<KEY>.runs/<runId>.json`) fresh on every call: live runs change. */
 export class RunStore {
   readonly root: string;
+  private readonly now: () => number;
 
-  constructor(root: string) { this.root = root; }
+  constructor(root: string, now: () => number = Date.now) { this.root = root; this.now = now; }
+
+  /**
+   * A `running` file as the observer page reads it: the last session's presence file
+   * (`<home>/sessions/<id>.json`, beside the runs folder) decides when there is one; otherwise the file's age.
+   * A persona turn that was stopped never closes its run, so the written status alone would say `running` forever.
+   */
+  private liveStatus(run: Json, file: string): string {
+    const now = this.now();
+    const ids = Array.isArray(run.sessionIds) ? run.sessionIds : [];
+    const last = ids[ids.length - 1];
+    if (typeof last === 'string' && SESSION_ID.test(last)) {
+      try {
+        const p = obj(JSON.parse(fs.readFileSync(path.join(path.dirname(this.root), 'sessions', `${last}.json`), 'utf8')));
+        const updated = Date.parse(str(p.updatedAt));
+        if (p.state === 'ended' || p.state === 'closed' || !(now - updated <= PRESENCE_SILENT_MS)) return 'ended without closing';
+        return 'running';
+      } catch { /* no presence file: fall back to the file's age */ }
+    }
+    let age: number;
+    try { age = now - fs.statSync(file).mtimeMs; } catch { return 'running'; }
+    const staleAfter = typeof run.staleAfterMs === 'number' && run.staleAfterMs > 0 ? run.staleAfterMs : STALE_DEFAULT_MS;
+    if (age > staleAfter) return 'abandoned';
+    if (age > GATE_SILENT_MS) return 'waiting at gate';
+    return 'running';
+  }
 
   /** Every `<KEY>.runs` directory under the root, without following symlinks. */
   private runDirs(only?: string): string[] {
@@ -80,7 +111,8 @@ export class RunStore {
     try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return undefined; }
     const run = obj(parsed);
     if (typeof run.runId !== 'string' || typeof run.startedAt !== 'string') return undefined;
-    return toDetail(run);
+    const d = toDetail(run);
+    return d.status === 'running' ? { ...d, status: this.liveStatus(run, file) } : d;
   }
 
   list(ticketKey: string): RunSummary[] {
