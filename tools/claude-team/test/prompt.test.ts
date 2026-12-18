@@ -162,9 +162,9 @@ test('dm prompt has no ticket section', () => {
 
 test('team section lists every persona, marks you, and names the ticket members', () => {
   const ticketPrompt = buildSystemPrompt(persona('ola'), [], { ...ticketCtx, team: personas });
-  const roster = personas.map((p) => `- ${p.id}: ${p.name}, ${p.role}${p.id === 'ola' ? ' (you)' : ''}`).join('\n');
+  const roster = personas.map((p) => `- ${p.id}: ${p.name}, ${p.role}${p.team ? `, ${p.team}` : ''}${p.id === 'ola' ? ' (you)' : ''}`).join('\n');
   assert.ok(ticketPrompt.includes(`## Team\n${roster}\nMembers of GIL-006: piotr, ola\n\n## Agreements in force`));
-  assert.ok(ticketPrompt.includes('- ola: Ola, PO (you)'));
+  assert.ok(ticketPrompt.includes('- ola: Ola, PO, product (you)'));
   const dmPrompt = buildSystemPrompt(persona('ola'), [], { digest: '- none', team: personas });
   assert.ok(dmPrompt.includes(`## Team\n${roster}\n\n## Agreements in force`));
   assert.ok(!dmPrompt.includes('Members of'));

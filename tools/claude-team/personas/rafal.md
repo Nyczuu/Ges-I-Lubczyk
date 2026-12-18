@@ -2,6 +2,7 @@
 id: rafal
 name: Rafał
 role: R&D
+team: ai
 model: sonnet
 effort: medium
 tools: [WebSearch, WebFetch]

@@ -2,6 +2,7 @@
 id: tomek
 name: Tomek
 role: TechLead
+team: engineering
 model: opus
 effort: high
 tools: [Read, Grep, Glob, Skill, Agent, "Edit(Docs/Specs/**)"]

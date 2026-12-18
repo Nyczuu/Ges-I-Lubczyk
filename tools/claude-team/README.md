@@ -33,7 +33,9 @@ points at, else `main`; ticket worktrees are cut from `origin/<base>` and draft 
 `--push-remote` (default `origin`; a remote name or URL the backend pushes ticket branches to), `--pr-repo
 <owner>/<repo>` (passed to `gh pr create --repo`; default: whatever `gh` infers from the worktree),
 `--runs-dir` (default `~/.northmill-harness/runs`; where run details are read from, not where they are written: see [Run details](#board-run-details-and-profile-editing-slice-3)) and `--personas-dir` (default:
-the repo's `personas/`; point it at a copy to try profile edits without touching the real files). `--plugins-dir`,
+the repo's `personas/`; point it at a copy to try profile edits without touching the real files).
+`--gap-turns-per-day` (default 3, an integer 0-20; Hania's gap-review turns per local day, 0 = rules only: see
+[Org chart and gap review](#org-chart-and-gap-review)). `--plugins-dir`,
 `--scout-cache`, `--scout-max-kb`, `--sweep-hours` and `--scout-topics`: see [Hiring](#hiring-through-hr-slice-4a) and
 [Skill scouting](#skill-scouting-slice-4c). `--compact-at`, `--ticket-turn-cap` and `--sweep-hours` are defaults the AI Engineer can
 tune; see [AI Engineer](#ai-engineer-memory-and-tuning-slice-5).
@@ -49,7 +51,7 @@ Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `s
 `memory/` (agreements and change logs), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
 turn), `feedback.json` (feedback sessions and their change cards), `scouting/` (`sessions.json`, `cards.json`, `skips.json`,
 `fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `settings.json` (tuned team values),
-`stats.json` (persona stats), `aie-cards.json` (AI Engineer cards), `scout-cache/` (fetched third-party clones;
+`stats.json` (persona stats), `aie-cards.json` (AI Engineer cards), `gaps.json` and `gap-cards.json` (gap review), `scout-cache/` (fetched third-party clones;
 it stays at this path when `--state` moves the rest; `--scout-cache` moves it) and `run/` (generated MCP configs and prompt
 files). Persona definitions live in the repo under `personas/`.
 
@@ -362,6 +364,77 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
 - **Promote from the profile.** Each accepted agreement on a persona's profile has a file picker and `promote`
   (`POST /api/personas/<id>/agreements/<agreement>/promote {"file":"Docs/knowledge-base/..."}`), the same path as a
   promote item, credited to `you`. The profile then shows `<file> changed; commit it.` until you dismiss it.
+
+## Org chart and gap review
+
+- **Teams file.** `<personas-dir>/teams.yml` lists the teams. It is **hand-edited and committed** like the persona
+  files; the backend never rewrites it.
+
+  ```yaml
+  teams:
+    - id: engineering      # lowercase letters, digits and dashes, 1-30 characters
+      name: Engineering    # up to 40 characters
+      lead: tomek          # optional persona id
+  ```
+
+  A missing file means no teams (every persona shows under "No team"). A file that does not parse is logged once and
+  treated as missing; the chart shows a warning line.
+- **Team and specialty.** A persona's frontmatter takes `team: <team id>` and `specialty: <one line, up to 120
+  characters>`, both optional. They show in the roster every persona gets in its prompt (`bartek: Bartek, Developer,
+  Engineering (.NET backend)`), on the profile (both editable there; the team must exist in `teams.yml`, and edits land
+  in the profile's change log), and in hiring: a `make_candidates` draft needs a `team` and may carry a `specialty`,
+  a hire writes both, and a clone keeps the role and team and asks Hania for a different specialty. Routing is
+  unchanged: the PM still picks by role, and the roster lets it choose between two personas of one role.
+- **Org chart.** The `team` rail button shows the chart: you at the top, then each team with its lead first, its
+  members with role and specialty, and gap badges. `GET /api/org` returns the same data (teams with members, personas
+  with no team, gaps, an optional warning). **Reporting lines are derived**, not stored: a member reports to the lead of
+  their team, a lead reports to you, and a persona in a team without a lead, or with no team, reports to you.
+- **Gap rules.** Detection is plain code over the personas, `teams.yml`, tickets, ticket channel logs and the skill
+  catalog. It runs at startup, on `GET /api/org`, and (debounced by 5 seconds) after a hire, a profile edit, a card
+  apply, a ticket opening or changing, and an escalation.
+
+  | Kind | Key | Fires when | Measure | Wakes Hania |
+  |---|---|---|---|---|
+  | empty team | `empty-team:<team>` | a team in `teams.yml` has no persona | 0 | yes |
+  | overload | `overload:<persona>` | the persona is on at least `maxActiveTickets` tickets with status `open`, `ready-for-gate` or `held` | the ticket count | yes |
+  | escalations | `escalations:<team>` | 3 or more ticket questions rerouted to you in the last 30 days, counted against the team of `escalatedFrom` (the persona who was asked and could not settle it) | the count | yes |
+  | unowned skills | `skills-unowned` | a repo skill or agent is named by no persona's `uses` | the number unowned | yes |
+  | single member | `single:<team>` | a team has exactly one persona | 1 | chart only |
+  | no lead | `no-lead:<team>` | a team has members but no lead | 0 | chart only |
+  | lead outside | `lead-outside:<team>` | a team's lead is not one of its members | 0 | chart only |
+  | no team | `no-team:<persona>` | a persona has no team, or one not in `teams.yml` | 0 | chart only |
+
+  Only ticket channels count for escalations (feedback and scouting questions do not). A skill or agent is "named"
+  only by an exact `uses` entry: `<name>`, `.claude/skills/<name>`, `.claude/skills/<name>/SKILL.md`,
+  `.claude/agents/<name>` or `.claude/agents/<name>.md`. A folder pointer (`.claude/skills`) or a glob does not count,
+  and plugin skills are not part of the rule.
+- **Gap state.** `<state>/gaps.json` keeps one record per key (`G-NNN`, `open`, `proposed`, `dismissed` or `resolved`).
+  A key seen for the first time, or again after it resolved, is new. A key no longer detected becomes `resolved`. A
+  `dismissed` gap stays dismissed while detected, and comes back as new only when its measure rises above the one it
+  was dismissed at; an empty team therefore does not return after a dismissal. A `proposed` gap is not offered again
+  while its card is pending. There is no baseline pass: the first start treats every detected gap as new.
+  `GET /api/gaps` lists them, `?status=open|proposed|dismissed|resolved` filters.
+- **Hania's gap turn.** New gaps from one pass are batched into **one** `[gap review]` turn for Hania in `dm-hania`,
+  with each gap's data (the last 5 escalated questions, the unowned names with descriptions, the overloaded persona's
+  tickets) and the roster. She gets no new read access; she answers each gap with `propose_gap` (a card) or
+  `close_gap` (`{ gap, reason }`, reason up to 300 characters, which dismisses the gap with a status line). A gap she
+  leaves unanswered stays `open` and is offered again. No review runs while she is busy or has no turn to spare.
+  `--gap-turns-per-day` caps these turns per local calendar day; the day and its count live in
+  `gaps.json`, so a restart does not reset it, and gaps found at the cap wait for the next allowed turn. `0` means
+  rules only: gaps show on the chart and nobody is woken.
+- **Gap card.** `propose_gap` posts a card in `dm-hania` (a new one for the same gap supersedes the pending one). It
+  carries the gap, a `proposal`, `role`, `team`, `specialty` (up to 120 characters), `uses` suggestions with reasons,
+  and a single-line `why` of up to 300 characters that must contain the gap's measure.
+  - `hire` (a new role, or a second profile of a role with a different specialty): **recruit** asks Hania for
+    candidates with `make_candidates` built from the card, and the card links the resulting offer.
+  - `retrain` (change an existing persona's specialty and add `uses`): **apply** writes the `specialty` and appends the
+    missing `uses` entries to the persona file, credited to `gap G-NNN` in the change log, and the channel says
+    `<file> changed; commit it.` A retrain keeps the persona's role and team. If a step fails, earlier steps stay
+    written and the card stays pending.
+  - **dismiss** (either kind) closes the card and dismisses the gap at its current measure.
+
+  Decide on the card, or `GET /api/gaps/cards` and `POST /api/gaps/cards/<card> {"action":"recruit"|"apply"|"dismiss"}`.
+- **The backend never commits.** Commit `teams.yml` and any persona file a hire or a retrain changed.
 
 ## Limits
 

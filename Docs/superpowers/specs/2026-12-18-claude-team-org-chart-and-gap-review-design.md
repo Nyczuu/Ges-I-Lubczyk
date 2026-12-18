@@ -1,7 +1,7 @@
 # Claude team: org chart and HR gap review — design
 
 **Date:** 2026-12-18
-**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-18; implementation plan next.
+**Status:** SHIPPED AS DESIGNED — see tools/claude-team/src/teams.ts, src/org/gaps.ts, src/state/gaps.ts, src/team/gap-desk.ts and ui/src/components/OrgChart.tsx for current behavior; this doc will not be kept in sync with them.
 
 ## Problem
 

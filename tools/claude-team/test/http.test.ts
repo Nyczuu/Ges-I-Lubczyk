@@ -1407,12 +1407,12 @@ test('PATCH persona edits team and specialty, validated against teams.yml', asyn
 });
 
 test('gap routes: HR proposes a card and closes a gap; role, channel and op are checked', async () => {
-  const t = await setupTeam();
+  const t = await setupTeam(undefined, { teams: 'teams:\n  - id: ghost\n    name: Ghost\n' });
   try {
     t.router.org();
-    const qa = t.router.org().gaps.find((g) => g.key === 'empty-team:qa')!;
+    const qa = t.router.org().gaps.find((g) => g.key === 'empty-team:ghost')!;
     const gaps = (op: string, persona: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/gaps/${op}`, { persona, channel: `dm-${persona}`, ...body });
-    const card = { gap: qa.id, proposal: 'hire', role: 'QA', team: 'qa', uses: [{ entry: 'testing', reason: 'Owns the tests' }], why: 'Quality has 0 members' };
+    const card = { gap: qa.id, proposal: 'hire', role: 'QA', team: 'ghost', uses: [{ entry: 'testing', reason: 'Owns the tests' }], why: 'Quality has 0 members' };
 
     assert.equal((await gaps('propose', 'bartek', { card })).status, 403);
     assert.equal((await t.call('POST', '/internal/gaps/propose', { persona: 'hania', channel: 'dm-bartek', card })).status, 403);

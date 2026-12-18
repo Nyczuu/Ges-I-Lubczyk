@@ -2,6 +2,7 @@
 id: marta
 name: Marta
 role: AI Engineer
+team: ai
 model: opus
 effort: high
 tools: [Read, Grep, Glob, Skill]

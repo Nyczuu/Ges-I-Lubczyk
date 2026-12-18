@@ -2,6 +2,7 @@
 id: piotr
 name: Piotr
 role: PM
+team: product
 model: sonnet
 effort: medium
 tools: [Read, Grep, Glob]

@@ -2,6 +2,7 @@
 id: ada
 name: Ada
 role: Architect
+team: engineering
 model: opus
 effort: high
 tools: [Read, Grep, Glob, Skill]

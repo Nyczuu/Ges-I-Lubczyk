@@ -2,6 +2,7 @@
 id: ola
 name: Ola
 role: PO
+team: product
 model: opus
 effort: high
 tools: [Read, Grep, Glob, Skill, Agent, "Write(Docs/Specs/**)", "Edit(Docs/Specs/**)"]

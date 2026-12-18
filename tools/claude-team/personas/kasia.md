@@ -2,6 +2,7 @@
 id: kasia
 name: Kasia
 role: QA
+team: qa
 model: sonnet
 effort: medium
 tools: [Read, Grep, Glob, Skill, "Bash(dotnet test:*)", "Bash(git diff:*)", "Bash(git log:*)"]

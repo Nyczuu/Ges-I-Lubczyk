@@ -2,6 +2,7 @@
 id: bartek
 name: Bartek
 role: Developer
+team: engineering
 model: opus
 effort: high
 tools: [Read, Grep, Glob, Edit, Write, Skill, "Bash(dotnet build:*)", "Bash(dotnet test:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)"]
