@@ -334,6 +334,34 @@ if (offered('close_gap')) server.registerTool(
   },
 );
 
+// ---- directory: HR ----
+
+if (offered('read_directory')) server.registerTool(
+  'read_directory',
+  {
+    description: "The whole team: teams with their lead and members, and each person's role, team, specialty, who they report to, skills with descriptions and first duty sentence. Use it to point the developer to the right person.",
+    inputSchema: {},
+  },
+  async () => {
+    const r = await callBackend('/internal/directory', { method: 'POST', body: { persona, channel } });
+    if (!r.ok) return r.result;
+    return text(JSON.stringify(r.json));
+  },
+);
+
+if (offered('read_profile')) server.registerTool(
+  'read_profile',
+  {
+    description: 'Everything about one persona: settings, tools, traits, character, full duties, skills, accepted agreements, tickets and stats.',
+    inputSchema: { persona: short.describe('The persona id, e.g. ada.') },
+  },
+  async ({ persona: subject }) => {
+    const r = await callBackend('/internal/profile', { method: 'POST', body: { persona, channel, subject } });
+    if (!r.ok) return r.result;
+    return text(JSON.stringify(r.json));
+  },
+);
+
 // ---- skill scouting: HR ----
 
 // Permissive on purpose: the backend validates each item and its error text is what HR needs to fix the card.

@@ -31,7 +31,7 @@ export function teamTools(p: Persona): string[] {
     ...(p.role === 'HR' ? [
       'mcp__team__list_skills', 'mcp__team__make_candidates', 'mcp__team__propose_change', 'mcp__team__close_feedback',
       'mcp__team__propose_skills', 'mcp__team__close_scouting', 'mcp__team__start_scouting',
-      'mcp__team__propose_gap', 'mcp__team__close_gap',
+      'mcp__team__propose_gap', 'mcp__team__close_gap', 'mcp__team__read_directory', 'mcp__team__read_profile',
     ] : []),
     ...(p.role === 'R&D' ? ['mcp__team__search_marketplaces', 'mcp__team__search_github', 'mcp__team__search_marketplace_repos'] : []),
     ...(p.role === 'AI Engineer' ? [

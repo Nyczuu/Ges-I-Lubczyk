@@ -378,6 +378,18 @@ export function createServer(deps: ServerDeps): http.Server {
         }
         return send(res, 404, { error: 'not found' });
       }
+      if (method === 'POST' && seg.length === 2 && (seg[1] === 'directory' || seg[1] === 'profile')) {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        // Each read checks the caller's role itself; the MCP offer list is not a permission.
+        if (seg[1] === 'directory') {
+          const x = deps.router.directory(persona.id);
+          return x.ok ? send(res, 200, x.directory) : send(res, x.status, { error: x.error });
+        }
+        const x = deps.router.profile(persona.id, b.subject);
+        return x.ok ? send(res, 200, x.profile) : send(res, x.status, { error: x.error });
+      }
       if (method === 'GET' && seg.length === 2 && seg[1] === 'skills') {
         const persona = personaById(url.searchParams.get('persona') ?? '');
         if (!persona) throw new HttpError(400, 'unknown persona');

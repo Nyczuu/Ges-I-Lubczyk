@@ -74,7 +74,7 @@ test('config points at server with env', () => {
 
 const ALL_TOOLS = [
   'close_feedback', 'close_gap', 'close_scouting', 'declare_files', 'fetch_source', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
-  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_gap', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_stats',
+  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_gap', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_directory', 'read_profile', 'read_stats',
   'record_review', 'request_approval', 'retitle_ticket', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
 ];
 

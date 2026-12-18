@@ -1514,3 +1514,19 @@ test('GET /api/gaps?status= returns proposed and resolved records', async () => 
     assert.deepEqual(all.filter((k) => k !== 'empty-team:analytics'), await keys(''));
   } finally { await t.close(); }
 });
+
+test('directory routes: HR reads the directory and a profile; role and subject are checked', async () => {
+  const t = await setupTeam();
+  try {
+    const dir = await t.call('POST', '/internal/directory', { persona: 'hania', channel: 'dm-hania' });
+    assert.equal(dir.status, 200);
+    const body = await dir.json() as { people: { id: string }[] };
+    assert.ok(body.people.some((p) => p.id === 'ada'));
+    assert.equal((await t.call('POST', '/internal/directory', { persona: 'bartek', channel: 'dm-bartek' })).status, 403);
+    const prof = await t.call('POST', '/internal/profile', { persona: 'hania', channel: 'dm-hania', subject: 'ada' });
+    assert.equal(prof.status, 200);
+    assert.equal((await prof.json() as { id: string }).id, 'ada');
+    assert.equal((await t.call('POST', '/internal/profile', { persona: 'hania', channel: 'dm-hania', subject: 'nobody' })).status, 400);
+    assert.equal((await t.call('POST', '/internal/profile', { persona: 'bartek', channel: 'dm-bartek', subject: 'ada' })).status, 403);
+  } finally { await t.close(); }
+});
