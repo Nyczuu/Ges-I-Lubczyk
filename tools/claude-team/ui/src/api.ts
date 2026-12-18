@@ -81,8 +81,8 @@ export const api = {
     call<AieCard>('POST', `/api/aie/cards/${enc(card)}/items/${enc(item)}`, { action }),
   /** The org chart: teams with their members, personas with no team, the current gaps. */
   org: () => call<OrgView>('GET', '/api/org'),
-  /** Every gap record, resolved ones included. */
-  gaps: () => call<GapRecord[]>('GET', '/api/gaps'),
+  /** Every gap record, resolved ones included (`status=all`; with no status the list leaves resolved ones out). */
+  gaps: () => call<GapRecord[]>('GET', '/api/gaps?status=all'),
   /** Every gap card, decided and superseded ones included. */
   gapCards: () => call<GapCard[]>('GET', '/api/gaps/cards'),
   /** Recruits for, retrains for, or dismisses a gap; the WS `gap`, `offer`, `persona` and `org` events update state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */

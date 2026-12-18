@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { aieItemOutcome, aieWhyLabel, canPromote, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { aieItemOutcome, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { AieCard, Agreement, Approval, GapCard, GapRecord, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 import type { OrgView } from '../src/team/gap-desk.ts';
 
@@ -805,4 +805,41 @@ test('an org event marks the org data stale; the org action stores an OrgView an
   assert.equal(s.orgStale, false);
   s = reduce(s, { type: 'org', org: { ...orgView(), gaps: [gapRecord('G-001')] } });
   assert.equal(s.gaps['G-001']!.detail, 'the analytics team has 0 members');
+});
+
+test('a gaps action merges the fetched records by id and keeps the others', () => {
+  let s = reduce(loaded(), { type: 'org', org: { ...orgView(), gaps: [gapRecord('G-001'), gapRecord('G-002')] } });
+  s = reduce(s, { type: 'gaps', gaps: [{ ...gapRecord('G-001'), status: 'resolved' }, gapRecord('G-003')] });
+  assert.deepEqual(Object.keys(s.gaps).sort(), ['G-001', 'G-002', 'G-003']);
+  assert.equal(s.gaps['G-001']!.status, 'resolved');
+});
+
+test('an org or gap event in any view refetches every gap record, resolved ones included', () => {
+  assert.equal(refetchesGaps({ type: 'org' }), true);
+  assert.equal(refetchesGaps({ type: 'gap', card: gapCard('gc1') }), true);
+  assert.equal(refetchesGaps({ type: 'aie', card: aieCard('c1', ['pending']) }), false);
+  const api = fs.readFileSync(new URL('../ui/src/api.ts', import.meta.url), 'utf8');
+  assert.ok(api.includes("call<GapRecord[]>('GET', '/api/gaps?status=all')"));
+  const main = fs.readFileSync(new URL('../ui/src/main.tsx', import.meta.url), 'utf8');
+  assert.ok(main.includes('refetchesGaps(e)'));
+});
+
+test('pending gap cards wait on the developer and mark their HR persona as waiting, as AI Engineer cards do', () => {
+  let s = loaded();
+  s = reduce(s, { type: 'gap', card: { ...gapCard('later'), at: '2026-12-18T11:00:00.000Z' } });
+  s = reduce(s, { type: 'gap', card: gapCard('first') });
+  for (const status of ['recruited', 'applied', 'dismissed', 'superseded'] as const) s = reduce(s, { type: 'gap', card: gapCard(status, status) });
+  assert.deepEqual(pendingGaps(s).map((c) => c.id), ['first', 'later']);
+  s = reduce(s, { type: 'aie', card: aieCard('c1', ['pending']) });
+  assert.deepEqual([...waitingPersonas(s)].sort(), ['hania', 'marta']);
+  const inbox = fs.readFileSync(new URL('../ui/src/components/Inbox.tsx', import.meta.url), 'utf8');
+  assert.ok(inbox.includes('<GapCard'));
+});
+
+test('the org chart links only reviewed gaps to HR, mutes chart-only flags and leaves dismissed gaps off', () => {
+  const src = fs.readFileSync(new URL('../ui/src/components/OrgChart.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes("g.wakes && (g.status === 'open' || g.status === 'proposed')"));
+  assert.ok(src.includes('<span class="gapb note mono">{gap.detail}</span>'));
+  assert.ok(src.includes("org.gaps.filter((g) => g.status !== 'dismissed' && g.status !== 'resolved')"));
+  assert.ok(!src.includes('dangerouslySetInnerHTML'));
 });

@@ -272,5 +272,6 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .org .lead { color: var(--main); }
 .gapb { display: block; margin: 4px 0 0 6px; padding: 2px 8px; border-radius: 6px; color: var(--err); background: var(--bg); text-align: left; overflow-wrap: anywhere; }
 button.gapb:hover { color: var(--txt); }
+.gapb.note { color: var(--sub-txt); }
 .orgchart .loose li + li { margin-top: 4px; }
 .pf .row input[type="text"] { background: var(--alt); color: var(--txt); border: 0; border-radius: 6px; padding: 4px 8px; font-size: 13px; width: 260px; max-width: 100%; }

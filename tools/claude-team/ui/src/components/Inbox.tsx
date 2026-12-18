@@ -1,10 +1,11 @@
-import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, Message, OfferGroup, SuggestionCard as Card, ScoutingSession, Ticket } from '../../../src/types.ts';
+import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, SuggestionCard as Card, ScoutingSession, Ticket } from '../../../src/types.ts';
 import { isCapCard, time, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
 import { OfferGroupCard } from './OfferGroupCard.tsx';
 import { AieCard, type AieAction } from './AieCard.tsx';
+import { GapCard, type GapAction } from './GapCard.tsx';
 import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
 import { Icon } from './icons.tsx';
 
@@ -20,6 +21,10 @@ interface Props {
   scouting: Record<string, ScoutingSession>;
   /** AI Engineer cards with a pending item. */
   aieCards: AieCardData[];
+  /** Pending gap cards. */
+  gapCards: GapCardData[];
+  /** Every gap record seen, so a gap card shows its gap's detail. */
+  gaps: Record<string, GapRecord>;
   /** Every agreement seen, so a merge item can show the rules it folds together. */
   agreements: Record<string, Agreement>;
   questions: Message[];
@@ -36,15 +41,16 @@ interface Props {
   onEditProposal: (p: ChangeProposal) => void;
   onDecideItem: (cardId: string, itemId: string, action: ItemAction) => void | Promise<void>;
   onDecideAie: (cardId: string, itemId: string, action: AieAction) => void | Promise<void>;
+  onDecideGap: (cardId: string, action: GapAction) => void | Promise<void>;
   onOpenQuestion: (q: Message) => void;
 }
 
 /** Needs you: pending agreements, then open questions grouped by ticket. */
-export function Inbox({ pending, approvals, offers, proposals, feedback, cards, scouting, aieCards, agreements, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onDecideAie, onOpenQuestion }: Props) {
+export function Inbox({ pending, approvals, offers, proposals, feedback, cards, scouting, aieCards, gapCards, gaps, agreements, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onDecideAie, onDecideGap, onOpenQuestion }: Props) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const groups = new Map<string, Message[]>();
   for (const q of questions) groups.set(q.channel, [...(groups.get(q.channel) ?? []), q]);
-  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && cards.length === 0 && aieCards.length === 0 && questions.length === 0;
+  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && cards.length === 0 && aieCards.length === 0 && gapCards.length === 0 && questions.length === 0;
 
   return (
     <main class="chat inbox" aria-label="inbox">
@@ -123,6 +129,19 @@ export function Inbox({ pending, approvals, offers, proposals, feedback, cards, 
               {aieCards.map((c) => (
                 <li key={c.id}>
                   <AieCard card={c} loaded personas={personas} agreements={agreements} onDecide={onDecideAie} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {gapCards.length > 0 && (
+          <section aria-label="gap cards">
+            <h2 class="h">gap cards</h2>
+            <ol class="col" aria-live="polite">
+              {gapCards.map((c) => (
+                <li key={c.id}>
+                  <div class="mono">{nameOf(c.by)} · {c.channel}</div>
+                  <GapCard card={c} loaded gap={gaps[c.gap]} nameOf={nameOf} onDecide={onDecideGap} />
                 </li>
               ))}
             </ol>

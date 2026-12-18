@@ -78,6 +78,8 @@ export type UiAction =
     inactive?: Agreement[];
   }
   | { type: 'org'; org: OrgView }
+  /** Every gap record as `GET /api/gaps?status=all` returned it, refetched after an `org` or `gap` event. */
+  | { type: 'gaps'; gaps: GapRecord[] }
   | { type: 'stats'; stats: PersonaStatsRecord[] }
   | { type: 'pending'; pending: Agreement[] }
   | { type: 'approvals'; approvals: Approval[] }
@@ -305,6 +307,24 @@ export function pendingAie(s: Pick<UiState, 'aieCards'>): AieCard[] {
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 
+/** Gap cards still waiting on the developer, oldest first. A decided or superseded card no longer waits. */
+export function pendingGaps(s: Pick<UiState, 'gapCards'>): GapCard[] {
+  return Object.values(s.gapCards).filter((c) => c.status === 'pending').sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Personas with a card waiting on the developer (an AI Engineer card or a gap card): their row shows the waiting dot. */
+export function waitingPersonas(s: Pick<UiState, 'aieCards' | 'gapCards'>): Set<string> {
+  return new Set([...pendingAie(s).map((c) => c.by), ...pendingGaps(s).map((c) => c.by)]);
+}
+
+/**
+ * True for an event after which the gap records may have changed: the UI refetches them all, in any view, so a gap
+ * card shows its gap's detail even before the team view first loads the chart.
+ */
+export function refetchesGaps(e: TeamEvent): boolean {
+  return e.type === 'org' || e.type === 'gap';
+}
+
 /** What an AI Engineer item shows once it has no buttons: `applied` or `skipped`, or nothing for one left pending. */
 export function aieItemOutcome(item: { status: string }): string | undefined {
   return item.status === 'pending' ? undefined : item.status;
@@ -480,6 +500,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
     // The bare `org` event only says the data changed; the fetched view (carried by the same action type) replaces it.
     case 'org':
       return 'org' in e ? { ...s, org: e.org, orgStale: false, gaps: { ...s.gaps, ...byId(e.org.gaps) } } : { ...s, orgStale: true };
+    case 'gaps':
+      return { ...s, gaps: { ...s.gaps, ...byId(e.gaps) } };
     case 'settings':
       return { ...s, settings: e.settings };
     case 'stats':

@@ -12,8 +12,15 @@ interface Props {
   onOpenChannel: (channel: string) => void;
 }
 
-/** One gap as a badge: its detail, linking to HR's channel, or a plain note when there is no HR persona. */
+/** A gap HR reviews: it wakes a review and is open or proposed. */
+const reviewed = (g: GapRecord): boolean => g.wakes && (g.status === 'open' || g.status === 'proposed');
+
+/**
+ * One gap on the chart. A reviewed gap is a red badge linking to HR's channel (a red note when there is no HR persona);
+ * a chart-only flag is a muted note. Dismissed gaps are left off the chart before this.
+ */
 function Badge({ gap, hr, onOpenChannel }: { gap: GapRecord; hr: PersonaView | undefined; onOpenChannel: (channel: string) => void }) {
+  if (!reviewed(gap)) return <span class="gapb note mono">{gap.detail}</span>;
   if (!hr) return <span class="gapb mono">{gap.detail} · no HR persona</span>;
   return (
     <button type="button" class="gapb mono" aria-label={`gap: ${gap.detail}; open ${hr.name}'s channel`} onClick={() => onOpenChannel(hr.channel)}>
@@ -38,9 +45,10 @@ function onArrows(e: KeyboardEvent): void {
 export function OrgChart({ org, personas, hr, onOpenPerson, onOpenChannel }: Props) {
   if (!org) return <main class="pf orgchart" aria-label="org chart"><p class="empty">org chart loading…</p></main>;
   const byId = (id: string): PersonaView | undefined => personas.find((p) => p.id === id);
-  const forPerson = (id: string): GapRecord[] => org.gaps.filter((g) => g.persona === id);
-  const forTeam = (id: string): GapRecord[] => org.gaps.filter((g) => g.team === id && g.persona === undefined);
-  const loose = org.gaps.filter((g) => g.team === undefined && g.persona === undefined);
+  const shown = org.gaps.filter((g) => g.status !== 'dismissed' && g.status !== 'resolved');
+  const forPerson = (id: string): GapRecord[] => shown.filter((g) => g.persona === id);
+  const forTeam = (id: string): GapRecord[] => shown.filter((g) => g.team === id && g.persona === undefined);
+  const loose = shown.filter((g) => g.team === undefined && g.persona === undefined);
 
   const person = (id: string, lead: boolean) => {
     const p = byId(id);

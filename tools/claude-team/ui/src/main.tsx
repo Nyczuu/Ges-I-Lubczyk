@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import type { ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingOffers, pendingProposals, personaStats, reduce, scoutingSessions, waitsOnYou } from './state.ts';
+import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingGaps, pendingOffers, pendingProposals, personaStats, reduce, refetchesGaps, scoutingSessions, waitingPersonas, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -70,7 +70,11 @@ function App() {
   // Every (re)connect refetches, so events missed while disconnected are not lost.
   useEffect(() => {
     setUnauthorizedHandler(() => setStale(true));
-    return connect((e) => dispatch(e), () => void load(), () => setStale(true));
+    return connect((e) => {
+      dispatch(e);
+      // Gap records have no event of their own: a gap card shows its record's detail, resolved ones included.
+      if (refetchesGaps(e)) api.gaps().then((gaps) => dispatch({ type: 'gaps', gaps }), () => {});
+    }, () => void load(), () => setStale(true));
   }, [load]);
 
   // The chats view opens on the first persona; the team view opens on the org chart (profileId stays '' until a person is chosen).
@@ -94,7 +98,8 @@ function App() {
   const sessions = useMemo(() => feedbackSessions(s), [s.feedback]);
   const cards = useMemo(() => pendingCards(s), [s.cards, s.scouting]);
   const aieCards = useMemo(() => pendingAie(s), [s.aieCards]);
-  const aieWaiting = useMemo(() => new Set(aieCards.map((c) => c.by)), [aieCards]);
+  const gapCards = useMemo(() => pendingGaps(s), [s.gapCards]);
+  const personasWaiting = useMemo(() => waitingPersonas(s), [s.aieCards, s.gapCards]);
   const aie = s.personas.find((p) => p.role === 'AI Engineer');
   const scoutings = useMemo(() => scoutingSessions(s), [s.scouting]);
   const hr = s.personas.find((p) => p.role === 'HR');
@@ -410,14 +415,14 @@ function App() {
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || aieCards.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || aieCards.length > 0 || gapCards.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && view !== 'board' && view !== 'runs' && view !== 'settings' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
           personas={s.personas}
           tickets={view === 'chats' ? tickets : []}
           waiting={waiting}
-          waitingPersonas={aieWaiting}
+          waitingPersonas={personasWaiting}
           status={s.status}
           unread={s.unread}
           selected={view === 'team' ? (profileId ? `dm-${profileId}` : '') : channel}
@@ -441,6 +446,8 @@ function App() {
           cards={cards}
           scouting={s.scouting}
           aieCards={aieCards}
+          gapCards={gapCards}
+          gaps={s.gaps}
           agreements={s.agreements}
           questions={s.questions}
           tickets={s.tickets}
@@ -454,6 +461,7 @@ function App() {
           onEditProposal={(p: ChangeProposal) => openChat(p.session)}
           onDecideItem={decideItem}
           onDecideAie={decideAie}
+          onDecideGap={decideGap}
           onOpenQuestion={(q: Message) => openChat(q.channel, q.id)}
         />
       )}
