@@ -312,3 +312,50 @@ test('applyCompactFocus replaces only its block when another key follows', () =>
   assert.deepEqual(parsePersona(after, 'zed.md').compactFocus, { keep: ['a'], drop: ['b'] });
   assert.equal(after.slice(0, after.indexOf('compact_focus:')), text.slice(0, text.indexOf('compact_focus:')));
 });
+
+const QA = [{ id: 'qa', name: 'Quality' }, { id: 'dev', name: 'Dev' }];
+
+test('edit sets team and specialty, inserted after the role line', () => {
+  for (const eol of ['\n', '\r\n'] as const) {
+    const { file, text, p } = setup(eol);
+    const spec = 'Perf: hot paths #1 "fast"';
+    const changes = applyPersonaEdit(file, p, { team: 'qa', specialty: spec });
+    const after = fs.readFileSync(file, 'utf8');
+    const a = text.split(eol);
+    const b = after.split(eol);
+    const role = a.indexOf('role: Developer');
+    assert.deepEqual(b.slice(role + 1, role + 3), ['team: qa', `specialty: ${JSON.stringify(spec)}`]);
+    assert.deepEqual([...b.slice(0, role + 1), ...b.slice(role + 3)], a);
+    const re = parsePersona(after, 'zed.md');
+    assert.equal(re.team, 'qa');
+    assert.equal(re.specialty, spec);
+    assert.equal(p.team, 'qa');
+    assert.equal(p.specialty, spec);
+    assert.deepEqual(changes.map((c) => [c.field, c.from, c.to]), [['team', '', 'qa'], ['specialty', '', spec]]);
+  }
+});
+
+test('edit replaces an existing team line and keeps CRLF', () => {
+  const { file, p } = setup('\r\n');
+  applyPersonaEdit(file, p, { team: 'qa', specialty: 'Old #1' });
+  const changes = applyPersonaEdit(file, p, { team: 'dev', specialty: 'New one' });
+  const after = fs.readFileSync(file, 'utf8');
+  assert.match(after, /\r\nteam: dev\r\nspecialty: New one\r\n/);
+  assert.equal((after.match(/^team:/gm) ?? []).length, 1);
+  assert.equal(after.replace(/\r\n/g, '').includes('\n'), false);
+  assert.deepEqual(changes.map((c) => [c.field, c.from, c.to]), [['team', 'qa', 'dev'], ['specialty', 'Old #1', 'New one']]);
+});
+
+test('validate refuses a team outside the given teams, a bad specialty and unknown fields', () => {
+  const { p } = setup('\n');
+  const msg = (e: unknown, teams?: typeof QA) => { const r = validatePersonaEdit(p, e, teams); return r.ok ? 'ok' : r.error; };
+  assert.equal(msg({ team: 'ops' }, QA), 'team must be one of qa, dev');
+  assert.equal(msg({ team: 'qa' }, QA), 'ok');
+  assert.equal(msg({ team: '' }, QA), 'team must be one of qa, dev');
+  assert.equal(msg({ team: 'qa' }), 'team must be one of ');
+  assert.match(msg({ specialty: 'x'.repeat(121) }), /specialty must be a single line/);
+  assert.match(msg({ specialty: 'a\nb' }), /specialty must be a single line/);
+  assert.match(msg({ specialty: '' }), /specialty must be a single line/);
+  assert.equal(msg({ specialty: 'x'.repeat(120) }), 'ok');
+  assert.equal(msg({ role: 'Boss' }, QA), 'unknown field: role');
+});

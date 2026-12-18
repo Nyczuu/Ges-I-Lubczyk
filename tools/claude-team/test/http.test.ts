@@ -1381,3 +1381,23 @@ test('an AI Engineer tuning item on an unsupported persona file layout is 422 an
     assert.deepEqual(((await (await t.call('GET', '/api/aie/cards?status=pending')).json()) as { id: string }[]).map((c) => c.id), [card.id]);
   } finally { await t.close(); }
 });
+
+test('PATCH persona edits team and specialty, validated against teams.yml', async () => {
+  const own = personaCopy();
+  fs.writeFileSync(path.join(own.personasDir, 'teams.yml'), 'teams:\n  - id: qa\n    name: Quality\n');
+  const t = await setup(null, own);
+  try {
+    const events: TeamEvent[] = [];
+    t.emitter.on('event', (e: TeamEvent) => events.push(e));
+    assert.equal((await t.call('PATCH', '/api/personas/ada', { team: 'nope' })).status, 400);
+    assert.equal(events.length, 0);
+    const r = await t.call('PATCH', '/api/personas/ada', { team: 'qa', specialty: 'Test design' });
+    assert.equal(r.status, 200);
+    const view = await r.json() as Record<string, any>;
+    assert.equal(view.team, 'qa');
+    assert.equal(view.specialty, 'Test design');
+    const ev = events.find((e) => e.type === 'persona');
+    assert.ok(ev && ev.type === 'persona' && ev.persona.team === 'qa' && ev.persona.specialty === 'Test design');
+    assert.match(fs.readFileSync(path.join(own.personasDir, 'ada.md'), 'utf8'), /\nteam: qa\r?\nspecialty: Test design\r?\n/);
+  } finally { await t.close(); }
+});

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { GitError } from '../git/ticket-git.ts';
 import { applyPersonaEdit, personaView, UnsupportedLayout, validatePersonaEdit } from '../personas-edit.ts';
+import { loadTeams } from '../teams.ts';
 import { Conflict, Forbidden, type Router } from '../router.ts';
 import { BadRequest } from '../team/ticket-router.ts';
 import { AlreadyDecided, NotFound, type AgreementStore } from '../state/agreements.ts';
@@ -423,7 +424,7 @@ export function createServer(deps: ServerDeps): http.Server {
     if (method === 'PATCH' && seg.length === 3 && seg[1] === 'personas') {
       const persona = personaById(seg[2]!);
       if (!persona) return send(res, 404, { error: 'unknown persona' });
-      const v = validatePersonaEdit(persona, await readBody(req));
+      const v = validatePersonaEdit(persona, await readBody(req), loadTeams(deps.personasDir).teams);
       if (!v.ok) throw new HttpError(400, v.error);
       let changes;
       try {

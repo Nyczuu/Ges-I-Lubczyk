@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeTextAtomic } from './state/atomic.ts';
 import { ASKS_WHEN, EFFORTS, parsePersona, PLAN, SELF_REVIEW, TESTS } from './personas.ts';
-import type { Change, Persona, PersonaEdit, Traits } from './types.ts';
+import { SPECIALTY_MAX } from './teams.ts';
+import type { Change, Persona, PersonaEdit, Team, Traits } from './types.ts';
 
 export const MODELS = ['haiku', 'sonnet', 'opus'];
 const TRAIT_ENUMS: Record<string, readonly string[]> = {
@@ -17,10 +18,10 @@ type Result = { ok: true; edit: PersonaEdit } | { ok: false; error: string };
 const bad = (error: string): Result => ({ ok: false, error });
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-export function validatePersonaEdit(p: Persona, edit: unknown): Result {
+export function validatePersonaEdit(p: Persona, edit: unknown, teams: Team[] = []): Result {
   if (!isObject(edit)) return bad('edit must be an object');
   for (const k of Object.keys(edit)) {
-    if (k !== 'model' && k !== 'effort' && k !== 'traits') return bad(`unknown field: ${k}`);
+    if (k !== 'model' && k !== 'effort' && k !== 'traits' && k !== 'team' && k !== 'specialty') return bad(`unknown field: ${k}`);
   }
   const out: PersonaEdit = {};
   if (edit.model !== undefined) {
@@ -51,7 +52,18 @@ export function validatePersonaEdit(p: Persona, edit: unknown): Result {
     }
     if (Object.keys(traits).length > 0) out.traits = traits as Partial<Traits>;
   }
-  if (out.model === undefined && out.effort === undefined && !out.traits) return bad('nothing to change');
+  if (edit.team !== undefined) {
+    if (typeof edit.team !== 'string' || !teams.some((t) => t.id === edit.team)) return bad(`team must be one of ${teams.map((t) => t.id).join(', ')}`);
+    out.team = edit.team;
+  }
+  if (edit.specialty !== undefined) {
+    const s = edit.specialty;
+    if (typeof s !== 'string' || s.trim() === '' || s.length > SPECIALTY_MAX || /[\r\n]/.test(s)) {
+      return bad(`specialty must be a single line of 1-${SPECIALTY_MAX} characters`);
+    }
+    out.specialty = s.trim();
+  }
+  if (out.model === undefined && out.effort === undefined && !out.traits && out.team === undefined && out.specialty === undefined) return bad('nothing to change');
   return { ok: true, edit: out };
 }
 
@@ -72,6 +84,20 @@ function setLine(lines: string[], field: string, value: string, file: string): v
     while (to < lines.length && (lines[to] === '' || /^[ \t]/.test(lines[to]!) || /^\s*#/.test(lines[to]!))) to++;
   }
   const key = sub ?? top;
+  if (sub === undefined && (top === 'team' || top === 'specialty')) {
+    // Optional top-level keys: replace the whole value (a quoted value may hold a "#"), or insert after `role:`.
+    const at = lines.findIndex((l) => new RegExp(`^${top}:([ \\t]|$)`).test(l));
+    if (at >= 0) {
+      lines[at] = `${top}: ${value}`;
+      return;
+    }
+    // `team` goes right after `role`, `specialty` right after `team` (or `role` when there is none).
+    const team = top === 'specialty' ? lines.findIndex((l) => /^team:([ \t]|$)/.test(l)) : -1;
+    const role = team >= 0 ? team : lines.findIndex((l) => /^role:[ \t]/.test(l));
+    if (role < 0) throw new Error(`${file}: cannot find the role line`);
+    lines.splice(role + 1, 0, `${top}: ${value}`);
+    return;
+  }
   const re = new RegExp(`^(${sub !== undefined ? '[ \\t]+' : ''}${key}:[ \\t]+)[^\\s#][^#]*?([ \\t]+#.*)?$`);
   for (let i = from; i < to; i++) {
     if (re.test(lines[i]!)) {
@@ -84,12 +110,18 @@ function setLine(lines: string[], field: string, value: string, file: string): v
 
 const writeFileAtomic = writeTextAtomic;
 
+/** A YAML scalar for a free-text value: plain when that is unambiguous, else a double-quoted JSON string. */
+const PLAIN_TEXT = /^[A-Za-z0-9 .,()-]+$/;
+const yamlText = (v: string) => (PLAIN_TEXT.test(v) && !v.startsWith('-') && v === v.trim() && !NOT_A_STRING.test(v) ? v : JSON.stringify(v));
+
 /**
  * Edits the persona file's frontmatter in place (comments, key order and the body stay as they are),
  * then updates `p`. Returns one Change per value that actually differs.
  */
 export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit, by = 'you'): Change[] {
   const wanted: [string, string | number, string | number][] = []; // [field, current, new]
+  if (edit.team !== undefined) wanted.push(['team', p.team ?? '', edit.team]);
+  if (edit.specialty !== undefined) wanted.push(['specialty', p.specialty ?? '', edit.specialty]);
   if (edit.model !== undefined) wanted.push(['model', p.model, edit.model]);
   if (edit.effort !== undefined) wanted.push(['effort', p.effort, edit.effort]);
   for (const [k, v] of Object.entries(edit.traits ?? {})) wanted.push([`traits.${k}`, p.traits[k as keyof Traits], v as string | number]);
@@ -103,7 +135,7 @@ export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit, by
   const lines = m[2]!.split(/\r?\n/);
   for (const [field, , to] of changed) {
     try {
-      setLine(lines, field, String(to), p.file);
+      setLine(lines, field, field === 'team' || field === 'specialty' ? yamlText(String(to)) : String(to), p.file);
     } catch {
       throw new UnsupportedLayout(`cannot edit ${field}: the persona file uses a layout this editor does not support`);
     }
@@ -124,6 +156,8 @@ export function applyPersonaEdit(file: string, p: Persona, edit: PersonaEdit, by
   p.model = parsed.model;
   p.effort = parsed.effort;
   p.traits = parsed.traits;
+  if (parsed.team !== undefined) p.team = parsed.team;
+  if (parsed.specialty !== undefined) p.specialty = parsed.specialty;
   return changed.map(([field, from, to]) => ({ persona: p.id, field, from: String(from), to: String(to), by, at }));
 }
 

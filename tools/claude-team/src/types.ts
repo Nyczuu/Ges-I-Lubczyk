@@ -79,7 +79,7 @@ export interface RunAgent {
 export interface RunUnit { id: string; status: string; round: number; reviews: number; flagged: boolean }
 export interface RunDetail extends RunSummary { units: RunUnit[]; agentList: RunAgent[]; orchestratorCostUsd: number }
 export interface PersonaEdit {
-  model?: string; effort?: Effort;
+  model?: string; effort?: Effort; team?: string; specialty?: string;
   traits?: Partial<Traits>;
 }
 export interface Change { persona: string; field: string; from: string; to: string; by: string; at: string }   // by: 'you' for profile edits, 'feedback FB-001' for applied cards
