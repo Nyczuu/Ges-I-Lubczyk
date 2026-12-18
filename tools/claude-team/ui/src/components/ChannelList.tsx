@@ -24,11 +24,13 @@ interface Props {
   onSelectScouting: (s: ScoutingSession) => void;
   /** Persona ids whose direct channel holds a card that waits on the developer (the AI Engineer's). */
   waitingPersonas?: ReadonlySet<string>;
+  /** The team view's first row, which opens the org chart; undefined in the chats view. */
+  orgRow?: { on: boolean; onSelect: () => void };
   filterRef: Ref<HTMLInputElement>;
 }
 
 export function ChannelList(props: Props) {
-  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, waitingPersonas, filterRef } = props;
+  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, waitingPersonas, orgRow, filterRef } = props;
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
   const shown = q ? personas.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) : personas;
@@ -143,6 +145,14 @@ export function ChannelList(props: Props) {
       )}
       <div class="h">{heading}</div>
       <ul>
+        {orgRow && (
+          <li>
+            <button type="button" class={`c${orgRow.on ? ' on' : ''}`} aria-current={orgRow.on ? 'true' : undefined} onClick={orgRow.onSelect}>
+              <span class="st none" aria-hidden="true" />
+              org chart
+            </button>
+          </li>
+        )}
         {shown.map((p) => {
           const working = status[p.id]?.status === 'working';
           const isUnread = unread[p.channel] === true;

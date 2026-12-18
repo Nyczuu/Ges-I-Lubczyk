@@ -10,6 +10,7 @@ interface Props {
 const ROWS: { key: keyof TeamSettings; label: string; hint: string }[] = [
   { key: 'compactAt', label: 'compact at', hint: 'share of the context window that triggers a compaction' },
   { key: 'ticketTurnCap', label: 'ticket turn cap', hint: 'turns a ticket may use before it stops and asks you' },
+  { key: 'gapTurnsPerDay', label: 'HR gap reviews per day (0 = off)', hint: 'HR turns that review org gaps each day; 0 keeps the detection rules only' },
   { key: 'sweepHours', label: 'sweep every', hint: 'how often the scouting sweep snapshots GitHub stars (0 = off)' },
 ];
 

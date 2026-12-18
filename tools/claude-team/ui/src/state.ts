@@ -1,10 +1,11 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { AieCard, Agreement, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
 import { isActive } from '../../src/team/ticket-state.ts';
 import { promotedLine } from '../../src/kb/promote-line.ts';
+import type { OrgView } from '../../src/team/gap-desk.ts';
 
 export { isCapCard, isQuestionToYou };
 
@@ -39,6 +40,14 @@ export interface UiState {
   cards: Record<string, SuggestionCard>;
   /** Every AI Engineer card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
   aieCards: Record<string, AieCard>;
+  /** Every gap card, by id, decided and superseded ones included. */
+  gapCards: Record<string, GapCard>;
+  /** Every gap record the UI has seen, by id (decided ones too): a gap card shows its record's detail. */
+  gaps: Record<string, GapRecord>;
+  /** The org chart data as `GET /api/org` last returned it; null until the team view first fetches it. */
+  org: OrgView | null;
+  /** True after an `org` event: the data in `org` may be out of date until the next fetch. */
+  orgStale: boolean;
   /** The team settings and their defaults; null until the first load. */
   settings: TeamSettings | null;
   defaults: TeamSettings | null;
@@ -64,10 +73,11 @@ export type UiAction =
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
     tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
     scouting?: ScoutingSession[]; cards?: SuggestionCard[];
-    aieCards?: AieCard[]; settings?: TeamSettings; defaults?: TeamSettings; stats?: PersonaStatsRecord[];
+    aieCards?: AieCard[]; gapCards?: GapCard[]; gaps?: GapRecord[]; settings?: TeamSettings; defaults?: TeamSettings; stats?: PersonaStatsRecord[];
     /** Retired and promoted agreements (the rest of `status=all`): a merge card shows the rules it merged. */
     inactive?: Agreement[];
   }
+  | { type: 'org'; org: OrgView }
   | { type: 'stats'; stats: PersonaStatsRecord[] }
   | { type: 'pending'; pending: Agreement[] }
   | { type: 'approvals'; approvals: Approval[] }
@@ -76,7 +86,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, aieCards: {}, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -406,6 +416,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         // The fetched list is every card; one that arrived over the socket during the fetch stays.
         cards: { ...s.cards, ...byId(e.cards ?? []) },
         aieCards: { ...s.aieCards, ...byId(e.aieCards ?? []) },
+        gapCards: { ...s.gapCards, ...byId(e.gapCards ?? []) },
+        gaps: { ...s.gaps, ...byId(e.gaps ?? []) },
         settings: e.settings ?? s.settings,
         defaults: e.defaults ?? s.defaults,
         stats: e.stats ? { ...s.stats, ...Object.fromEntries(e.stats.map((r) => [r.persona, r])) } : s.stats,
@@ -463,10 +475,11 @@ export function reduce(s: UiState, e: UiAction): UiState {
       };
     case 'aie':
       return { ...s, aieCards: { ...s.aieCards, [e.card.id]: e.card } };
-    // Not shown yet: the org chart and gap cards land with their UI.
     case 'gap':
+      return { ...s, gapCards: { ...s.gapCards, [e.card.id]: e.card } };
+    // The bare `org` event only says the data changed; the fetched view (carried by the same action type) replaces it.
     case 'org':
-      return s;
+      return 'org' in e ? { ...s, org: e.org, orgStale: false, gaps: { ...s.gaps, ...byId(e.org.gaps) } } : { ...s, orgStale: true };
     case 'settings':
       return { ...s, settings: e.settings };
     case 'stats':

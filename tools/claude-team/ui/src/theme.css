@@ -242,8 +242,8 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 
 /* AI Engineer card, agreement promote, settings view */
 .aie .rule { overflow-wrap: anywhere; }
-.aie .merged, .aie .plain { list-style: none; margin: 4px 0; padding: 0; }
-.aie .merged li, .aie .plain li { margin-top: 2px; overflow-wrap: anywhere; }
+.aie .merged, .aie .plain, .gapcard .plain { list-style: none; margin: 4px 0; padding: 0; }
+.aie .merged li, .aie .plain li, .gapcard .plain li { margin-top: 2px; overflow-wrap: anywhere; }
 .aie .dim, .pf .ag.dim { opacity: 0.55; }
 .aie .v .mono.dim { display: block; font-size: 11px; }
 .pf .promote { margin-top: 4px; align-items: center; }
@@ -253,3 +253,24 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .settings .vals th, .settings .vals td { text-align: left; padding: 6px 12px 6px 0; vertical-align: top; font-weight: 400; }
 .settings .vals thead th { color: var(--sub-txt); font-size: 12px; }
 .settings .src, .settings .ag .src { color: var(--sub-txt); font-size: 11px; }
+
+/* Org chart (team view with no person chosen) */
+.pf.orgchart { grid-template-columns: minmax(0, 1fr); }
+.orgchart .err { margin: 8px 0 0; }
+.org { margin-top: 18px; }
+.org .you { width: max-content; margin: 0 auto; padding: 6px 16px; border-radius: 8px; background: var(--alt); font-weight: 500; }
+.org .you .mono { margin-left: 6px; }
+.org .teams { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 22px; align-items: flex-start; }
+.org .tm { flex: 1 1 170px; max-width: 240px; padding: 10px 12px; border-radius: 8px; background: var(--alt); }
+.org .tm.empty { background: none; border: 1px dashed var(--sub); }
+.org .tm h2 { margin: 0 0 6px; font-size: 13px; color: var(--txt); font-weight: 500; letter-spacing: 0; }
+.org .tm .badge { color: var(--sub-txt); font-weight: 400; }
+.org .person { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 6px; border-radius: 6px; text-align: left; }
+.org .person:hover { background: var(--bg); }
+.org .person .rl { color: var(--sub-txt); font-size: 12px; text-transform: lowercase; }
+.org .person .sp { flex-basis: 100%; color: var(--sub-txt); font-size: 12px; overflow-wrap: anywhere; }
+.org .lead { color: var(--main); }
+.gapb { display: block; margin: 4px 0 0 6px; padding: 2px 8px; border-radius: 6px; color: var(--err); background: var(--bg); text-align: left; overflow-wrap: anywhere; }
+button.gapb:hover { color: var(--txt); }
+.orgchart .loose li + li { margin-top: 4px; }
+.pf .row input[type="text"] { background: var(--alt); color: var(--txt); border: 0; border-radius: 6px; padding: 4px 8px; font-size: 13px; width: 260px; max-width: 100%; }

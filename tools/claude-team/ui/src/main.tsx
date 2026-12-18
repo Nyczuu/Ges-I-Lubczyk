@@ -9,6 +9,8 @@ import { ChannelList } from './components/ChannelList.tsx';
 import { Board } from './components/Board.tsx';
 import type { ProposalAction } from './components/ChangeCard.tsx';
 import { Chat } from './components/Chat.tsx';
+import { OrgChart } from './components/OrgChart.tsx';
+import type { GapAction } from './components/GapCard.tsx';
 import { Inbox } from './components/Inbox.tsx';
 import { Profile } from './components/Profile.tsx';
 import { Settings } from './components/Settings.tsx';
@@ -41,9 +43,9 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, settingsNow, stats] = await Promise.all([
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats] = await Promise.all([
         api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.cards(),
-        api.aieCards(), api.settings(), api.stats(),
+        api.aieCards(), api.gapCards(), api.gaps(), api.settings(), api.stats(),
       ]);
       const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id)];
       const [lists, perPersona] = await Promise.all([
@@ -57,7 +59,7 @@ function App() {
       dispatch({
         type: 'loaded', personas, messages, pending, accepted: everyAgreement.filter((a) => a.status === 'accepted'),
         inactive: everyAgreement.filter((a) => a.status === 'retired' || a.status === 'promoted'),
-        tickets, questions, approvals, offers, feedback, proposals, scouting, cards, aieCards, settings, defaults, stats,
+        tickets, questions, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settings, defaults, stats,
       });
       setError('');
     } catch (e) {
@@ -71,12 +73,11 @@ function App() {
     return connect((e) => dispatch(e), () => void load(), () => setStale(true));
   }, [load]);
 
-  // Default selections once personas are known.
+  // The chats view opens on the first persona; the team view opens on the org chart (profileId stays '' until a person is chosen).
   useEffect(() => {
     const first = s.personas[0];
     if (!channel && first) setChannel(first.channel);
-    if (!profileId && first) setProfileId(first.id);
-  }, [s.personas, channel, profileId]);
+  }, [s.personas, channel]);
 
   const ticket = s.tickets[channel];
   const session = ticket ? undefined : s.feedback[channel];
@@ -118,6 +119,18 @@ function App() {
     api.stats().then((stats) => { if (live) dispatch({ type: 'stats', stats }); }, () => {});
     return () => { live = false; };
   }, [view, profileId]);
+
+  // The org chart (and the profile's team picker) refetch when the team view opens and after an `org` or `persona` event.
+  const orgFetched = useRef<{ view: View; personas: unknown } | null>(null);
+  useEffect(() => {
+    if (view !== 'team') { orgFetched.current = null; return; }
+    const seen = orgFetched.current;
+    if (s.org && !s.orgStale && seen && seen.personas === s.personas) return;
+    orgFetched.current = { view, personas: s.personas };
+    let live = true;
+    api.org().then((org) => { if (live) dispatch({ type: 'org', org }); }, () => {});
+    return () => { live = false; };
+  }, [view, s.personas, s.orgStale]);
 
   const runsFrom = useRef<View>('chats');
   const openRuns = useCallback((id: string) => {
@@ -215,16 +228,18 @@ function App() {
   const hire = useCallback((groupId: string, draftId: string) => decideOffer(() => api.hire(groupId, draftId), 'hire'), [decideOffer]);
   const discardOffer = useCallback((groupId: string) => decideOffer(() => api.discardOffer(groupId), 'discard'), [decideOffer]);
 
-  const clone = useCallback(async (name: string, role: string) => {
+  const clone = useCallback(async (name: string, role: string, team: string | undefined) => {
     if (!hr) return;
+    const teamName = team === undefined ? undefined : s.org?.teams.find((t) => t.id === team)?.name ?? team;
+    const where = teamName === undefined ? '' : ` in team ${teamName}`;
     try {
-      await api.send(hr.channel, `Clone ${name} (${role}): same role and duties, a new name and different traits. Ask me only what you cannot infer.`);
+      await api.send(hr.channel, `Clone ${name} (${role}${where}): same role and duties${teamName === undefined ? '' : ', same team'}, a new name, a different specialty and different traits. Ask me only what you cannot infer.`);
       setError('');
       openChat(hr.channel);
     } catch (e) {
       setError(`could not send: ${(e as Error).message}`);
     }
-  }, [hr, openChat]);
+  }, [hr, openChat, s.org]);
 
   const decideProposal = useCallback(async (id: string, action: ProposalAction) => {
     try {
@@ -285,6 +300,23 @@ function App() {
         void load();
       } else {
         // A 422 (the persona file layout cannot be edited) carries the step that failed; the row stays pending.
+        setError(`could not ${action}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
+  const decideGap = useCallback(async (cardId: string, action: GapAction) => {
+    try {
+      // The WS `gap`, `offer`, `persona` and `org` events update state; nothing to apply here.
+      await api.decideGap(cardId, action);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Decided elsewhere or its target is gone: reload so the card drops its buttons.
+        setError(e.message);
+        void load();
+      } else {
+        // A 422 (the persona file layout cannot be edited) carries the step that failed; the card stays pending.
         setError(`could not ${action}: ${(e as Error).message}`);
       }
     }
@@ -388,7 +420,8 @@ function App() {
           waitingPersonas={aieWaiting}
           status={s.status}
           unread={s.unread}
-          selected={view === 'team' ? `dm-${profileId}` : channel}
+          selected={view === 'team' ? (profileId ? `dm-${profileId}` : '') : channel}
+          orgRow={view === 'team' ? { on: profileId === '', onSelect: () => setProfileId('') } : undefined}
           onSelect={(p) => (view === 'team' ? setProfileId(p.id) : openChat(p.channel))}
           onSelectTicket={(t) => openChat(t.id)}
           sessions={view === 'chats' ? sessions : []}
@@ -449,6 +482,8 @@ function App() {
           feedback={s.feedback}
           cards={s.cards}
           aieCards={s.aieCards}
+          gapCards={s.gapCards}
+          gaps={s.gaps}
           scouting={s.scouting}
           loaded={s.loaded}
           openQuestions={openQuestions}
@@ -461,6 +496,7 @@ function App() {
           onDecideProposal={decideProposal}
           onDecideItem={decideItem}
           onDecideAie={decideAie}
+          onDecideGap={decideGap}
           onCap={cap}
           onGate={gate}
           onOverlap={overlap}
@@ -470,6 +506,15 @@ function App() {
         />
       )}
       {view === 'settings' && <Settings settings={s.settings} defaults={s.defaults} />}
+      {view === 'team' && !profile && (
+        <OrgChart
+          org={s.org}
+          personas={s.personas}
+          hr={hr}
+          onOpenPerson={setProfileId}
+          onOpenChannel={(c) => openChat(c)}
+        />
+      )}
       {view === 'team' && profile && (
         <Profile
           persona={profile}
@@ -480,12 +525,13 @@ function App() {
           onReview={aie && aie.id !== profile.id ? () => void review(profile.name) : undefined}
           aieName={aie?.name}
           onMessage={() => openChat(profile.channel)}
-          onClone={hr && hr.id !== profile.id ? () => void clone(profile.name, profile.role) : undefined}
+          onClone={hr && hr.id !== profile.id ? () => void clone(profile.name, profile.role, profile.team) : undefined}
           onFeedback={hr && hr.id !== profile.id ? (text) => startFeedback(profile.id, text) : undefined}
           session={sessions.find((x) => x.persona === profile.id && (x.status === 'open' || x.status === 'proposed'))}
           onOpenSession={(id) => openChat(id)}
           onScout={(text, includeSkipped) => startScouting(profile.id, text, includeSkipped)}
           scoutingSession={scoutings.find((x) => x.personas.includes(profile.id) && x.status !== 'closed')}
+          teams={s.org?.teams ?? []}
           onEdited={(p) => dispatch({ type: 'persona', persona: { ...p, file: '' } })}
         />
       )}

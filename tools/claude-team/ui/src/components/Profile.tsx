@@ -28,6 +28,8 @@ interface Props {
   /** This persona's open feedback session, if any; the field is replaced by a link to it. */
   session?: FeedbackSession;
   onOpenSession: (id: string) => void;
+  /** The teams of the org chart, for the team picker; empty until the org data loads. */
+  teams: { id: string; name: string }[];
   /** Starts a skill-scouting session for this persona and opens it; rejects with the server's reason. Undefined when scouting is not available. */
   onScout?: (text: string, includeSkipped: boolean) => Promise<void>;
   /** This persona's open scouting session, if any; the field is replaced by a link to it. */
@@ -79,7 +81,7 @@ function Promote({ files, onPromote }: { files: string[]; onPromote: (file: stri
   );
 }
 
-export function Profile({ persona, agreements, stats, record, onPromote, onReview, aieName, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession }: Props) {
+export function Profile({ persona, agreements, stats, record, onPromote, onReview, aieName, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession, teams }: Props) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -193,6 +195,14 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
     void edit({ traits: { turnsPerTask: Number(el.value) } });
   };
 
+  // The server rejects an empty specialty, so an emptied field just snaps back to the stored value.
+  const commitSpecialty = (el: HTMLInputElement): void => {
+    const next = el.value.trim();
+    if (next === (persona.specialty ?? '')) return;
+    if (next === '') { setRev((r) => r + 1); return; }
+    void edit({ specialty: next });
+  };
+
   return (
     <main class="pf" aria-label={`profile of ${persona.name}`}>
       <section>
@@ -293,6 +303,25 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
               disabled={maxActive >= 20}
             >+</button>
           </div>
+        </div>
+        <div class="row">
+          <label class="k" for="pf-team">team</label>
+          <select
+            id="pf-team" key={`team-${rev}-${persona.team ?? ''}`} value={persona.team ?? ''}
+            onChange={(e) => { if (e.currentTarget.value !== '') void edit({ team: e.currentTarget.value }); }}
+          >
+            {!teams.some((t) => t.id === persona.team) && <option value="">{persona.team ? `${persona.team} (unknown)` : 'no team'}</option>}
+            {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+        <div class="row">
+          <label class="k" for="pf-specialty">specialty</label>
+          <input
+            id="pf-specialty" type="text" maxLength={120} key={`specialty-${rev}-${persona.id}-${persona.specialty ?? ''}`}
+            defaultValue={persona.specialty ?? ''}
+            onBlur={(e) => commitSpecialty(e.currentTarget)}
+            onKeyDown={(e) => { if (e.key === 'Enter') commitSpecialty(e.currentTarget); }}
+          />
         </div>
         <h2>traits</h2>
         {(Object.keys(TRAITS) as EnumTrait[]).map((k) => (

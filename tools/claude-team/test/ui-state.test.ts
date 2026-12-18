@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { aieItemOutcome, aieWhyLabel, canPromote, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { AieCard, Agreement, Approval, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
+import type { AieCard, Agreement, Approval, GapCard, GapRecord, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
+import type { OrgView } from '../src/team/gap-desk.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
   id, name, role: 'developer', model: 'opus', effort: 'high', tools: [], uses: [],
@@ -763,4 +764,45 @@ test('the profile promote picker starts empty and promote waits for a chosen fil
   assert.ok(src.includes('<option value="">choose a file</option>'));
   assert.ok(src.includes('useState(\'\')'));
   assert.ok(src.includes('disabled={busy || !canPromote(files, file)}'));
+});
+
+const gapCard = (id: string, status: GapCard['status'] = 'pending'): GapCard => ({
+  id, key: id.toUpperCase(), gap: 'G-001', by: 'hania', channel: 'dm-hania', proposal: 'hire', role: 'Data Analyst', team: 'analytics',
+  uses: [], why: 'the analytics team has 0 members', status, at: '2026-12-18T10:00:00.000Z',
+});
+
+const gapRecord = (id: string): GapRecord => ({
+  id, key: 'empty-team:analytics', kind: 'empty-team', measure: 0, detail: 'the analytics team has 0 members', team: 'analytics', wakes: true,
+  firstSeen: '2026-12-18T09:00:00.000Z', status: 'open', offers: 0,
+});
+
+const orgView = (): OrgView => ({ teams: [{ id: 'eng', name: 'Engineering', lead: 'bartek', members: ['bartek'] }], noTeam: ['kasia'], gaps: [] });
+
+test('a gap event upserts the card by id', () => {
+  let s = reduce(loaded(), { type: 'gap', card: gapCard('gc1') });
+  s = reduce(s, { type: 'gap', card: gapCard('gc1') });
+  assert.deepEqual(Object.keys(s.gapCards), ['gc1']);
+  s = reduce(s, { type: 'gap', card: gapCard('gc1', 'recruited') });
+  assert.equal(s.gapCards.gc1!.status, 'recruited');
+});
+
+test('loaded keeps a gap card that arrived over the socket during the fetch and adds the fetched ones', () => {
+  let s = reduce(loaded(), { type: 'gap', card: gapCard('live') });
+  s = reduce(s, { type: 'loaded', personas: s.personas, messages: {}, pending: [], accepted: [], tickets: [], questions: [], gapCards: [gapCard('old', 'dismissed')] });
+  assert.deepEqual(Object.keys(s.gapCards).sort(), ['live', 'old']);
+});
+
+test('an org event marks the org data stale; the org action stores an OrgView and clears the mark', () => {
+  let s = loaded();
+  assert.equal(s.org, null);
+  s = reduce(s, { type: 'org', org: orgView() });
+  assert.equal(s.org!.teams[0]!.id, 'eng');
+  assert.equal(s.orgStale, false);
+  s = reduce(s, { type: 'org' });
+  assert.equal(s.orgStale, true);
+  assert.equal(s.org!.teams[0]!.id, 'eng');
+  s = reduce(s, { type: 'org', org: orgView() });
+  assert.equal(s.orgStale, false);
+  s = reduce(s, { type: 'org', org: { ...orgView(), gaps: [gapRecord('G-001')] } });
+  assert.equal(s.gaps['G-001']!.detail, 'the analytics team has 0 members');
 });

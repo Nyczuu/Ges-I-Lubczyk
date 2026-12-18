@@ -1,4 +1,5 @@
-import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
+import type { OrgView } from '../../src/team/gap-desk.ts';
 import type { PersonaView } from './state.ts';
 
 // The server replaces __TEAM_TOKEN__ in index.html with the per-start UI token.
@@ -78,6 +79,14 @@ export const api = {
   /** Applies or skips one memory or tuning item; the WS `aie`, `agreement`, `settings` and `persona` events update state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
   decideAieItem: (card: string, item: string, action: 'apply' | 'skip') =>
     call<AieCard>('POST', `/api/aie/cards/${enc(card)}/items/${enc(item)}`, { action }),
+  /** The org chart: teams with their members, personas with no team, the current gaps. */
+  org: () => call<OrgView>('GET', '/api/org'),
+  /** Every gap record, resolved ones included. */
+  gaps: () => call<GapRecord[]>('GET', '/api/gaps'),
+  /** Every gap card, decided and superseded ones included. */
+  gapCards: () => call<GapCard[]>('GET', '/api/gaps/cards'),
+  /** Recruits for, retrains for, or dismisses a gap; the WS `gap`, `offer`, `persona` and `org` events update state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
+  decideGap: (card: string, action: 'recruit' | 'apply' | 'dismiss') => call<GapCard>('POST', `/api/gaps/cards/${enc(card)}`, { action }),
   /** Knowledge-base file paths a rule may be promoted into. */
   knowledgeFiles: () => call<string[]>('GET', '/api/knowledge-files'),
   /** Promotes an accepted agreement's rule into a knowledge-base file; the WS `agreement` event updates state. 409 when it is no longer accepted. */
