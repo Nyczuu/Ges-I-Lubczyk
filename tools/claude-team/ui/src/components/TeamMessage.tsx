@@ -71,7 +71,7 @@ export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onC
       {m.escalatedFrom && <div class="mono">escalated from {nameOf(m.escalatedFrom)}</div>}
       {toYou && open ? (
         <div class="card" aria-label={card === 'cap' ? 'turn cap, waiting on you' : card ? `${card}, waiting on you` : 'question waiting on you'}>
-          <div class="rule">{m.text}</div>
+          <div class="rule">{author ? <Mentions text={m.text} personas={personas} onOpen={onOpenPersona} /> : m.text}</div>
           {fields}
           <div class="btns">
             {card === 'cap' ? (

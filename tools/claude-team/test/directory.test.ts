@@ -53,6 +53,7 @@ test('reporting lines are derived', () => {
 
   const noLead = buildDirectory({ personas: PERSONAS, teams: [{ id: 'eng', name: 'Engineering', lead: 'nobody' }, ...TEAMS.slice(1)], catalog: CATALOG });
   assert.equal(noLead.people.find((p) => p.id === 'ada')!.reportsTo, 'you');
+  assert.equal('lead' in noLead.teams[0]!, false, 'a lead that is not a persona is not shown');
 });
 
 test('uses carry catalog descriptions and keep entries the catalog does not know', () => {

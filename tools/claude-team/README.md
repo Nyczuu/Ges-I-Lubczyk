@@ -420,7 +420,7 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   `?status=open|proposed|dismissed|resolved` filters, and `?status=all` lists every record, resolved ones included.
 - **Hania's gap turn.** New gaps from one pass are batched into **one** `[gap review]` turn for Hania in `dm-hania`,
   with each gap's data (the last 5 escalated questions, the unowned names with descriptions, the overloaded persona's
-  tickets) and the roster. She gets no new read access; she answers each gap with `propose_gap` (a card) or
+  tickets) and the roster. The review turn itself adds no read access; she answers each gap with `propose_gap` (a card) or
   `close_gap` (`{ gap, reason }`, reason up to 300 characters, which dismisses the gap with a status line). A gap she
   leaves unanswered stays `open` and is offered again, at most twice until its measure changes; after that it waits
   silently on the chart. The review input names each team with its id (`Analytics (analytics)`), since her tools take
@@ -499,7 +499,8 @@ compact_focus:
 subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona that holds either holds no other
 built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
-`make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills` and `close_scouting` for HR,
+`make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills`, `close_scouting`, `propose_gap`,
+`close_gap`, `read_directory` and `read_profile` for HR,
 `search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review`,
 `list_skills`, `read_stats`, `list_agreements`, `propose_memory` and `propose_tuning` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
 

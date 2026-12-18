@@ -22,3 +22,10 @@ test('an @ inside a word, an email or an unknown id stays text', () => {
 test('empty text has no parts', () => {
   assert.deepEqual(splitMentions('', known), []);
 });
+
+test('an open question card renders its text with mentions too', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../ui/src/components/TeamMessage.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /<div class="rule">\{m\.text\}<\/div>/);
+  assert.match(src, /<div class="rule">\{author \? <Mentions /);
+});

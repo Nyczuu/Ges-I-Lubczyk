@@ -51,7 +51,8 @@ export function buildDirectory(o: { personas: Persona[]; teams: Team[]; catalog:
   const ids = new Set(o.personas.map((p) => p.id));
   return {
     teams: o.teams.map((t) => ({
-      id: t.id, name: t.name, ...(t.lead !== undefined ? { lead: t.lead } : {}),
+      // A lead that is not a known persona is left out, so the directory never names someone who does not exist.
+      id: t.id, name: t.name, ...(t.lead !== undefined && ids.has(t.lead) ? { lead: t.lead } : {}),
       members: o.personas.filter((p) => p.team === t.id).map((p) => p.id),
     })),
     people: o.personas.map((p) => person(p, o.teams, ids, o.catalog)),
