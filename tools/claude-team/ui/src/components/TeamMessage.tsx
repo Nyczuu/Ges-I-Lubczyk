@@ -1,6 +1,7 @@
 import type { Message, TeamMessageType } from '../../../src/types.ts';
 import { isCapCard, time, type PersonaView } from '../state.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { Mentions } from './Mentions.tsx';
 
 export type CapAction = 'continue' | 'stop';
 export type OverlapAction = 'parallel' | 'hold';
@@ -17,6 +18,8 @@ interface Props {
   onCap: (action: CapAction) => void;
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
+  /** Opens a persona's direct chat, from an `@id` in the message. */
+  onOpenPersona: (id: string) => void;
 }
 
 const TYPE_ICON: Record<TeamMessageType, IconName> = {
@@ -34,7 +37,7 @@ function Field({ label, value, mono }: { label: string; value: string | undefine
 }
 
 /** A typed team message (`kind: 'team'`). Every persona-written value is rendered as a text node. */
-export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onCap, onGate, onOverlap }: Props) {
+export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onCap, onGate, onOverlap, onOpenPersona }: Props) {
   const nameOf = (id: string): string => (id === 'you' ? 'you' : personas.find((p) => p.id === id)?.name ?? id);
   const author = personas.find((p) => p.id === m.author);
   const type: TeamMessageType = m.type ?? 'status';
@@ -68,7 +71,7 @@ export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onC
       {m.escalatedFrom && <div class="mono">escalated from {nameOf(m.escalatedFrom)}</div>}
       {toYou && open ? (
         <div class="card" aria-label={card === 'cap' ? 'turn cap, waiting on you' : card ? `${card}, waiting on you` : 'question waiting on you'}>
-          <div class="rule">{m.text}</div>
+          <div class="rule">{author ? <Mentions text={m.text} personas={personas} onOpen={onOpenPersona} /> : m.text}</div>
           {fields}
           <div class="btns">
             {card === 'cap' ? (
@@ -101,7 +104,7 @@ export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onC
         </div>
       ) : (
         <>
-          <div class="body">{m.text}</div>
+          <div class="body">{author ? <Mentions text={m.text} personas={personas} onOpen={onOpenPersona} /> : m.text}</div>
           {fields}
           {toYou && <div class="mono outcome">answered</div>}
         </>

@@ -10,6 +10,7 @@ import { AieCard, type AieAction } from './AieCard.tsx';
 import { GapCard, type GapAction } from './GapCard.tsx';
 import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
 import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
+import { Mentions } from './Mentions.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
 
 interface Props {
@@ -57,6 +58,8 @@ interface Props {
   onGate: () => void;
   onOverlap: (action: OverlapAction) => void;
   onOpenTicket: (id: string) => void;
+  /** Opens a persona's direct chat, from an `@id` in a persona's message. */
+  onOpenPersona: (id: string) => void;
   /** Observer runs of the open ticket, and how to open their details. */
   runs: number;
   onRuns: () => void;
@@ -118,9 +121,10 @@ interface ItemProps {
   onDecideProposal: Props['onDecideProposal'];
   onEdit: () => void;
   onOpenTicket: Props['onOpenTicket'];
+  onOpenPersona: Props['onOpenPersona'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -152,7 +156,7 @@ function Item({ m, personas, tickets, agreements, approvals, offers, proposals, 
       ) : m.kind === 'gap' ? (
         <GapCard card={m.gapCardId ? gapCards[m.gapCardId] : undefined} loaded={loaded} gap={m.gapCardId && gapCards[m.gapCardId] ? gaps[gapCards[m.gapCardId]!.gap] : undefined} nameOf={(id) => personas.find((p) => p.id === id)?.name ?? id} onDecide={onDecideGap} />
       ) : (
-        <div class="body">{m.text}</div>
+        <div class="body">{personas.some((p) => p.id === m.author) ? <Mentions text={m.text} personas={personas} onOpen={onOpenPersona} /> : m.text}</div>
       )}
     </li>
   );
@@ -232,9 +236,10 @@ export function Chat(props: Props) {
               onCap={props.onCap}
               onGate={props.onGate}
               onOverlap={props.onOverlap}
+              onOpenPersona={props.onOpenPersona}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
           ))}
         </ol>
         {shown.length === 0 && (

@@ -420,7 +420,7 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   `?status=open|proposed|dismissed|resolved` filters, and `?status=all` lists every record, resolved ones included.
 - **Hania's gap turn.** New gaps from one pass are batched into **one** `[gap review]` turn for Hania in `dm-hania`,
   with each gap's data (the last 5 escalated questions, the unowned names with descriptions, the overloaded persona's
-  tickets) and the roster. She gets no new read access; she answers each gap with `propose_gap` (a card) or
+  tickets) and the roster. The review turn itself adds no read access; she answers each gap with `propose_gap` (a card) or
   `close_gap` (`{ gap, reason }`, reason up to 300 characters, which dismisses the gap with a status line). A gap she
   leaves unanswered stays `open` and is offered again, at most twice until its measure changes; after that it waits
   silently on the chart. The review input names each team with its id (`Analytics (analytics)`), since her tools take
@@ -442,6 +442,14 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   - **dismiss** (either kind) closes the card and dismisses the gap at its current measure.
 
   Decide on the card, or `GET /api/gaps/cards` and `POST /api/gaps/cards/<card> {"action":"recruit"|"apply"|"dismiss"}`.
+- **Directory.** Ask Hania in `dm-hania` who knows something or who to go to. She has two HR-only read tools (the
+  backend refuses anyone else): `read_directory` returns every team with its lead and members, and each person's role,
+  team, specialty, who they report to, `uses` entries with their catalog descriptions, and the first sentence of their
+  duties; `read_profile {persona}` returns everything about one persona (settings, tools, traits, character, full
+  duties, skills, accepted agreements, tickets and stats). She names people as `@<id>`: in any persona's message a
+  known `@id` is a link that opens that persona's chat. She points; she never forwards your question.
+- **Roles in the list.** The channel list shows each persona's role in small text under the name; in the team view the
+  line reads `role · specialty` when a specialty is set.
 - **The backend never commits.** Commit `teams.yml` and any persona file a hire or a retrain changed.
 
 ## Limits
@@ -491,7 +499,8 @@ compact_focus:
 subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona that holds either holds no other
 built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
-`make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills` and `close_scouting` for HR,
+`make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills`, `close_scouting`, `propose_gap`,
+`close_gap`, `read_directory` and `read_profile` for HR,
 `search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review`,
 `list_skills`, `read_stats`, `list_agreements`, `propose_memory` and `propose_tuning` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
 

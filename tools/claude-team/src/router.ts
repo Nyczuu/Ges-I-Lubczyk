@@ -31,6 +31,7 @@ import { AieDesk, type AieAgreementsResult, type AieCardResult, type AieStatsRes
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
 import { GapDesk, type GapCardResult, type GapCloseResult, type OrgView } from './team/gap-desk.ts';
+import { buildDirectory, buildProfile, type Directory, type Profile } from './team/directory.ts';
 import {
   ScoutingDesk, type CardResult, type FetchResult, type GithubResult, type MarketplaceResult, type RepoListResult, type ReviewResult,
   type ScoutingCloseResult, type StartScoutingResult,
@@ -333,6 +334,25 @@ export class Router {
   /** HR's close_gap. */
   closeGap(persona: string, channel: string, input: unknown): GapCloseResult {
     return this.gapDesk.close(persona, channel, input);
+  }
+
+  /** HR's read_directory: the whole team. Only a persona holding the HR role, from any of its channels. */
+  directory(persona: string): { ok: true; directory: Directory } | { ok: false; status: 403; error: string } {
+    if (this.deps.personas.find((p) => p.id === persona)?.role !== 'HR') return { ok: false, status: 403, error: 'only HR can read the directory' };
+    const d = this.deps;
+    return { ok: true, directory: buildDirectory({ personas: d.personas, teams: loadTeams(d.personasDir).teams, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }) }) };
+  }
+
+  /** HR's read_profile: everything about one persona. */
+  profile(persona: string, subject: unknown): { ok: true; profile: Profile } | { ok: false; status: 400 | 403; error: string } {
+    if (this.deps.personas.find((p) => p.id === persona)?.role !== 'HR') return { ok: false, status: 403, error: 'only HR can read a profile' };
+    const d = this.deps;
+    const id = typeof subject === 'string' ? subject : '';
+    const profile = d.personas.some((p) => p.id === id) ? buildProfile(id, {
+      personas: d.personas, teams: loadTeams(d.personasDir).teams, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }),
+      agreements: d.agreements.accepted(id), tickets: d.tickets.list(), stats: d.stats.get(id),
+    }) : undefined;
+    return profile ? { ok: true, profile } : { ok: false, status: 400, error: `unknown persona ${id}` };
   }
 
   /** The org chart and the current gaps, after a detection pass. */
