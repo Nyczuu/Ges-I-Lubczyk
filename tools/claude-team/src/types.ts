@@ -216,6 +216,8 @@ export interface GapRecord {
   id: string; key: string; kind: GapKind; measure: number; detail: string; team?: string; persona?: string; wakes: boolean;
   firstSeen: string; status: 'open' | 'proposed' | 'dismissed' | 'resolved';
   offers: number; dismissedAt?: string; dismissedMeasure?: number; reason?: string; cardId?: string;
+  /** Set while `proposed` once its card left pending (recruited or applied): the measure then; a higher one reopens the gap. */
+  settledMeasure?: number;
 }
 
 /** HR's answer to a gap: hire a new persona or retrain an existing one. */

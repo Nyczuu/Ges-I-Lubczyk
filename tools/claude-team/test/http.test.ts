@@ -1508,5 +1508,9 @@ test('GET /api/gaps?status= returns proposed and resolved records', async () => 
     await t.call('GET', '/api/org');
     assert.deepEqual(await keys('?status=resolved'), ['empty-team:analytics']);
     assert.ok(!(await keys('')).includes('empty-team:analytics'));
+    // `all` lists every record, resolved ones included (the UI shows a resolved gap's detail on its card).
+    const all = await keys('?status=all');
+    assert.ok(all.includes('empty-team:analytics'));
+    assert.deepEqual(all.filter((k) => k !== 'empty-team:analytics'), await keys(''));
   } finally { await t.close(); }
 });

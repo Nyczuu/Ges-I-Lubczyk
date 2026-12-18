@@ -169,12 +169,14 @@ test('rendered file round-trips special text', () => {
 });
 
 test('rendered layout matches an existing persona', () => {
-  const p = parsePersona(readFileSync(join(root, 'personas', 'kasia.md'), 'utf8'), 'kasia.md');
-  const { file: _f, ...rest } = p;
-  const d = { ...rest, team: 'qa' }; // kasia.md predates teams; the draft type requires one
-  const again = parsePersona(renderPersonaFile(d), 'kasia.md');
-  assert.deepEqual(again, { ...p, team: 'qa' });
-  assert.ok(renderPersonaFile(d).startsWith('---\nid: kasia\nname: Kasia\nrole: QA\nmodel: sonnet\neffort: medium\nteam: qa\ntools: [Read, Grep, Glob, Skill, "Bash(dotnet test:*)"'));
+  const text = readFileSync(join(root, 'personas', 'kasia.md'), 'utf8').replace(/\r\n/g, '\n');
+  const p = parsePersona(text, 'kasia.md');
+  const { file: _f, team, ...rest } = p;
+  assert.ok(team !== undefined, 'kasia.md names its team');
+  // team and specialty sit right after role, where setLine and the hand-written files put them.
+  assert.equal(renderPersonaFile({ ...rest, team }), text);
+  const withSpecialty = renderPersonaFile({ ...rest, team, specialty: 'Contract tests' });
+  assert.ok(withSpecialty.startsWith('---\nid: kasia\nname: Kasia\nrole: QA\nteam: qa\nspecialty: Contract tests\nmodel: sonnet\neffort: medium\ntools: ['));
 });
 
 const market = [
@@ -267,7 +269,7 @@ test('renderPersonaFile quotes a team id that YAML would read as a non-string', 
 test('renderPersonaFile writes team and specialty', () => {
   const d = draft({ specialty: 'Flows: "checkout" & refunds' });
   const text = renderPersonaFile(d);
-  assert.ok(text.includes('effort: medium\nteam: qa\nspecialty:'), text);
+  assert.ok(/\nrole: [^\n]*\nteam: qa\nspecialty: [^\n]*\nmodel: /.test(text), text);
   const p = parsePersona(text, 'qa-two.md');
   assert.equal(p.team, 'qa');
   assert.equal(p.specialty, 'Flows: "checkout" & refunds');

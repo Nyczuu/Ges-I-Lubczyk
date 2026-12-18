@@ -48,6 +48,9 @@ function line(v: unknown, max: number, name: string): string {
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** `Analytics (analytics)`: the name people read and the id HR's tools take. */
+const teamLabel = (t: Team): string => `${t.name} (${t.id})`;
+
 /**
  * The gap review: detection passes over the roster, `teams.yml`, tickets, escalations and the skill catalog, one
  * batched HR turn per pass for gaps that are new (within the daily cap, one review at a time), and HR's
@@ -59,7 +62,10 @@ export class GapDesk {
   /** Turns a persona has queued or running in any channel, the running one included. */
   private busy: (persona: string) => number;
   private timer: NodeJS.Timeout | undefined;
-  /** The HR persona id while its gap-review turn is queued or running. */
+  /**
+   * The HR persona id while its gap-review turn is queued or running. Cleared by HR's last idle event, or by the next
+   * offer once HR has nothing queued (a turn can end without an idle event, when it returns before it starts).
+   */
   private reviewing: string | undefined;
   /**
    * Review turns this process enqueued today. The cap counts the higher of this and the store's counter, so a counter
@@ -177,6 +183,7 @@ export class GapDesk {
   private offer(detected: DetectedGap[], teams: Team[], now: number): void {
     const d = this.d;
     const hr = this.hr();
+    if (this.reviewing && this.busy(this.reviewing) === 0) this.reviewing = undefined;
     if (!hr || this.reviewing || this.busy(hr.id) > 0) return;
     const gaps = d.gaps.toOffer();
     if (gaps.length === 0) return;
@@ -189,16 +196,18 @@ export class GapDesk {
     this.host.enqueue(hr, `dm-${hr.id}`, this.input(hr, gaps, detected, teams));
   }
 
-  /** `[gap review]`: each gap with its data, the roster, and what to do. */
+  /** `[gap review]`: each gap with its data, the teams with their ids, the roster, and what to do. */
   private input(hr: Persona, gaps: GapRecord[], detected: DetectedGap[], teams: Team[]): string {
     const lines = ['[gap review] Answer each of these gaps:'];
     for (const g of gaps) {
-      lines.push(`- ${g.id} (${g.kind}): ${g.detail}`);
+      lines.push(`- ${g.id} (${g.kind}${g.team !== undefined ? `, team ${g.team}` : ''}): ${g.detail}`);
       const data = detected.find((x) => x.key === g.key)?.data;
       for (const q of data?.questions ?? []) lines.push(`  - escalated question: ${q.replace(/\s+/g, ' ').trim().slice(0, QUESTION_MAX)}`);
       for (const s of data?.skills ?? []) lines.push(`  - ${s.name}: ${s.description}`);
       if (data?.tickets?.length) lines.push(`  - tickets: ${data.tickets.join(', ')}`);
     }
+    // propose_gap and make_candidates take a team id, so each team is named with its id.
+    if (teams.length > 0) lines.push('', `Teams: ${teams.map(teamLabel).join(', ')}`);
     lines.push('', 'Team:', ...this.d.personas.map((p) => rosterLine(p, teams, hr.id)), '', CLOSING);
     return lines.join('\n');
   }
@@ -284,7 +293,8 @@ export class GapDesk {
       const gap = this.answerable(o.gap);
       const reason = line(o.reason, REASON_MAX, 'reason');
       const d = this.d;
-      d.gaps.dismiss(gap.id, reason);
+      // The gap first: when it cannot be recorded nothing else changes, so HR can retry.
+      if (!d.gaps.dismiss(gap.id, reason)) throw new Error(`could not dismiss gap ${gap.id}; try close_gap again`);
       for (const c of d.gapCards.list().filter((x) => x.gap === gap.id && x.status === 'pending')) {
         d.emit({ type: 'gap', card: d.gapCards.update(c.id, { status: 'dismissed' }) });
       }
@@ -311,7 +321,8 @@ export class GapDesk {
     if (card.proposal !== 'hire') throw new Conflict('only a hire card can be recruited');
     const hr = this.persona(card.by)?.role === ROLE ? this.persona(card.by)! : this.hr();
     if (!hr) throw new Conflict('hire an HR persona first');
-    const team = this.teams().teams.find((t) => t.id === card.team)?.name ?? card.team;
+    const known = this.teams().teams.find((t) => t.id === card.team);
+    const team = known ? teamLabel(known) : card.team;
     const input = [
       `[gap ${card.gap} · recruit] The developer wants to recruit for gap ${card.gap}.`,
       `Role: ${card.role}`,
@@ -324,6 +335,7 @@ export class GapDesk {
     ].join('\n');
     // The card first: when the store cannot write it, HR is not asked.
     const done = this.d.gapCards.update(card.id, { status: 'recruited' });
+    this.d.gaps.settle(card.gap);
     this.d.emit({ type: 'gap', card: done });
     this.host.enqueue(hr, `dm-${hr.id}`, input);
     return done;
@@ -373,6 +385,7 @@ export class GapDesk {
 
     // A failing last step still tells the UI about the files already written (the step emits the persona event).
     const done = step('card', () => d.gapCards.update(card.id, { status: 'applied' }));
+    d.gaps.settle(card.gap);
     if (changes.length > 0) d.emit({ type: 'persona', persona: personaEvent(persona) });
     d.emit({ type: 'gap', card: done });
     const fields = [...new Set(changes.map((c) => c.field))];

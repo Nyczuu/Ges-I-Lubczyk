@@ -91,25 +91,31 @@ function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
 
 test('a new gap wakes HR once, batched', async () => {
   const s = setup();
+  const release = s.hold();
   s.router.scheduleGapReview();
-  await s.settle();
+  await sleep(20);
   const r = s.reviews();
   assert.equal(r.length, 1);
   assert.ok(r[0]!.config.endsWith('hania-dm-hania.mcp.json'), r[0]!.config);
   const input = r[0]!.input;
   assert.match(input, /^\[gap review\]/);
-  assert.match(input, /G-001 \(empty-team\): Analytics has no members/);
+  assert.match(input, /G-001 \(empty-team, team analytics\): Analytics has no members/);
   assert.match(input, /G-002 \(skills-unowned\): 2 repo skills or agents are named by no persona/);
   assert.match(input, /alpha: Alpha checks/);
   assert.match(input, /beta: Beta checks/);
   // The roster, in the same line format as every prompt's Team section.
   assert.match(input, /- bartek: Bartek, Developer, Core/);
+  // HR's tools take team ids: each team is named with its id.
+  assert.match(input, /^Teams: Core \(core\), Analytics \(analytics\)$/m);
   assert.ok(input.endsWith('Answer each gap with propose_gap or close_gap. Propose a specialist only when the data shows a repeated need; never propose cap, limit or compaction changes.'));
   assert.ok(s.events.some((e) => e.type === 'org'));
 
+  // While that turn runs, another pass offers nothing.
   s.router.scheduleGapReview();
-  await s.settle();
+  await sleep(20);
   assert.equal(s.reviews().length, 1);
+  release();
+  await s.settle();
 });
 
 test('the review input carries escalated questions and overloaded tickets', async () => {
@@ -122,7 +128,7 @@ test('the review input carries escalated questions and overloaded tickets', asyn
   s.router.scheduleGapReview();
   await s.settle();
   const input = s.reviews()[0]!.input;
-  assert.match(input, /\(escalations\): 3 questions from Core escalated/);
+  assert.match(input, /\(escalations, team core\): 3 questions from Core escalated/);
   assert.match(input, /Question 3 second line/);
   assert.match(input, /\(overload\): Bartek is in 1 active tickets/);
   assert.match(input, new RegExp(t.key));
@@ -192,14 +198,17 @@ test('daily cap', async () => {
 
 test('one review in flight', async () => {
   const s = setup();
+  const release = s.hold();
   s.router.scheduleGapReview();
-  await s.settle();
+  await sleep(20);
   assert.equal(s.reviews().length, 1);
-  // HR's gap turn has not ended (no idle event yet): a new gap waits.
+  // HR's gap turn has not ended: a new gap waits.
   s.addTeam('ops');
   s.router.scheduleGapReview();
-  await s.settle();
+  await sleep(20);
   assert.equal(s.reviews().length, 1);
+  release();
+  await s.settle();
 
   s.idle();
   await s.settle();
@@ -217,6 +226,19 @@ test('one review in flight', async () => {
   s.idle();
   await s.settle();
   assert.equal(s.reviews().length, 3);
+});
+
+test('a review turn that ended without its idle event reaching the desk does not block the next pass', async () => {
+  const s = setup();
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 1);
+  // Nothing is queued for HR any more, but no idle event came (as when a turn returns before it starts).
+  s.addTeam('ops');
+  s.router.scheduleGapReview();
+  await s.settle();
+  assert.equal(s.reviews().length, 2);
+  assert.ok(s.reviews()[1]!.input.includes('G-003'));
 });
 
 test('an idle event while another HR turn is still queued keeps the review in flight', async () => {
@@ -487,7 +509,7 @@ test('recruit asks HR for candidates', async () => {
   const call = s.calls.find((c) => c.input.startsWith('[gap G-001 · recruit]'));
   assert.ok(call, 'HR got a recruit turn');
   assert.ok(call.args[call.args.indexOf('--mcp-config') + 1]!.includes('dm-hania'));
-  for (const part of ['Analyst', 'Analytics', 'Product analytics', 'alpha', 'Checks the funnels']) assert.ok(call.input.includes(part), part);
+  for (const part of ['Analyst', 'Team: Analytics (analytics)', 'Product analytics', 'alpha', 'Checks the funnels']) assert.ok(call.input.includes(part), part);
   assert.ok(call.input.endsWith('Post candidates with make_candidates.'));
   assert.throws(() => s.router.decideGapCard(card.id, 'recruit'), { name: 'Conflict' });
 });
@@ -622,6 +644,42 @@ test('apply is only for a pending retrain card', () => {
   const card = propose(s);
   assert.throws(() => s.router.decideGapCard(card.id, 'apply'), { name: 'Conflict' });
   assert.equal(s.gapCards.get(card.id)!.status, 'pending');
+});
+
+test('a close_gap the gap store cannot record throws before closing the card or posting', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const s = setup({ turnsPerDay: 0 });
+  const card = propose(s);
+  const posted = s.log.list('dm-hania').length;
+  t.mock.method(s.gaps, 'dismiss', () => false);
+  assert.throws(() => s.router.closeGap('hania', 'dm-hania', { gap: 'G-001', reason: 'Later' }), /G-001/);
+  assert.equal(s.gapCards.get(card.id)!.status, 'pending');
+  assert.equal(s.log.list('dm-hania').length, posted);
+  assert.equal(s.gaps.get('G-001')!.status, 'proposed');
+});
+
+test('a recruited or applied card settles its gap, and a worse measure later reopens the gap', () => {
+  const s = setup({ turnsPerDay: 0 });
+  s.router.org();
+  const skills = s.idOf('skills-unowned');
+  const hire = propose(s, { ...HIRE, gap: skills, why: '2 skills have no owner' });
+  s.router.decideGapCard(hire.id, 'recruit');
+  assert.equal(s.gaps.get(skills)!.status, 'proposed');
+  assert.equal(s.gaps.get(skills)!.settledMeasure, 2);
+  s.router.org();
+  assert.equal(s.gaps.get(skills)!.status, 'proposed');
+  // A third unowned skill: the gap is worse than when the card was decided, so it is open to a review again.
+  fs.mkdirSync(path.join(s.root, '.claude', 'skills', 'gamma'), { recursive: true });
+  fs.writeFileSync(path.join(s.root, '.claude', 'skills', 'gamma', 'SKILL.md'), '---\nname: gamma\ndescription: Gamma checks\n---\nBody.\n');
+  s.router.org();
+  const g = s.gaps.get(skills)!;
+  assert.deepEqual([g.status, g.offers, g.cardId, g.settledMeasure], ['open', 0, undefined, undefined]);
+
+  personaFile(s, 'bartek');
+  const retrain = propose(s, { ...RETRAIN, gap: skills, uses: [{ entry: 'alpha', reason: 'r' }], why: '3 skills have no owner' });
+  assert.equal(s.gaps.get(skills)!.settledMeasure, undefined);
+  s.router.decideGapCard(retrain.id, 'apply');
+  assert.equal(s.gaps.get(skills)!.settledMeasure, 3);
 });
 
 test('a dismiss the gap store cannot record leaves the card pending and can be retried', (t) => {

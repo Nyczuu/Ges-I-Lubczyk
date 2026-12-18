@@ -547,8 +547,8 @@ export function createServer(deps: ServerDeps): http.Server {
     if (method === 'GET' && seg.length === 2 && seg[1] === 'gaps') {
       const status = url.searchParams.get('status');
       if (status === null) return send(res, 200, deps.router.gaps());
-      if (status !== 'open' && status !== 'proposed' && status !== 'dismissed' && status !== 'resolved') {
-        throw new HttpError(400, 'status must be open, proposed, dismissed or resolved');
+      if (status !== 'open' && status !== 'proposed' && status !== 'dismissed' && status !== 'resolved' && status !== 'all') {
+        throw new HttpError(400, 'status must be open, proposed, dismissed, resolved or all');
       }
       return send(res, 200, deps.router.gaps(status));
     }

@@ -345,9 +345,10 @@ export class Router {
     return this.gapDesk.cards();
   }
 
-  /** The gaps known now, optionally of one status. */
-  gaps(status?: GapRecord['status']): GapRecord[] {
-    return status === undefined ? this.deps.gaps.current() : this.deps.gaps.all().filter((g) => g.status === status);
+  /** The gaps known now (resolved ones left out), the records of one status, or `all` of them, resolved ones included. */
+  gaps(status?: GapRecord['status'] | 'all'): GapRecord[] {
+    if (status === undefined) return this.deps.gaps.current();
+    return status === 'all' ? this.deps.gaps.all() : this.deps.gaps.all().filter((g) => g.status === status);
   }
 
   /** The developer's choice on a gap card; throws `NotFound`, `Conflict` or `UnsupportedLayout`. */

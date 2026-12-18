@@ -55,10 +55,15 @@ export class GapStore {
       try { fs.renameSync(this.file, `${this.file}.corrupt-${Date.now()}`); } catch { /* best effort */ }
       return { doc: empty(), writable: true };
     }
-    const o = raw as Partial<Doc>;
-    const records = Array.isArray(o.records) ? o.records : [];
+    const o = raw as { records?: unknown; turns?: unknown; next?: unknown };
+    // A record must at least carry its id and key; a counter must be a whole number for a day, or the cap could not hold.
+    const records = (Array.isArray(o.records) ? o.records : []).filter((r): r is GapRecord =>
+      typeof r === 'object' && r !== null && typeof (r as GapRecord).id === 'string' && typeof (r as GapRecord).key === 'string');
+    const t = o.turns as { day?: unknown; count?: unknown } | null | undefined;
+    const turns = t && typeof t === 'object' && typeof t.day === 'string' && Number.isInteger(t.count) && (t.count as number) >= 0
+      ? { day: t.day, count: t.count as number } : null;
     const next = typeof o.next === 'number' && o.next >= 1 ? o.next : records.length + 1;
-    return { doc: { records, turns: o.turns && typeof o.turns.day === 'string' ? o.turns : null, next }, writable: true };
+    return { doc: { records, turns, next }, writable: true };
   }
 
   /** Best effort: gap bookkeeping never stops a turn, so a failed write is logged (once per failure run) and dropped. */
@@ -78,7 +83,8 @@ export class GapStore {
 
   /**
    * Fold one detection pass into the stored records and return the ones that became new: a key seen for the first
-   * time, a resolved key that reappears, and a dismissed key whose measure rose above the one it was dismissed at.
+   * time, a resolved key that reappears, a dismissed key whose measure rose above the one it was dismissed at, and a
+   * proposed key whose card was decided (`settledMeasure` set) whose measure rose above the one it settled at.
    * Records not detected resolve. A measure change on an open record resets its offers.
    */
   reconcile(detected: DetectedGap[], now: number): GapRecord[] {
@@ -97,13 +103,14 @@ export class GapStore {
           continue;
         }
         const changed = r.measure !== g.measure;
-        const reopened = r.status === 'resolved' || (r.status === 'dismissed' && g.measure > (r.dismissedMeasure ?? 0));
+        const reopened = r.status === 'resolved' || (r.status === 'dismissed' && g.measure > (r.dismissedMeasure ?? 0))
+          || (r.status === 'proposed' && r.settledMeasure !== undefined && g.measure > r.settledMeasure);
         r.kind = g.kind; r.measure = g.measure; r.detail = g.detail; r.wakes = g.wakes;
         if (g.team !== undefined) r.team = g.team; else delete r.team;
         if (g.persona !== undefined) r.persona = g.persona; else delete r.persona;
         if (reopened) {
           r.status = 'open'; r.offers = 0;
-          delete r.dismissedAt; delete r.dismissedMeasure; delete r.reason; delete r.cardId;
+          delete r.dismissedAt; delete r.dismissedMeasure; delete r.reason; delete r.cardId; delete r.settledMeasure;
           fresh.push(r);
         } else if (changed && r.status === 'open') {
           r.offers = 0;
@@ -137,7 +144,18 @@ export class GapStore {
   propose(id: string, cardId: string): void {
     this.update((d) => {
       const r = d.records.find((x) => x.id === id);
-      if (r) { r.status = 'proposed'; r.cardId = cardId; }
+      if (r) { r.status = 'proposed'; r.cardId = cardId; delete r.settledMeasure; }
+    });
+  }
+
+  /**
+   * The card of a proposed gap left pending (recruited or applied): the gap keeps `proposed`, and records the measure
+   * it had then, so only a worse measure reopens it. False when it could not be recorded.
+   */
+  settle(id: string): boolean {
+    return this.update((d) => {
+      const r = d.records.find((x) => x.id === id);
+      if (r && r.status === 'proposed') r.settledMeasure = r.measure;
     });
   }
 

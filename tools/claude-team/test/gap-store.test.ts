@@ -166,3 +166,49 @@ test('dismiss reports whether it was recorded', (t) => {
   fs.mkdirSync(f); // unreadable as a file: nothing can be written
   assert.equal(s.dismiss('G-001'), false);
 });
+
+test('a proposed gap whose card was decided reopens once its measure rises above the one it settled at', () => {
+  const s = new GapStore(file());
+  s.reconcile([gap(3)], 1);
+  s.propose('G-001', 'card-1');
+  assert.equal(s.settle('G-001'), true);
+  assert.equal(s.get('G-001')!.settledMeasure, 3);
+  assert.deepEqual(s.reconcile([gap(3)], 2), []);
+  assert.deepEqual(s.reconcile([gap(2)], 3), []);
+  assert.deepEqual(s.reconcile([gap(3)], 4), []);
+  assert.equal(s.get('G-001')!.status, 'proposed');
+  assert.deepEqual(s.toOffer(), []);
+  const rose = s.reconcile([gap(4)], 5);
+  assert.deepEqual(rose.map((g) => g.id), ['G-001']);
+  const g = s.get('G-001')!;
+  assert.deepEqual([g.status, g.offers, g.cardId, g.settledMeasure], ['open', 0, undefined, undefined]);
+  assert.equal(s.toOffer().length, 1);
+});
+
+test('a new card for a settled gap holds it again until that card is decided', () => {
+  const s = new GapStore(file());
+  s.reconcile([gap(3)], 1);
+  s.propose('G-001', 'card-1');
+  s.settle('G-001');
+  s.propose('G-001', 'card-2');
+  assert.equal(s.get('G-001')!.settledMeasure, undefined);
+  assert.deepEqual(s.reconcile([gap(5)], 2), []);
+  assert.equal(s.get('G-001')!.status, 'proposed');
+  assert.equal(s.get('G-001')!.cardId, 'card-2');
+});
+
+test('a turn counter that is not a whole number reads as none, and records that are not records are dropped', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const f = file();
+  const record = { id: 'G-001', key: 'empty-team:analytics', kind: 'empty-team', measure: 0, detail: 'd0', wakes: true, firstSeen: '', status: 'open', offers: 0 };
+  for (const count of ['x', -1, 1.5, null]) {
+    fs.writeFileSync(f, JSON.stringify({ records: [null, 5, 'G-009', { id: 'G-002' }, { key: 'k' }, record], turns: { day: '2026-12-18', count }, next: 3 }));
+    const s = new GapStore(f);
+    assert.equal(s.turnsOn('2026-12-18'), 0, String(count));
+    assert.deepEqual(s.all().map((r) => r.id), ['G-001'], String(count));
+    s.noteTurn('2026-12-18');
+    assert.equal(s.turnsOn('2026-12-18'), 1, String(count));
+  }
+  fs.writeFileSync(f, JSON.stringify({ records: [], turns: { day: 7, count: 1 }, next: 1 }));
+  assert.equal(new GapStore(f).turnsOn('2026-12-18'), 0);
+});
