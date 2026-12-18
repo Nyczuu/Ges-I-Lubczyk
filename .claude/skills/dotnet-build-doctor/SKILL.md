@@ -20,7 +20,7 @@ Most common failure, and it produces no error at all.
    of `$(SolutionDir)\Presentation\Nop.Web\Plugins\{Group}.{Name}`. Compare against a sibling plugin.
 2. `plugin.json` missing from the output — it needs `<Content>` with
    `CopyToOutputDirectory = PreserveNewest`.
-3. `SupportedVersions` does not include `"5.00"` — the loader skips the plugin silently.
+3. `SupportedVersions` does not include `"5.10"` (the current `NopVersion.CURRENT_VERSION`) — the loader skips the plugin silently.
 4. `SystemName` collides with another installed plugin.
 5. Stale output from a previous build under `Presentation/Nop.Web/Plugins/` — delete that folder's
    contents and rebuild before investigating anything else.
@@ -125,7 +125,7 @@ feed this project does not need packages from.
 
 ## SDK version mismatch
 
-`global.json` pins `10.0.100` with `rollForward: latestFeature`. A machine without a 10.0.x SDK fails at
+`global.json` pins `10.0.401` with `rollForward: latestFeature`. A machine without a 10.0.x SDK fails at
 restore. Check `dotnet --list-sdks` before assuming the project file is wrong.
 
 ## Scheduled task never fires, nothing in the log

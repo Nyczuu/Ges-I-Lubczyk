@@ -9,7 +9,7 @@ task at hand — do not copy their content into this file.
 
 ## What this repo is
 
-A **hard fork of nopCommerce 5.00** (.NET 10, SDK `10.0.100` pinned in `global.json`) for a B2C store
+A **hard fork of nopCommerce 5.10** (.NET 10, SDK `10.0.401` pinned in `global.json`) for a B2C store
 selling premium jarred and canned food, with planned expansion into confectionery. Hard fork means we do
 not track upstream nopCommerce — it does **not** mean core is a free-for-all: see rule 3 of
 `00-system-instructions.md`.

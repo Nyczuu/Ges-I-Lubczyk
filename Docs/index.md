@@ -5,7 +5,7 @@ Entry point for this repository's documentation. Three kinds of content, deliber
 | Folder | Holds | Changes when |
 |---|---|---|
 | [`ai-harness/`](ai-harness/00-system-instructions.md) | **Behavioral rules** for AI assistants — what to do, what never to do, which extension point to reach for | our conventions change |
-| [`knowledge-base/`](knowledge-base/00-index.md) | **Factual reference** on how nopCommerce 5.00 works, verified against `src/` | the framework or our fork changes |
+| [`knowledge-base/`](knowledge-base/00-index.md) | **Factual reference** on how nopCommerce 5.10 works, verified against `src/` | the framework or our fork changes |
 | everything below | **Our project** — specs, domain behaviour, glossary, process | we ship work |
 
 Do not restate content across the three. A spec that re-explains how FluentMigrator works, or a skill

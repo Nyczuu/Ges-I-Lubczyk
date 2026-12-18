@@ -3,7 +3,7 @@
   "FriendlyName": "Serving suggestions",
   "SystemName": "Misc.ServingSuggestions",
   "Version": "5.00.1",
-  "SupportedVersions": [ "5.00" ],
+  "SupportedVersions": [ "5.10" ],
   "Author": "Ges I Lubczyk",
   "DisplayOrder": 1,
   "FileName": "Nop.Plugin.Misc.ServingSuggestions.dll",

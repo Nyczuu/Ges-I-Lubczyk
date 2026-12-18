@@ -12,6 +12,48 @@
   <LocaleResource Name="Account.Administration">
     <Value>Administration</Value>
   </LocaleResource>
+  <LocaleResource Name="Account.Affiliates">
+    <Value>Affiliates</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Orders.AffiliateCommission">
+    <Value>Commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Orders.CommissionPaidOn">
+    <Value>Paid on</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Orders.CommissionStatus">
+    <Value>Commission status</Value>
+  </LocaleResource>    
+  <LocaleResource Name="Account.Affiliates.Orders.CommissionStatus.Holding">
+    <Value>Holding</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Orders.CreatedOn">
+    <Value>Created on</Value>
+  </LocaleResource>  
+  <LocaleResource Name="Account.Affiliates.PaidCommission">
+    <Value>Paid commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Period">
+    <Value>Reports from</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Status">
+    <Value>Affiliate status</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Status.Active">
+    <Value>Active</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.Status.Disabled">
+    <Value>Disabled</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.TotalAffiliatedCustomers">
+    <Value>Total number of affiliated customers</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.TotalCommission">
+    <Value>Total commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Account.Affiliates.TotalOrders">
+    <Value>Total number of orders</Value>
+  </LocaleResource>
   <LocaleResource Name="Account.AssociatedExternalAuth">
     <Value>External authentication</Value>
   </LocaleResource>
@@ -496,7 +538,7 @@
     <Value>Click here to finish impersonated session.</Value>
   </LocaleResource>
   <LocaleResource Name="Account.IsAlreadyExistsVerifiedPhoneNumber">
-    <Value>A customer with the specified verified phone number already exists.</Value>
+    <Value>A customer with this verified phone number already exists.</Value>
   </LocaleResource>
   <LocaleResource Name="Account.Login">
     <Value>Log in</Value>
@@ -607,7 +649,7 @@
     <Value>Options</Value>
   </LocaleResource>
   <LocaleResource Name="Account.OtpPhoneVerification.OtpUpdatePhoneSmsText">
-    <Value>We'll send you a code via SMS to confirm changing your phone number.</Value>
+    <Value>We'll send you a code via SMS to confirm the change of your phone number.</Value>
   </LocaleResource>
   <LocaleResource Name="Account.PasswordRecovery">
     <Value>Password recovery</Value>
@@ -753,6 +795,9 @@
   <LocaleResource Name="ActivityLog.AddNewAffiliate">
     <Value>Added a new affiliate (ID = {0})</Value>
   </LocaleResource>
+  <LocaleResource Name="ActivityLog.AddNewAffiliateCommission">
+    <Value>Added a new affiliate commission (ID = {0})</Value>
+  </LocaleResource>
   <LocaleResource Name="ActivityLog.AddNewBlogPost">
     <Value>Added a new blog post (ID = {0})</Value>
   </LocaleResource>
@@ -875,6 +920,9 @@
   </LocaleResource>
   <LocaleResource Name="ActivityLog.DeleteAffiliate">
     <Value>Deleted an affiliate (ID = {0})</Value>
+  </LocaleResource>
+  <LocaleResource Name="ActivityLog.DeleteAffiliateCommission">
+    <Value>Deleted an affiliate commission (ID = {0})</Value>
   </LocaleResource>
   <LocaleResource Name="ActivityLog.DeleteBlogPost">
     <Value>Deleted a blog post (ID = {0})</Value>
@@ -1019,6 +1067,9 @@
   </LocaleResource>
   <LocaleResource Name="ActivityLog.EditAffiliate">
     <Value>Edited an affiliate (ID = {0})</Value>
+  </LocaleResource>
+  <LocaleResource Name="ActivityLog.EditAffiliateCommission">
+    <Value>Edited an affiliate commission (ID = {0})</Value>
   </LocaleResource>
   <LocaleResource Name="ActivityLog.EditBlogComment">
     <Value>Edited a blog comment (ID = {0})</Value>
@@ -1608,8 +1659,92 @@
   <LocaleResource Name="Admin.Affiliates.AddNew">
     <Value>Add a new affiliate</Value>
   </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.AssociatedCustomer.Choose">
+    <Value>Choose the customer to associate with this affiliate</Value>
+  </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.BackToList">
     <Value>back to affiliate list</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.AddNew">
+    <Value>Add new affiliate commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.AddSelectedOrders">
+    <Value>Add selected</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.AdminComment">
+    <Value>Admin comment</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.AdminComment.Hint">
+    <Value>Admin comment. For internal use.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CommissionId">
+    <Value>#</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CommissionStatus">
+    <Value>Commission status</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CommissionStatus.Hint">
+    <Value>The commission status.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CreateOn">
+    <Value>Create on</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CreateOn.Hint">
+    <Value>The date when the commission was created.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CreateOrUpdate.AvailableOrders">
+    <Value>List of available orders to add into the commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CreateOrUpdate.BackToAffiliate">
+    <Value>Back to affiliate page</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.CreateOrUpdate.IncludedOrders">
+    <Value>List of orders which included into the commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.Edit">
+    <Value>Edit affiliate commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.PaidOn">
+    <Value>Paid on</Value>
+  </LocaleResource>
+    <LocaleResource Name="Admin.Affiliates.Commission.PaidOn.Hint">
+        <Value>The date when the commission was paid.</Value>
+    </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.RemoveOrderFromCommission">
+    <Value>Remove order</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.SaveForEdit">
+    <Value>Save commission before edit</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.SelectOrders">
+    <Value>Select orders</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.TotalCommissionAmount">
+    <Value>Total commission amount</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commission.TotalCommissionAmount.Hint">
+    <Value>The total amount of commission for the orders.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions">
+    <Value>Affiliate commissions</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions.CommissionStatus">
+    <Value>Commission status</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions.CommissionStatus.Hint">
+    <Value>Commission status for the search.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions.EndDate">
+    <Value>End date</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions.EndDate.Hint">
+    <Value>The end date for the search.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions.StartDate">
+    <Value>Start date</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Commissions.StartDate.Hint">
+    <Value>The start date for the search.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.Customers">
     <Value>Affiliated customers</Value>
@@ -1637,6 +1772,24 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.Fields.AdminComment.Hint">
     <Value>Admin comment. For internal use.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Fields.AssociatedCustomerId">
+    <Value>Associated Customer</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Fields.AssociatedCustomerId.Choose">
+    <Value>Choose customer</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Fields.AssociatedCustomerId.Hint">
+    <Value>Select the customer associated with this affiliate.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Fields.AssociatedCustomerId.Remove">
+    <Value>Remove customer</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Fields.CreatedOn">
+    <Value>Created on</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Fields.CreatedOn.Hint">
+    <Value>The date and time when the affiliate was created.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.Fields.FriendlyUrlName">
     <Value>Friendly URL name</Value>
@@ -1692,6 +1845,15 @@
   <LocaleResource Name="Admin.Affiliates.Orders">
     <Value>Affiliated orders</Value>
   </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Orders.AffiliateCommission">
+    <Value>Commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Orders.CommissionPaidOn">
+    <Value>Paid on</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Orders.CommissionStatus">
+    <Value>Commission status</Value>
+  </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.Orders.CreatedOn">
     <Value>Created on</Value>
   </LocaleResource>
@@ -1712,6 +1874,9 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.Orders.OrderTotal">
     <Value>Order total</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Affiliates.Orders.MarkPaid">
+    <Value>Mark as paid</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Affiliates.Orders.PaymentStatus">
     <Value>Payment status</Value>
@@ -2797,7 +2962,7 @@
     <Value>Add customer</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.PriceList.Customers.SaveBeforeEdit">
-    <Value>You need to save the price list before you can add customers for this page.</Value>
+    <Value>You need to save the price list before you can add customers on this page.</Value>
   </LocaleResource>  
   <LocaleResource Name="Admin.Catalog.PriceList.Info">
     <Value>Price list info</Value>
@@ -2824,7 +2989,7 @@
     <Value>Original price</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.PriceList.Products.SaveBeforeEdit">
-    <Value>You need to save the price list before you can add products for this page.</Value>
+    <Value>You need to save the price list before you can add products on this page.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.PriceLists">
     <Value>Price lists</Value>
@@ -2905,7 +3070,7 @@
     <Value>Price lists have been imported successfully.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.PriceLists.ImportFromExcelTip">
-    <Value>Imported price lists are distinguished by ID. If the ID already exists, then its corresponding price list will be updated. You should not specify ID (leave 0) for new price lists.</Value>
+    <Value>Imported price lists are distinguished by ID. If the ID already exists, then its corresponding price list will be updated. You should not specify an ID (leave 0) for new price lists.</Value>
   </LocaleResource>  
   <LocaleResource Name="Admin.Catalog.PriceLists.List.CustomerRoles">
     <Value>Customer roles</Value>
@@ -3062,6 +3227,27 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.AddNew">
     <Value>Add a new product</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.Affiliate">
+    <Value>Affiliate commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.AffiliateCommissionAmount">
+    <Value>Commission amount</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.AffiliateCommissionAmount.Hint">
+    <Value>Enter the affiliate commission amount.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.AffiliateCommissionPercentage">
+    <Value>Commission percentage</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.AffiliateCommissionPercentage.Hint">
+    <Value>Enter the affiliate commission percentage.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.AffiliateUsePercentage">
+    <Value>Use percentage</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.AffiliateUsePercentage.Hint">
+    <Value>Check to use percentage instead of amount for affiliate commission.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.AiFullDescription.Copied">
     <Value>Generated description has been copied into the clipboard.</Value>
@@ -3665,6 +3851,9 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.Fields.PriceLists.Hint">
     <Value>Choose price lists for this product.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.Fields.PriceLists.NoPriceList">
+    <Value>No price lists available. Create at least one price list before mapping.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.Fields.ProductAvailabilityRange">
     <Value>Product availability range</Value>
@@ -4516,7 +4705,7 @@
     <Value>Add new related product</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.RelatedProducts.CyclicallyRelated">
-    <Value>Circular dependency is not allowed for required products (e.g. product A requires product B. And product B requires product A)</Value>
+    <Value>Circular dependency is not allowed for required products (e.g. product A requires product B, and product B requires product A)</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.RelatedProducts.Fields.DisplayOrder">
     <Value>Display order</Value>
@@ -4604,6 +4793,12 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.SpecificationAttributes.SaveBeforeEdit">
     <Value>You need to save the product before you can add product specification attributes for this product page.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.SpecifyAffiliateCommission">
+    <Value>Specify affiliate commission</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Catalog.Products.SpecifyAffiliateCommission.Hint">
+    <Value>Check to specify affiliate commission for this product.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Catalog.Products.StockQuantityHistory">
     <Value>Stock quantity history</Value>
@@ -4843,7 +5038,7 @@
     <Value>Required</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Common.ContactFormAttributes.Fields.IsRequired.Hint">
-    <Value>When an attribute is required, the customer must choose an appropriate attribute value before they can send form.</Value>
+    <Value>When an attribute is required, the customer must choose an appropriate attribute value before they can send the form.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Common.ContactFormAttributes.Fields.Name">
     <Value>Name</Value>
@@ -6288,6 +6483,66 @@
   <LocaleResource Name="Admin.Configuration.Settings">
     <Value>Settings</Value>
   </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate">
+    <Value>Affiliate settings</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.AffiliateStorageStrategy">
+    <Value>Affiliate storage strategy</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.AffiliateStorageStrategy.Hint">
+    <Value>Select the affiliate storage strategy.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.AllowCustomersToApplyForAffiliateAccount">
+    <Value>Allow customers to apply affiliate account</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.AllowCustomersToApplyForAffiliateAccount.Hint">
+    <Value>Check to allow customers users to fill a form to become an affiliate partner. Then a store owner will have to manually approve it.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.BlockTitle.Common">
+    <Value>Common</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.CommissionAmount">
+    <Value>Commission amount</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.CommissionAmount.Hint">
+    <Value>Set the default commission amount.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.CommissionPercentage">
+    <Value>Commission percentage</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.CommissionPercentage.Hint">
+    <Value>Set the default commission percentage.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.CustomerAffiliatePageSize">
+    <Value>Page size</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.CustomerAffiliatePageSize.Hint">
+    <Value>Set the page size for customer affiliates e.g. '4' affiliates per page.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.HoldingPeriodInDays">
+    <Value>Holding period in days</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.HoldingPeriodInDays.Hint">
+    <Value>Set the holding period in days; use 0 to disable the holding period.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.PayCommissionForDiscountedOrder">
+    <Value>Pay commission for discounted order</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.PayCommissionForDiscountedOrder.Hint">
+    <Value>Check this option if affiliate commissions should be paid on discounted purchases.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.UseDefaultCommissionIfNotSetOnCatalog">
+    <Value>Use default commission if not set on catalog</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.UseDefaultCommissionIfNotSetOnCatalog.Hint">
+    <Value>Check to use the default commission if not set on catalog.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.UsePercentage">
+    <Value>Use percentage</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.Affiliate.UsePercentage.Hint">
+    <Value>Check to use percentage instead of amount for default commission.</Value>
+  </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.AllSettings">
     <Value>All settings (advanced)</Value>
   </LocaleResource>
@@ -6583,7 +6838,7 @@
     <Value>Cache product prices</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.Catalog.CacheProductPrices.Hint">
-    <Value>Check to cache product prices. It can significantly improve performance. But you should not enable it if you use some complex discounts, discount requirement rules, or coupon codes.</Value>
+    <Value>Check to cache product prices. It can significantly improve performance. But you should not enable it if you use price lists, complex discounts, discount requirement rules, or coupon codes.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.Catalog.CategoryBreadcrumbEnabled">
     <Value>Category breadcrumb enabled</Value>
@@ -7341,6 +7596,9 @@
   <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.BlockTitle.Password">
     <Value>Password and security</Value>
   </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.BlockTitle.PrivateMessage">
+    <Value>Private messages</Value>
+  </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.BlockTitle.Profile">
     <Value>Profile</Value>
   </LocaleResource>
@@ -7589,6 +7847,12 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.OtpCountAttemptsToSendCode.Hint">
     <Value>The number of attempts to send the OTP code.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.OtpFailedAllowedAttempts">
+    <Value>OTP code verification attempts</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.OtpFailedAllowedAttempts.Hint">
+    <Value>The number of failed attempts allowed for OTP code verification.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.CustomerUser.OtpLength">
     <Value>OTP code length</Value>
@@ -8058,6 +8322,12 @@
   <LocaleResource Name="Admin.Configuration.Settings.GeneralCommon.CaptchaEnabled.Hint">
     <Value>Check to enable CAPTCHA.</Value>
   </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.GeneralCommon.CaptchaShowOnApplyAffiliatePage">
+    <Value>Show on apply for affiliate account page</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.GeneralCommon.CaptchaShowOnApplyAffiliatePage.Hint">
+    <Value>Check to show CAPTCHA on apply for affiliate account page.</Value>
+  </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.GeneralCommon.CaptchaShowOnApplyVendorPage">
     <Value>Show on apply for vendor account page</Value>
   </LocaleResource>
@@ -8134,7 +8404,7 @@
     <Value>Show on withdrawal form</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.GeneralCommon.CaptchaShowOnWithdrawalForm.Hint">
-    <Value>Check to show CAPTCHA on withdrawal form.</Value>
+    <Value>Check to show CAPTCHA on the withdrawal form.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.GeneralCommon.CaptchaType">
     <Value>Type of reCAPTCHA</Value>
@@ -8835,7 +9105,7 @@
     <Value>Check this option to enable automatic cancellation of unpaid orders.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.Order.AutoCancelRestoreShoppingCart">
-    <Value>Put order back as shopping cart</Value>
+    <Value>Restore order items back to the shopping cart</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.Order.AutoCancelRestoreShoppingCart.Hint">
     <Value>Check this option to add auto-canceled orders back to the shopping cart.</Value>
@@ -9171,7 +9441,7 @@
     <Value><![CDATA[Please remember <a href="{0}" target="_blank">to enable</a> the "{1}" scheduled task.]]></Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.Order.Warning.NotFound">
-    <Value>Auto-cancel unpaid orders task not found</Value>
+    <Value>Auto-cancel unpaid orders task is not found</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.Order.WithdrawalLinkDaysValid">
     <Value>Withdrawal link. Days valid</Value>
@@ -9187,6 +9457,9 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.ProductEditor.AdminComment">
     <Value>Admin comment</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.ProductEditor.Affiliate">
+    <Value>Affiliate commission</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.ProductEditor.AgeVerification">
     <Value>Age verification</Value>
@@ -9787,6 +10060,18 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.ShoppingCart.ShowProductImagesOnWishList.Hint">
     <Value>Determines whether product images should be displayed in customer wishlists.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.ShoppingCart.VendorEnabled">
+    <Value>Vendor filtering</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.ShoppingCart.VendorEnabled.Hint">
+    <Value>Check to allow customers to filter shopping cart items by a specific vendor in the cart. It could be useful when you have multi-vendor setup configured configured in your store.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.ShoppingCart.VendorRequired">
+    <Value>Vendor required</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.Configuration.Settings.ShoppingCart.VendorRequired.Hint">
+    <Value>Check if customers are required to choose a vendor before starting the checkout process.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Settings.StoreScope">
     <Value>Multi-store configuration for</Value>
@@ -10418,10 +10703,10 @@
     <Value>The warehouse has been updated successfully.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Sms.Providers">
-    <Value>Sms providers</Value>
+    <Value>SMS providers</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Sms.Providers.BackToList">
-    <Value>back to sms provider list</Value>
+    <Value>back to SMS provider list</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Configuration.Sms.Providers.Configure">
     <Value>Configure</Value>
@@ -11551,6 +11836,12 @@
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Deleted">
     <Value>The message template has been deleted successfully.</Value>
   </LocaleResource>
+  <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.AffiliateAccountActive.CustomerNotification">
+    <Value>This message template is used when a new affiliate account is activated. The message is received by a customer.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.AffiliateAccountApply.StoreOwnerNotification">
+    <Value>This message template is used when a new affiliate account is applied for. The message is received by a store owner.</Value>
+  </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Blog.BlogComment">
     <Value><![CDATA[This message template is used when a new blog comment to the certain blog post is created. The message is received by a store owner. You can set up this option by ticking the checkbox <strong>Notify about new blog comments</strong> in Configuration - Settings - Blog settings.]]></Value>
   </LocaleResource>
@@ -11654,13 +11945,13 @@
     <Value><![CDATA[This message template is used to notify customers when a store owner (or vendor) replies to their product reviews. You can set up this option by ticking the checkbox <strong>Notify customer about product review reply</strong> in Configuration - Settings - Catalog settings.]]></Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Reminders.AbandonedCartFollowUp1">
-    <Value>This message template is used to send the follow-up #1 for a abandoned cart.</Value>
+    <Value>This message template is used to send the follow-up #1 for an abandoned cart.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Reminders.AbandonedCartFollowUp2">
-    <Value>This message template is used to send the follow-up #2 for a abandoned cart.</Value>
+    <Value>This message template is used to send the follow-up #2 for an abandoned cart.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Reminders.AbandonedCartFollowUp3">
-    <Value>This message template is used to send the follow-up #3 for a abandoned cart.</Value>
+    <Value>This message template is used to send the follow-up #3 for an abandoned cart.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Reminders.PendingOrderFollowUp1">
     <Value>This message template is used to send the follow-up #1 for a pending order.</Value>
@@ -11669,7 +11960,7 @@
     <Value>This message template is used to send the follow-up #2 for a pending order.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Reminders.RegistrationFollowUp">
-    <Value>This message template is used to send the follow-up #1 for a incomplete registration.</Value>
+    <Value>This message template is used to send the follow-up #1 for an incomplete registration.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.ReturnRequest.WithdrawalLinkMessage">
     <Value>This message template is used to send the withdrawal request confirmation.</Value>
@@ -11697,9 +11988,6 @@
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.ReturnRequestStatusChanged.CustomerNotification">
     <Value>This message template is used to notify a customer that the request status to the certain order is changed. You can set up this option in Sales - Return requests by clicking "Notify customer about status change" button.</Value>
-  </LocaleResource>
-  <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.ReturnRequest.WithdrawalLink">
-    <Value>This message template is used to send the withdrawal request confirmation.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.ContentManagement.MessageTemplates.Description.Service.ContactUs">
     <Value>This message template is used to notify a store owner about a message sent through the contact form.</Value>
@@ -12632,7 +12920,7 @@
     <Value>Price lists</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Customers.Customers.Fields.PriceLists.Hint">
-    <Value>Choose price lists of this user.</Value>
+    <Value>Choose price lists for this user.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Customers.Customers.Fields.PriceLists.NoPriceList">
     <Value>No price lists available. Create at least one price list before mapping.</Value>
@@ -13253,7 +13541,7 @@
     <Value><![CDATA[Learn more about <a target="_blank" href="{0}">shopping carts and wishlists</a>]]></Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Documentation.Reference.SmsProviders">
-    <Value><![CDATA[Learn more about <a target="_blank" href="{0}">sms providers</a>.]]></Value>
+    <Value><![CDATA[Learn more about <a target="_blank" href="{0}">SMS providers</a>.]]></Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Documentation.Reference.SpecificationAttributes">
     <Value><![CDATA[Learn more about <a target="_blank" href="{0}">specification attributes</a>]]></Value>
@@ -15278,7 +15566,7 @@
     <Value>Abandoned cart reminders may not work as expected when using a multi-store setup.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.Promotions.Reminders.Warning.NotFound">
-    <Value>The scheduled task not found.</Value>
+    <Value>The scheduled task is not found.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.RecurringPayments">
     <Value>Recurring payments</Value>
@@ -16292,7 +16580,7 @@
     <Value>Clear</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.System.Maintenance.ClearSearchHistory.Complete">
-    <Value>Clearing search history data completed</Value>
+    <Value>Clearing search history data has been completed</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.System.Maintenance.ClearSearchHistory.Progress">
     <Value>Clearing...</Value>
@@ -16802,7 +17090,7 @@
     <Value>The latest nopCommerce version, available for download.</Value>
   </LocaleResource>
   <LocaleResource Name="Admin.System.SystemInfo.NopLatestVersion.Text">
-    <Value><![CDATA[<a href='{1}' target='_blank'>{0}</a> (see the <a href='{2}' target='_blank'>release-notes</a>)]]></Value>
+    <Value><![CDATA[<a href='{1}' target='_blank'>{0}</a> (see the <a href='{2}' target='_blank'>release notes</a>)]]></Value>
   </LocaleResource>
   <LocaleResource Name="Admin.System.SystemInfo.NopVersion">
     <Value>nopCommerce version</Value>
@@ -17379,6 +17667,39 @@
   </LocaleResource>
   <LocaleResource Name="Admin.Vendors.VendorNotes.Fields.Note.Validation">
     <Value>Vendor note can not be empty.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.AlreadyApplied">
+    <Value>You already applied for a affiliate account. Please register as a new customer in order to apply for one more affiliate account.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.Button">
+    <Value>Submit</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.ExistingAddresses">
+    <Value>Address</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.Fields.FriendlyUrlName.Length">
+    <Value>Friendly URL name must be between 3 and 100 characters long.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.Fields.FriendlyUrlName.Required">
+    <Value>Friendly URL name is required.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.Fields.FriendlyUrlName.Unique">
+    <Value>Friendly URL name must be unique.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.FriendlyUrlName">
+    <Value>Friendly URL name</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.FriendlyUrlName.Placeholder">
+    <Value>Enter a friendly name for your affiliate URL</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.FriendlyUrlName.Required">
+    <Value>Friendly URL name is required.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.SelectAddress.Error">
+    <Value>Please select an address. If you don't have an address, please add one first.</Value>
+  </LocaleResource>
+  <LocaleResource Name="Affiliate.ApplyAccount.Submitted">
+    <Value>Your application has been submitted successfully. You will be notified via email once your application is reviewed.</Value>
   </LocaleResource>
   <LocaleResource Name="AjaxCart.Failure">
     <Value>Failed to add the product. Please refresh the page and try one more time.</Value>
@@ -17992,6 +18313,21 @@
   <LocaleResource Name="DownloadableProducts.UserAgreement">
     <Value>User agreement</Value>
   </LocaleResource>
+  <LocaleResource Name="Enums.Nop.Core.Domain.Affiliates.AffiliateStorageStrategyType.NoOverwrites">
+    <Value>No overwrites</Value>
+  </LocaleResource>
+  <LocaleResource Name="Enums.Nop.Core.Domain.Affiliates.AffiliateStorageStrategyType.AlwaysOverwrite">
+    <Value>Always overwrite</Value>
+  </LocaleResource>
+  <LocaleResource Name="Enums.Nop.Core.Domain.Affiliates.AffiliateStorageStrategyType.OverwriteAfterOrder">
+    <Value>Overwrite after order</Value>
+  </LocaleResource>
+  <LocaleResource Name="Enums.Nop.Core.Domain.Affiliates.CommissionStatus.Paid">
+    <Value>Paid</Value>
+  </LocaleResource>
+  <LocaleResource Name="Enums.Nop.Core.Domain.Affiliates.CommissionStatus.Pending">
+    <Value>Pending</Value>
+  </LocaleResource>
   <LocaleResource Name="Enums.Nop.Core.Domain.ArtificialIntelligence.ArtificialIntelligenceProviderType.ChatGpt">
     <Value>ChatGPT (OpenAI)</Value>
   </LocaleResource>
@@ -18415,6 +18751,9 @@
   <LocaleResource Name="Enums.Nop.Core.Domain.Orders.ShoppingCartType.ShoppingCart">
     <Value>Shopping cart</Value>
   </LocaleResource>
+  <LocaleResource Name="Enums.Nop.Core.Domain.Orders.ShoppingCartType.Stash">
+    <Value>Stash</Value>
+  </LocaleResource>
   <LocaleResource Name="Enums.Nop.Core.Domain.Orders.ShoppingCartType.Wishlist">
     <Value>Wishlist</Value>
   </LocaleResource>
@@ -18681,6 +19020,9 @@
   </LocaleResource>
   <LocaleResource Name="Languages.Selector.Label">
     <Value>Languages selector</Value>
+  </LocaleResource>
+  <LocaleResource Name="Literals.Nop.Core.Http.NopRouteNames.General.ApplyAffiliateAccount">
+    <Value>Apply for affiliate account</Value>
   </LocaleResource>
   <LocaleResource Name="Literals.Nop.Core.Http.NopRouteNames.General.ApplyVendorAccount">
     <Value>Apply for vendor account</Value>
@@ -19171,6 +19513,12 @@
   <LocaleResource Name="PageTitle.AccountActivation">
     <Value>Account Activation</Value>
   </LocaleResource>
+  <LocaleResource Name="PageTitle.Affiliate.Apply">
+    <Value>Apply for Affiliate Account</Value>
+  </LocaleResource>
+  <LocaleResource Name="PageTitle.AffiliateInfo">
+    <Value>Affiliate Info</Value>
+  </LocaleResource>
   <LocaleResource Name="PageTitle.AllProductTags">
     <Value>All product tags</Value>
   </LocaleResource>
@@ -19421,13 +19769,16 @@
     <Value>Code expires in</Value>
   </LocaleResource>
   <LocaleResource Name="PhoneVerification.OtpCode.Error.AttemptLimit">
-    <Value>Attempt limit exceeded. Try again in {0} minutes.</Value>
+    <Value>Attempt limit exceeded. Please try again after {0} minutes.</Value>
   </LocaleResource>
   <LocaleResource Name="PhoneVerification.OtpCode.Error.Expired">
     <Value>The SMS code has expired.</Value>
   </LocaleResource>
   <LocaleResource Name="PhoneVerification.OtpCode.Error.Invalid">
     <Value>The SMS code you entered is invalid. Please try again.</Value>
+  </LocaleResource>
+  <LocaleResource Name="PhoneVerification.OtpCode.Error.Locked">
+    <Value>The SMS code has been locked due to too many failed attempts.</Value>
   </LocaleResource>
   <LocaleResource Name="PhoneVerification.OtpCode.Error.NotRequested">
     <Value>You have not requested an SMS code. Please request a code and try again.</Value>
@@ -19990,7 +20341,7 @@
   <LocaleResource Name="ReturnRequests.WithdrawalForm">
     <Value>Find your order</Value>
   </LocaleResource>
-  <LocaleResource Name="ReturnRequests.WithdrawalForm.ConfirnationText">
+  <LocaleResource Name="ReturnRequests.WithdrawalForm.ConfirmationText">
     <Value>If your details are correct, we've sent you a link to continue.</Value>
   </LocaleResource>
   <LocaleResource Name="ReturnRequests.WithdrawalForm.EmailAddress.Required">
@@ -20464,10 +20815,10 @@
   <LocaleResource Name="Security.Permission.Reports.SalesSummary">
     <Value>Admin area. Reports. Sales summary</Value>
   </LocaleResource>
-  <LocaleResource Name="Security.Permission.security.AccessAdminPanel">
+  <LocaleResource Name="Security.Permission.Security.AccessAdminPanel">
     <Value>Access admin area</Value>
   </LocaleResource>
-  <LocaleResource Name="Security.Permission.security.EnableMultiFactorSuthentication">
+  <LocaleResource Name="Security.Permission.Security.EnableMultiFactorAuthentication">
     <Value>Security. Enable Multi-factor authentication</Value>
   </LocaleResource>
   <LocaleResource Name="Security.Permission.System.HtmlEditor.ManagePictures">
@@ -20803,6 +21154,9 @@
   <LocaleResource Name="ShoppingCart.SelectAttribute">
     <Value>Please select {0}</Value>
   </LocaleResource>
+  <LocaleResource Name="ShoppingCart.SelectVendorToCheckout">
+    <Value>Please select a vendor before proceeding to checkout</Value>
+  </LocaleResource>
   <LocaleResource Name="ShoppingCart.SenderEmailError">
     <Value>Enter valid sender email</Value>
   </LocaleResource>
@@ -20880,6 +21234,12 @@
   </LocaleResource>
   <LocaleResource Name="ShoppingCart.UpdateCart">
     <Value>Update shopping cart</Value>
+  </LocaleResource>
+  <LocaleResource Name="ShoppingCart.VendorList">
+    <Value>Vendor</Value>
+  </LocaleResource>
+  <LocaleResource Name="ShoppingCart.VendorList.All">
+    <Value>All</Value>
   </LocaleResource>
   <LocaleResource Name="ShoppingCart.VendorName">
     <Value>Vendor name</Value>

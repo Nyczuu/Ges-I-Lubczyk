@@ -20,7 +20,7 @@
     Nop.Plugin.Misc.Ingredients' own tables are missing (SQLSTATE 42P01, undefined_table) when that plugin
     has been uninstalled - see ProductionLabelModelFactory's graceful-degrade catch. Version pinned to
     match Nop.Data.csproj, same as Nop.Plugin.Misc.Ingredients.csproj.-->
-    <PackageReference Include="Npgsql" Version="10.0.2" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
     <!--Drives the concrete IHtmlToPdfConverter (spec Section 13's build-and-render smoke test resolved
     this as the chosen library). Launches system Chromium (installed via apk in the runtime image, never
     downloaded at runtime) headless and renders the label template through it - see

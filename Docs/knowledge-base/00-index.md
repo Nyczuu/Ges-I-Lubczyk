@@ -1,7 +1,7 @@
 # nopCommerce Developer Knowledge Base — Index
 
 Adapted, condensed reference distilled from `docs.nopcommerce.com/en/developer/*` and cross-checked
-against the actual source tree in this repository (`src/`, nopCommerce **5.00**, target framework
+against the actual source tree in this repository (`src/`, nopCommerce **5.10**, target framework
 `net10.0`, solution `src/NopCommerce.sln`). Written for AI coding agents (Claude Code, Copilot) working
 on this fork. Each file is self-contained; code snippets are verified against real files in `src/`
 where noted as `[verified: <path>]`.
@@ -35,9 +35,9 @@ is organized by **question** — read it when you are about to conclude that a m
 
 This repository is **not** a plain "latest v4.x" checkout — verified facts as of this scan:
 
-- `global.json` pins SDK **`10.0.100`**, `rollForward: latestFeature` → target framework `net10.0`.
-- Recent commits reference migrating **schema from < 4.80 up to 5.00** — this is the nopCommerce
-  **5.00** `develop` branch.
+- `global.json` pins SDK **`10.0.401`**, `rollForward: latestFeature` → target framework `net10.0`.
+- Upgrade migrations run from **< 4.80 up to 5.10** (`Nop.Web.Framework/Migrations/UpgradeTo510`) — this
+  tracks nopCommerce's **5.10** `develop` branch.
 - `postgresql-docker-compose.yml` and `mysql-docker-compose.yml` exist at repo root alongside the
   default SQL Server-oriented `docker-compose.yml` — PostgreSQL is a **first-class, natively
   supported** `DataProvider`, not a plugin or bolt-on.

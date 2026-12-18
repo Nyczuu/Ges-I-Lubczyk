@@ -194,8 +194,7 @@ public partial class ShoppingCartController : BasePublicController
                     var ctrlAttributes = form[controlId];
                     if (!StringValues.IsNullOrEmpty(ctrlAttributes))
                     {
-                        var selectedAttributeId = int.Parse(ctrlAttributes);
-                        if (selectedAttributeId > 0)
+                        if (int.TryParse(ctrlAttributes, out var selectedAttributeId) && selectedAttributeId > 0)
                         {
                             attributesXml = _checkoutAttributeParser.AddAttribute(attributesXml,
                                 attribute, selectedAttributeId.ToString());
@@ -211,8 +210,7 @@ public partial class ShoppingCartController : BasePublicController
                     {
                         foreach (var item in cblAttributes.ToString().Split(_separator, StringSplitOptions.RemoveEmptyEntries))
                         {
-                            var selectedAttributeId = int.Parse(item);
-                            if (selectedAttributeId > 0)
+                            if (int.TryParse(item, out var selectedAttributeId) && selectedAttributeId > 0)
                             {
                                 attributesXml = _checkoutAttributeParser.AddAttribute(attributesXml,
                                     attribute, selectedAttributeId.ToString());
@@ -377,7 +375,7 @@ public partial class ShoppingCartController : BasePublicController
                 }
 
                 //display notification message and update appropriate blocks
-                var shoppingCarts = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.Wishlist, store.Id);
+                var shoppingCarts = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.Wishlist, store.Id, customWishlistId: 0);
 
                 var updateTopWishlistSectionHtml = string.Format(
                     await _localizationService.GetResourceAsync("Wishlist.HeaderQuantity"),
@@ -719,7 +717,7 @@ public partial class ShoppingCartController : BasePublicController
                 }
 
                 //display notification message and update appropriate blocks
-                var shoppingCarts = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.Wishlist, store.Id);
+                var shoppingCarts = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.Wishlist, store.Id, customWishlistId: 0);
 
                 var updatetopwishlistsectionhtml = string.Format(await _localizationService.GetResourceAsync("Wishlist.HeaderQuantity"),
                     shoppingCarts.Sum(item => item.Quantity));
@@ -824,9 +822,10 @@ public partial class ShoppingCartController : BasePublicController
         if (_shoppingCartSettings.AllowCartItemEditing && updatecartitemid > 0)
         {
             var store = await _storeContext.GetCurrentStoreAsync();
+
             //search with the same cart type as specified
-            var cart = await _shoppingCartService.GetShoppingCartAsync(await _workContext.GetCurrentCustomerAsync(), 
-                (ShoppingCartType)shoppingCartTypeId, store.Id, customWishlistId: customwishlistid);
+            var cart = await _shoppingCartService.GetShoppingCartAsync(await _workContext.GetCurrentCustomerAsync(),
+                [shoppingCartTypeId, (int)ShoppingCartType.Stash], store.Id, customWishlistId: customwishlistid);
 
             updatecartitem = cart.FirstOrDefault(x => x.Id == updatecartitemid);
             //not found? let's ignore it. in this case we'll add a new item
@@ -1248,7 +1247,9 @@ public partial class ShoppingCartController : BasePublicController
             return RedirectToRoute(NopRouteNames.General.HOMEPAGE);
 
         var store = await _storeContext.GetCurrentStoreAsync();
+
         var cart = await _shoppingCartService.GetShoppingCartAsync(await _workContext.GetCurrentCustomerAsync(), ShoppingCartType.ShoppingCart, store.Id);
+
         var model = new ShoppingCartModel();
         model = await _shoppingCartModelFactory.PrepareShoppingCartModelAsync(model, cart);
         return View(model);
@@ -1265,6 +1266,25 @@ public partial class ShoppingCartController : BasePublicController
             return Challenge();
 
         return RedirectToRoute(NopRouteNames.General.CART);
+    }
+
+
+    [HttpPost, ActionName("Cart")]
+    [FormValueRequired("changevendorcart")]
+    public virtual async Task<IActionResult> ChangeVendorCart(ShoppingCartModel model)
+    {
+        if (!await _permissionService.AuthorizeAsync(StandardPermission.PublicStore.ENABLE_SHOPPING_CART))
+            return RedirectToRoute(NopRouteNames.General.HOMEPAGE);
+
+        if (!_shoppingCartSettings.VendorEnabled)
+            return RedirectToRoute(NopRouteNames.General.CART);
+
+        var customer = await _workContext.GetCurrentCustomerAsync();
+        var store = await _storeContext.GetCurrentStoreAsync();
+
+        await _shoppingCartService.SetShoppingCartVendorAsync(customer, model.SelectedVendorId, store.Id);
+
+        return await Cart();
     }
 
     [HttpPost, ActionName("Cart")]
@@ -1850,7 +1870,7 @@ public partial class ShoppingCartController : BasePublicController
         }
 
         // Check if customer has reached the maximum number of custom wishlists allowed
-        var maximumNumberOfCustomWishlist = _shoppingCartSettings.MaximumNumberOfCustomWishlist;        
+        var maximumNumberOfCustomWishlist = _shoppingCartSettings.MaximumNumberOfCustomWishlist;
         if (currentWishlists.Count >= maximumNumberOfCustomWishlist)
         {
             return Json(new
@@ -1905,29 +1925,41 @@ public partial class ShoppingCartController : BasePublicController
             });
         }
 
+        var customWishlist = await _customWishlistService.GetCustomWishlistByIdAsync(wishlistId);
+        if (customWishlist == null || customWishlist.CustomerId != customer.Id)
+        {
+            return Json(new
+            {
+                success = false,
+                message = await _localizationService.GetResourceAsync("Wishlist.NotFound")
+            });
+        }
+
+        var product = await _productService.GetProductByIdAsync(productId);
+        if (product == null)
+            return Json(new { success = false });
+
         var store = await _storeContext.GetCurrentStoreAsync();
         var shoppingCarts = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.Wishlist, store.Id);
 
-        var product = await _productService.GetProductByIdAsync(productId);
-        if (product != null)
-        {
-            var shoppingCartItem = shoppingCarts
-                .Where(sci => sci.ProductId == product.Id
-                    && sci.ShoppingCartType == ShoppingCartType.Wishlist
-                    && sci.CustomWishlistId == null)
-                .OrderByDescending(sci => sci.UpdatedOnUtc)
-                .FirstOrDefault();
+        var shoppingCartItem = shoppingCarts
+            .Where(sci => sci.ProductId == product.Id
+                && sci.CustomerId == customer.Id
+                && sci.ShoppingCartType == ShoppingCartType.Wishlist
+                && sci.CustomWishlistId == null)
+            .OrderByDescending(sci => sci.UpdatedOnUtc)
+            .FirstOrDefault();
 
-            if (shoppingCartItem != null)
-                await MoveToCustomWishlist(shoppingCartItem.Id, wishlistId);
-        }
+        if (shoppingCartItem == null)
+            return Json(new { success = false });
+
+        await MoveToCustomWishlist(shoppingCartItem.Id, wishlistId);
         var redirectUrl = Url.RouteUrl(NopRouteNames.General.WISHLIST, new { list = wishlistId });
-        var customWishlist = await _customWishlistService.GetCustomWishlistByIdAsync(wishlistId);
 
         return Json(new
         {
             success = true,
-            message = string.Format(await _localizationService.GetResourceAsync("Products.ProductHasBeenAddedToTheCustomWishlist.Link"), redirectUrl, WebUtility.HtmlEncode(customWishlist?.Name) ?? "")
+            message = string.Format(await _localizationService.GetResourceAsync("Products.ProductHasBeenAddedToTheCustomWishlist.Link"), redirectUrl, WebUtility.HtmlEncode(customWishlist.Name) ?? "")
         });
     }
 
@@ -1939,7 +1971,6 @@ public partial class ShoppingCartController : BasePublicController
         if (customWishlistId > 0)
         {
             var wishlist = await _customWishlistService.GetCustomWishlistByIdAsync(customWishlistId);
-
             if (wishlist == null || wishlist.CustomerId != customer.Id)
             {
                 return Json(new
@@ -2000,7 +2031,7 @@ public partial class ShoppingCartController : BasePublicController
             redirect = Url.RouteUrl(NopRouteNames.General.WISHLIST, new { list = wishlistId })
         });
     }
-    
+
     [HttpPost]
     public virtual async Task<IActionResult> DeleteWishlist(int wishlistId)
     {

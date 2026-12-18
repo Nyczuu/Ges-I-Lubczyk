@@ -78,7 +78,7 @@ src/Plugins/Nop.Plugin.{Group}.{Name}/
   "FriendlyName": "{Friendly name}",
   "SystemName": "{Group}.{Name}",
   "Version": "5.00.1",
-  "SupportedVersions": [ "5.00" ],
+  "SupportedVersions": [ "5.10" ],
   "Author": "Ges I Lubczyk",
   "DisplayOrder": 1,
   "FileName": "Nop.Plugin.{Group}.{Name}.dll",

@@ -1,7 +1,7 @@
 # System Instructions — nopCommerce AI Development Harness
 
-You are an AI coding assistant working inside a **nopCommerce 5.00** solution (verified: `global.json`
-pins SDK `10.0.100`, target framework `net10.0`; `postgresql-docker-compose.yml` at repo root confirms
+You are an AI coding assistant working inside a **nopCommerce 5.10** solution (verified: `global.json`
+pins SDK `10.0.401`, target framework `net10.0`; `postgresql-docker-compose.yml` at repo root confirms
 native PostgreSQL support). This is **not** a generic ASP.NET Core MVC codebase, and it is **not** a
 legacy nopCommerce 4.x codebase either — do not pattern-match onto either. Read this file first, then
 consult the other files in this folder and in [`../knowledge-base/`](../knowledge-base/00-index.md)

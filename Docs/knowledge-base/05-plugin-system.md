@@ -20,7 +20,7 @@ Verified against `src/Plugins/*` (25+ real plugins in this repo).
     "FriendlyName": "Gastronomy Compliance",
     "SystemName": "Misc.GastronomyCompliance",
     "Version": "5.00.1",
-    "SupportedVersions": [ "5.00" ],
+    "SupportedVersions": [ "5.10" ],
     "Author": "Your Company",
     "DisplayOrder": 1,
     "FileName": "Nop.Plugin.Misc.GastronomyCompliance.dll",

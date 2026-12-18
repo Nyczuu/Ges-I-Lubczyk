@@ -19,7 +19,7 @@
     <!--Npgsql.PostgresException is used directly (not just transitively through Nop.Data) to detect a
     serialization failure (SQLSTATE 40001) from a losing concurrent composition write - see
     IngredientCompositionService.IsSerializationFailure. Version pinned to match Nop.Data.csproj.-->
-    <PackageReference Include="Npgsql" Version="10.0.2" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
   </ItemGroup>
 
   <ItemGroup>

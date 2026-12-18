@@ -3,7 +3,7 @@
   "FriendlyName": "Ingredients",
   "SystemName": "Misc.Ingredients",
   "Version": "5.00.3",
-  "SupportedVersions": [ "5.00" ],
+  "SupportedVersions": [ "5.10" ],
   "Author": "Ges I Lubczyk",
   "DisplayOrder": 1,
   "FileName": "Nop.Plugin.Misc.Ingredients.dll",

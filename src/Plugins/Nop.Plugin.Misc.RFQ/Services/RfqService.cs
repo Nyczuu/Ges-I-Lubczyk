@@ -153,15 +153,9 @@ public class RfqService
                 .OrderByDescending(o => o.CreatedOnUtc)
                 .FirstOrDefaultAsync();
 
-            if (order != null)
-            {
-                storeId = order.StoreId;
-            }
-            else
-            {
-                var customer = await _customerService.GetCustomerByIdAsync(quote.CustomerId);
-                storeId = customer.RegisteredInStoreId;
-            }
+            storeId = order != null
+                ? order.StoreId
+                : (await _customerService.GetCustomerByIdAsync(quote.CustomerId))?.RegisteredInStoreId ?? 0;
         }
 
         return await _settingService.LoadSettingAsync<PdfSettings>(storeId);
@@ -229,7 +223,7 @@ public class RfqService
                     await UpdateQuantityWithLogAsync(requestQuoteItem, quantity);
                 break;
             case RfqDefaults.UNIT_PRICE_FORM_KEY:
-                if (decimal.TryParse(formValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var price) && requestQuoteItem.RequestedUnitPrice != price)
+                if (decimal.TryParse(formValue, out var price) && requestQuoteItem.RequestedUnitPrice != price)
                     await UpdateUnitPriceWithLogAsync(requestQuoteItem, price);
 
                 break;
@@ -858,10 +852,10 @@ public class RfqService
         var store = await _storeContext.GetCurrentStoreAsync();
         var quoteItems = await GetQuoteItemsAsync(quoteId);
 
+        //reset cart and checkout info
+        await _shoppingCartService.SetShoppingCartVendorAsync(customer, null, store.Id);
         await _shoppingCartService.ClearShoppingCartAsync(customer, store.Id);
-
-        //reset checkout info
-        await _customerService.ResetCheckoutDataAsync(customer, store.Id);
+        await _shoppingCartService.ResetCheckoutDataAsync(customer, store.Id);
 
         foreach (var quoteItem in quoteItems)
         {
@@ -965,12 +959,15 @@ public class RfqService
                 OrderNumber = orderNumberText,
                 QuoteNumber = quote.Id.ToString(),
                 Status = await _localizationService.GetLocalizedEnumAsync(quote.Status),
-                CustomerInfo = $"{await _customerService.GetCustomerFullNameAsync(customer)} ({customer.Email})",
-                ExpirationDate = expirationDate == null || quote.OrderId.HasValue ? string.Empty : expirationDate.Value.ToString("D", new CultureInfo(language.LanguageCulture))
+                CustomerInfo = customer is null
+                    ? await _localizationService.GetResourceAsync("Customer.Guest")
+                    : $"{await _customerService.GetCustomerFullNameAsync(customer)} ({customer.Email})",
+                ExpirationDate = expirationDate == null || quote.OrderId.HasValue
+                    ? string.Empty
+                    : expirationDate.Value.ToString("D", new CultureInfo(language.LanguageCulture))
             },
             Products = await getQuoteProductItems(),
-            GetResourceAsync = async (resourceKey, languageId) =>
-                await _localizationService.GetResourceAsync(resourceKey, languageId)
+            GetResourceAsync = async (resourceKey, languageId) => await _localizationService.GetResourceAsync(resourceKey, languageId)
         };
 
         await using var pdfStream = new MemoryStream();

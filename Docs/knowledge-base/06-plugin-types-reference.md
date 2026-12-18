@@ -97,4 +97,4 @@ public class EventConsumer : IConsumer<AdminMenuCreatedEvent>
 }
 ```
 (4.70 and below used `IAdminMenuPlugin.ManageSiteMapAsync` + `sitemap.config` — irrelevant for this
-5.00 codebase, don't generate that pattern.)
+5.x codebase, don't generate that pattern.)
