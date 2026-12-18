@@ -236,7 +236,7 @@ if (offered('list_skills')) server.registerTool(
 
 // Permissive on purpose: the backend validates and its error text is what the persona needs to fix the group.
 const candidateShape = z.object({
-  draft: z.object({}).passthrough().describe('Persona: id (a-z0-9-), name, role, model (haiku|sonnet|opus), effort (low|medium|high|xhigh|max), tools[], uses[] (skills/agents/docs by name or path), traits {plan none|per-unit, selfReview none|checklist|full-reviewer, tests gates|edge-cases, asksWhen blocked|any-ambiguity, turnsPerTask 1-500, maxActiveTickets 1-20}, compactFocus {keep[], drop[]}, character, duties.'),
+  draft: z.object({}).passthrough().describe('Persona: id (a-z0-9-), name, role, model (haiku|sonnet|opus), effort (low|medium|high|xhigh|max), team (required: a team id from teams.yml), specialty (optional: one line, at most 120 characters), tools[], uses[] (skills/agents/docs by name or path), traits {plan none|per-unit, selfReview none|checklist|full-reviewer, tests gates|edge-cases, asksWhen blocked|any-ambiguity, turnsPerTask 1-500, maxActiveTickets 1-20}, compactFocus {keep[], drop[]}, character, duties.'),
   pitch: z.string().describe('One line: how this candidate differs from the others.'),
   reasons: z.record(z.string(), z.string()).describe('One short reason per `uses` entry, keyed by the entry.'),
 });

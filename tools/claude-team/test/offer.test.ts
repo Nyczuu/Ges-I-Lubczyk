@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { draftToPersona, renderPersonaFile, validateCandidates } from '../src/hr/offer.ts';
 import { validateToolRequest } from '../src/state/approvals.ts';
 import { parsePersona } from '../src/personas.ts';
-import type { PersonaDraft, SkillEntry } from '../src/types.ts';
+import type { PersonaDraft, SkillEntry, Team } from '../src/types.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(root, '..', '..');
@@ -18,7 +18,7 @@ const catalog: SkillEntry[] = [
 
 function draft(over: Partial<PersonaDraft> = {}): PersonaDraft {
   return {
-    id: 'qa-two', name: 'Zosia', role: 'QA', model: 'sonnet', effort: 'medium',
+    id: 'qa-two', name: 'Zosia', role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa',
     tools: ['Read', 'Grep', 'Skill', 'Write(Docs/Specs/**)'],
     uses: ['testing-standards-check', 'not-installed-thing'],
     traits: { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 },
@@ -33,7 +33,8 @@ const cand = (d: PersonaDraft, over: Record<string, unknown> = {}) => ({
   reasons: Object.fromEntries(d.uses.map((u) => [u, 'needed'])),
   ...over,
 });
-const ctx = { existingIds: ['kasia'], repoRoot, catalog };
+const teams: Team[] = [{ id: 'qa', name: 'Quality' }, { id: 'dev', name: 'Development' }];
+const ctx = { existingIds: ['kasia'], repoRoot, catalog, teams };
 const two = () => [
   cand(draft()),
   cand(draft({ id: 'qa-three', name: 'Basia', uses: ['test-engineer'] })),
@@ -169,10 +170,11 @@ test('rendered file round-trips special text', () => {
 
 test('rendered layout matches an existing persona', () => {
   const p = parsePersona(readFileSync(join(root, 'personas', 'kasia.md'), 'utf8'), 'kasia.md');
-  const { file: _f, ...d } = p;
+  const { file: _f, ...rest } = p;
+  const d = { ...rest, team: 'qa' }; // kasia.md predates teams; the draft type requires one
   const again = parsePersona(renderPersonaFile(d), 'kasia.md');
-  assert.deepEqual(again, p);
-  assert.ok(renderPersonaFile(d).startsWith('---\nid: kasia\nname: Kasia\nrole: QA\nmodel: sonnet\neffort: medium\ntools: [Read, Grep, Glob, Skill, "Bash(dotnet test:*)"'));
+  assert.deepEqual(again, { ...p, team: 'qa' });
+  assert.ok(renderPersonaFile(d).startsWith('---\nid: kasia\nname: Kasia\nrole: QA\nmodel: sonnet\neffort: medium\nteam: qa\ntools: [Read, Grep, Glob, Skill, "Bash(dotnet test:*)"'));
 });
 
 const market = [
@@ -221,4 +223,50 @@ test('an R&D draft gets only the bare web tools; every other tool is still valid
     const e = errs({ candidates: mk(['Read', tool]) });
     assert.ok(e.some((x) => x.startsWith(`candidate 1 (qa-two): tool ${tool}: `)), tool);
   }
+});
+
+test('a draft needs a team that exists', () => {
+  const { team: _t, ...noTeam } = draft();
+  const missing = errs({ candidates: [cand(noTeam as PersonaDraft), two()[1]] });
+  assert.ok(missing.includes('candidate 1 (qa-two): team must be one of qa, dev'), missing.join('\n'));
+  const unknown = errs({ candidates: [cand(draft({ team: 'ghosts' })), two()[1]] });
+  assert.ok(unknown.includes('candidate 1 (qa-two): team must be one of qa, dev'), unknown.join('\n'));
+  const none = validateCandidates({ candidates: two() }, { ...ctx, teams: [] });
+  assert.equal(none.ok, false);
+  if (!none.ok) assert.ok(none.errors.some((e) => e.includes('team must be one of') && e.includes('no teams defined')), none.errors.join('\n'));
+});
+
+test('specialty is optional, single line, at most 120', () => {
+  assert.equal(validateCandidates({ candidates: [cand(draft({ specialty: 'Payment flows' })), two()[1]] }, ctx).ok, true);
+  assert.equal(validateCandidates({ candidates: [cand(draft({ specialty: 'x'.repeat(120) })), two()[1]] }, ctx).ok, true);
+  const long = errs({ candidates: [cand(draft({ specialty: 'x'.repeat(121) })), two()[1]] });
+  assert.ok(long.includes('candidate 1 (qa-two): specialty must be at most 120 characters'), long.join('\n'));
+  const multi = errs({ candidates: [cand(draft({ specialty: 'a\nb' })), two()[1]] });
+  assert.ok(multi.includes('candidate 1 (qa-two): specialty must be a single line'), multi.join('\n'));
+  const blank = errs({ candidates: [cand(draft({ specialty: '  ' })), two()[1]] });
+  assert.ok(blank.includes('candidate 1 (qa-two): specialty must be a non-empty string'), blank.join('\n'));
+});
+
+test('two candidates of one role may differ only by specialty and uses', () => {
+  const group = [
+    cand(draft({ specialty: 'Payment flows' })),
+    cand(draft({ id: 'qa-three', name: 'Basia', specialty: 'Onboarding', uses: ['test-engineer'] })),
+  ];
+  assert.equal(validateCandidates({ candidates: group }, ctx).ok, true);
+  const same = errs({ candidates: [cand(draft({ specialty: 'A' })), cand(draft({ id: 'qa-three', name: 'Basia', specialty: 'B' }))] });
+  assert.ok(same.includes('group: candidates 1 and 2 have the same skills'), same.join('\n'));
+});
+
+test('renderPersonaFile writes team and specialty', () => {
+  const d = draft({ specialty: 'Flows: "checkout" & refunds' });
+  const text = renderPersonaFile(d);
+  assert.ok(text.includes('effort: medium\nteam: qa\nspecialty:'), text);
+  const p = parsePersona(text, 'qa-two.md');
+  assert.equal(p.team, 'qa');
+  assert.equal(p.specialty, 'Flows: "checkout" & refunds');
+  assert.deepEqual(p, draftToPersona(d, 'qa-two.md'));
+  const plain = parsePersona(renderPersonaFile(draft()), 'qa-two.md');
+  assert.equal(plain.team, 'qa');
+  assert.equal(plain.specialty, undefined);
+  assert.ok(!renderPersonaFile(draft()).includes('specialty'));
 });

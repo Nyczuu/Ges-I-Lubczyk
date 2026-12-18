@@ -357,7 +357,7 @@ export class Router {
       // Drafts another HR channel has on the table are taken too; this channel's pending group is about to be superseded.
       ...d.offers.pending().filter((g) => g.channel !== channel).flatMap((g) => g.candidates.map((c) => c.draft.id)),
     ];
-    return validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }), marketplace: buildMarketplaceCatalog(d.pluginsDir) });
+    return validateCandidates(input, { existingIds, repoRoot: d.repoRoot, catalog: buildSkillCatalog({ repoRoot: d.repoRoot, pluginsDir: d.pluginsDir }), marketplace: buildMarketplaceCatalog(d.pluginsDir), teams: loadTeams(d.personasDir).teams });
   }
 
   /**

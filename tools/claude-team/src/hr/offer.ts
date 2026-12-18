@@ -3,12 +3,14 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { stringify } from 'yaml';
 import { validateToolRequest } from '../state/approvals.ts';
 import { ASKS_WHEN, EFFORTS, isWebTool, mixesWebTools, PLAN, SELF_REVIEW, TESTS, WEB_ONLY_MESSAGE, WEB_TOOLS_MESSAGE, WEB_TOOLS_ROLE } from '../personas.ts';
-import type { Candidate, MarketplacePlugin, Persona, PersonaDraft, SkillEntry } from '../types.ts';
+import type { Candidate, MarketplacePlugin, Persona, PersonaDraft, SkillEntry, Team } from '../types.ts';
+import { yamlText } from '../personas-edit.ts';
+import { SPECIALTY_MAX } from '../teams.ts';
 import { marketplaceInstall } from './marketplaces.ts';
 
 const MODELS = ['haiku', 'sonnet', 'opus'];
 const ID = /^[a-z0-9-]{2,30}$/;
-const DRAFT_KEYS = ['id', 'name', 'role', 'model', 'effort', 'tools', 'uses', 'traits', 'compactFocus', 'character', 'duties'];
+const DRAFT_KEYS = ['id', 'name', 'role', 'model', 'effort', 'team', 'specialty', 'tools', 'uses', 'traits', 'compactFocus', 'character', 'duties'];
 const TRAIT_KEYS = ['plan', 'selfReview', 'tests', 'asksWhen', 'turnsPerTask', 'maxActiveTickets'];
 const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -30,7 +32,7 @@ function intIn(v: unknown, lo: number, hi: number): boolean {
   return typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 }
 
-function validateDraft(raw: unknown, existingIds: string[], errors: string[]): void {
+function validateDraft(raw: unknown, existingIds: string[], teams: Team[], errors: string[]): void {
   if (!isObj(raw)) return void errors.push('draft must be an object');
   for (const k of Object.keys(raw)) if (!DRAFT_KEYS.includes(k)) errors.push(`unknown field: ${k}`);
   const push = (field: string, problem: string | null): void => {
@@ -42,6 +44,11 @@ function validateDraft(raw: unknown, existingIds: string[], errors: string[]): v
   push('role', text(raw.role, 30, true));
   if (typeof raw.model !== 'string' || !MODELS.includes(raw.model)) errors.push(`model must be one of ${MODELS.join(', ')}`);
   if (typeof raw.effort !== 'string' || !(EFFORTS as string[]).includes(raw.effort)) errors.push(`effort must be one of ${EFFORTS.join(', ')}`);
+
+  if (typeof raw.team !== 'string' || !teams.some((t) => t.id === raw.team)) {
+    errors.push(`team must be one of ${teams.length > 0 ? teams.map((t) => t.id).join(', ') : '(no teams defined in teams.yml)'}`);
+  }
+  if (raw.specialty !== undefined) push('specialty', text(raw.specialty, SPECIALTY_MAX, true));
 
   const t = raw.traits;
   if (!isObj(t)) errors.push('traits must be an object');
@@ -134,7 +141,7 @@ function installFor(u: string, market: MarketplacePlugin[]): { install: string }
 
 export function validateCandidates(
   input: unknown,
-  ctx: { existingIds: string[]; repoRoot: string; catalog: SkillEntry[]; marketplace?: MarketplacePlugin[] },
+  ctx: { existingIds: string[]; repoRoot: string; catalog: SkillEntry[]; teams: Team[]; marketplace?: MarketplacePlugin[] },
 ): { ok: true; candidates: Candidate[] } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const items = isObj(input) && Array.isArray(input.candidates) ? input.candidates : null;
@@ -148,7 +155,7 @@ export function validateCandidates(
     const c = isObj(item) ? item : {};
     if (!isObj(item)) own.push('candidate must be an object');
     const d = isObj(c.draft) ? c.draft : null;
-    validateDraft(c.draft, ctx.existingIds, own);
+    validateDraft(c.draft, ctx.existingIds, ctx.teams, own);
     const pitch = text(c.pitch, 160, true);
     if (pitch) own.push(`pitch ${pitch}`);
 
@@ -229,7 +236,8 @@ const quote = (s: string): string => (bare.test(s) ? s : `"${s.replace(/[\\"]/g,
 
 /** The persona file for a draft, in the layout of the existing `personas/*.md`. */
 export function renderPersonaFile(d: PersonaDraft): string {
-  const head = dump({ id: d.id, name: d.name, role: d.role, model: d.model, effort: d.effort });
+  const head = dump({ id: d.id, name: d.name, role: d.role, model: d.model, effort: d.effort })
+    + `team: ${d.team}\n` + (d.specialty !== undefined ? `specialty: ${yamlText(d.specialty)}\n` : '');
   const tools = `tools: [${d.tools.map(quote).join(', ')}]\n`;
   const traits = dump({
     traits: {

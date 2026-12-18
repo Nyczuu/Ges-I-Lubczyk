@@ -53,6 +53,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
   fs.mkdirSync(path.join(root, 'personas'));
+  fs.writeFileSync(path.join(root, 'personas', 'teams.yml'), 'teams:\n  - id: qa\n    name: Quality\n');
   const log = new ChannelLog(p.channelsDir);
   const sessions = new SessionMap(p.sessionsFile);
   const agreements = new AgreementStore(p.memoryDir);
@@ -1583,7 +1584,7 @@ const hela = { ...hania, id: 'hela', name: 'Hela', file: 'hela.md' };
 const hr = [...personas, hania, hela];
 const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
 const draft = (id: string, name: string, uses: string[]) => ({
-  id, name, role: 'QA', model: 'sonnet', effort: 'medium', tools: ['Read', 'Grep'], uses, traits,
+  id, name, role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa', tools: ['Read', 'Grep'], uses, traits,
   compactFocus: { keep: ['critical paths'], drop: ['raw tool output'] },
   character: 'Thinks in failure modes.', duties: 'Reviews tests. Handoff contract: to PM, the verdict.',
 });
@@ -1668,6 +1669,8 @@ test('invalid candidates post nothing', () => {
   assert.deepEqual(events, []);
 });
 
+const personaFiles = (root: string) => fs.readdirSync(path.join(root, 'personas')).filter((f) => f !== 'teams.yml');
+
 function pendingGroup(s: ReturnType<typeof setup>) {
   const r = s.router.makeCandidates('hania', 'dm-hania', group());
   assert.ok(r.ok);
@@ -1680,7 +1683,8 @@ test('hiring one candidate declines the rest and the hire can be messaged', asyn
   const persona = s.router.hireCandidate(g.id, 'qa-two');
   assert.equal(persona.id, 'qa-two');
   assert.equal(persona.file, 'qa-two.md');
-  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), ['qa-two.md']);
+  assert.equal(persona.team, 'qa');
+  assert.deepEqual(personaFiles(s.root), ['qa-two.md']);
   const live = (s.router as unknown as { deps: { personas: { id: string }[] } }).deps.personas;
   assert.ok(live.some((p) => p.id === 'qa-two'));
   assert.deepEqual([s.offers.get(g.id)!.status, s.offers.get(g.id)!.hired], ['hired', 'qa-two']);
@@ -1719,7 +1723,7 @@ test('hiring a superseded or decided group, or a stranger, is a conflict', () =>
   s.router.hireCandidate(b.id, 'qa-three');
   assert.throws(() => s.router.hireCandidate(b.id, 'qa-two'), Conflict);
   assert.throws(() => s.router.discardGroup(b.id), Conflict);
-  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), ['qa-three.md']);
+  assert.deepEqual(personaFiles(s.root), ['qa-three.md']);
 });
 
 test('hire re-validates the whole group: a taken id is a conflict', () => {
@@ -1727,7 +1731,7 @@ test('hire re-validates the whole group: a taken id is a conflict', () => {
   const g = pendingGroup(s);
   (s.router as unknown as { deps: { personas: unknown[] } }).deps.personas.push({ ...hania, id: 'qa-three', file: 'qa-three.md' });
   assert.throws(() => s.router.hireCandidate(g.id, 'qa-two'), (e) => e instanceof Conflict && /offer is no longer valid: /.test(e.message));
-  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
+  assert.deepEqual(personaFiles(s.root), []);
   assert.equal(s.offers.get(g.id)!.status, 'pending');
 });
 
@@ -1752,7 +1756,7 @@ test('a failed write leaves the group pending, writes no file and announces noth
   assert.equal(statusAtWrite, 'hired');
   assert.equal(s.offers.get(g.id)!.status, 'pending');
   assert.equal(s.offers.get(g.id)!.hired, undefined);
-  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
+  assert.deepEqual(personaFiles(s.root), []);
   assert.deepEqual(s.events.slice(before), []);
   // The group can still be hired afterwards.
   assert.equal(s.router.hireCandidate(g.id, 'qa-two').id, 'qa-two');
@@ -1762,11 +1766,14 @@ test('hire messages name the persona file relative to the repo, or absolute outs
   const s = setup(() => ({}), { personas: [...hr] });
   const deps = (s.router as unknown as { deps: { personasDir: string } }).deps;
   deps.personasDir = path.join(s.root, 'team', 'people');
+  fs.mkdirSync(deps.personasDir, { recursive: true });
+  fs.writeFileSync(path.join(deps.personasDir, 'teams.yml'), 'teams:\n  - id: qa\n    name: Quality\n');
   s.router.hireCandidate(pendingGroup(s).id, 'qa-two');
   assert.match(s.log.list('dm-hania').at(-1)!.text, /^Hired Zosia \(QA\)\. team\/people\/qa-two\.md is written;/);
 
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'personas-out-'));
   deps.personasDir = outside;
+  fs.writeFileSync(path.join(outside, 'teams.yml'), 'teams:\n  - id: qa\n    name: Quality\n');
   const r = s.router.makeCandidates('hania', 'dm-hania', group('qa-four', 'qa-five'));
   assert.ok(r.ok);
   if (!r.ok) return;
@@ -1786,7 +1793,7 @@ test('discard closes the group', () => {
   assert.equal(s.log.list('dm-hania').at(-1)!.text, 'Candidates for QA discarded.');
   assert.equal((s.events.filter((e) => e.type === 'offer').at(-1) as { group: { status: string } }).group.status, 'discarded');
   assert.throws(() => s.router.discardGroup(g.id), Conflict);
-  assert.deepEqual(fs.readdirSync(path.join(s.root, 'personas')), []);
+  assert.deepEqual(personaFiles(s.root), []);
 });
 
 // ---- feedback sessions (slice 4b) ----

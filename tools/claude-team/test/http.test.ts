@@ -292,6 +292,7 @@ async function setupTeam(gitOverride?: TicketGit) {
   const p = statePaths(root);
   fs.mkdirSync(p.runDir, { recursive: true });
   fs.mkdirSync(path.join(root, 'personas'));
+  fs.writeFileSync(path.join(root, 'personas', 'teams.yml'), 'teams:\n  - id: qa\n    name: Quality\n');
   const log = new ChannelLog(p.channelsDir);
   const agreements = new AgreementStore(p.memoryDir);
   const approvals = new ApprovalStore(p.approvalsFile);
@@ -861,7 +862,7 @@ test('internal offers are HR-only and post one card', async () => {
     const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
     const cand = (id: string, name: string, use: string) => ({
       draft: {
-        id, name, role: 'QA', model: 'sonnet', effort: 'medium', tools: ['Read'], uses: [use], traits,
+        id, name, role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa', tools: ['Read'], uses: [use], traits,
         compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
       },
       pitch: 'p', reasons: { [use]: 'needed' },
@@ -888,7 +889,7 @@ test('offers API lists pending, hires one, discards, 404s and 409s', async () =>
     const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
     const cand = (id: string, name: string, use: string) => ({
       draft: {
-        id, name, role: 'QA', model: 'sonnet', effort: 'medium', tools: ['Read'], uses: [use], traits,
+        id, name, role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa', tools: ['Read'], uses: [use], traits,
         compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
       },
       pitch: 'p', reasons: { [use]: 'needed' },

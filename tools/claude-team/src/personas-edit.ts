@@ -112,7 +112,7 @@ const writeFileAtomic = writeTextAtomic;
 
 /** A YAML scalar for a free-text value: plain when that is unambiguous, else a double-quoted JSON string. */
 const PLAIN_TEXT = /^[A-Za-z0-9 .,()-]+$/;
-const yamlText = (v: string) => (PLAIN_TEXT.test(v) && !v.startsWith('-') && v === v.trim() && !NOT_A_STRING.test(v) ? v : JSON.stringify(v));
+export const yamlText = (v: string) => (PLAIN_TEXT.test(v) && !v.startsWith('-') && v === v.trim() && !NOT_A_STRING.test(v) ? v : JSON.stringify(v));
 
 /**
  * Edits the persona file's frontmatter in place (comments, key order and the body stay as they are),

@@ -104,6 +104,7 @@ export interface SkillEntry {
 }
 export interface PersonaDraft {
   id: string; name: string; role: string; model: string; effort: Effort;
+  team: string; specialty?: string;
   tools: string[]; uses: string[]; traits: Traits;
   compactFocus: { keep: string[]; drop: string[] };
   character: string; duties: string;

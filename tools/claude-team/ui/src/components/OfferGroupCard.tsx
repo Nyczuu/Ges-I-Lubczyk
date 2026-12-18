@@ -18,7 +18,8 @@ function Column({ c, group, hired, busy, onHire }: { c: Candidate; group: OfferG
   const open = group.status === 'pending';
   return (
     <li class={`cand${hired ? ' hired' : ''}`} aria-label={`candidate ${d.name}`}>
-      <div class="rule"><b>{d.name}</b> <span class="mono">{d.role}</span></div>
+      <div class="rule"><b>{d.name}</b> <span class="mono">{d.role}</span> <span class="mono">{d.team}</span></div>
+      {d.specialty && <p class="specialty">{d.specialty}</p>}
       <p class="pitch">{c.pitch}</p>
       <p class="character">{d.character}</p>
       <p class="duties"><span class="mono">duties</span> {d.duties}</p>
