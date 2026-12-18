@@ -140,8 +140,9 @@ function App() {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (view === 'inbox') setView('chats');
-        // The list renders on the next frame when coming from the inbox.
+        // Only the chats and team views render the channel list; switch to chats from any other.
+        if (view !== 'chats' && view !== 'team') setView('chats');
+        // The list renders on the next frame after a view switch.
         requestAnimationFrame(() => filterRef.current?.focus());
         return;
       }
