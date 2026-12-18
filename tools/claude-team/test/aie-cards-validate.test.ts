@@ -95,6 +95,8 @@ test('tuning card refusals', () => {
   refusesTuning([{ ...team, why: '' }], /why must be a single line of 1 to 300/);
   // Unknown keys and fields.
   refusesTuning([{ ...team, key: 'contextWindow' }], 'unknown setting contextWindow');
+  // The developer's cost setting is not a tuning knob.
+  refusesTuning([{ ...team, key: 'gapTurnsPerDay', value: 5 }], 'unknown setting gapTurnsPerDay');
   refusesTuning([{ target: 'persona', persona: 'bartek', key: 'model', value: 1, why: '2' }], 'unknown setting model');
   refusesTuning([{ ...team, extra: true }], 'unknown field extra');
   refusesTuning([{ ...team, persona: 'bartek' }], 'unknown field persona');

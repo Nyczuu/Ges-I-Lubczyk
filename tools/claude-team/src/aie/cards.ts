@@ -9,6 +9,9 @@ const MAX_EVIDENCE = 600;
 const MERGE = { min: 2, max: 5 };
 const FOCUS = { min: 1, max: 10, length: 120 };
 
+/** Team settings a tuning card may set (their ranges are SETTING_RANGES); gapTurnsPerDay is the developer's cost setting, not a knob. */
+const TEAM_TUNABLE: readonly (keyof TeamSettings)[] = ['compactAt', 'ticketTurnCap', 'sweepHours'];
+
 /** Persona values a tuning card may set, with their ranges (integers). */
 const PERSONA_RANGES = { turnsPerTask: { min: 1, max: 500 }, maxActiveTickets: { min: 1, max: 20 } } as const;
 
@@ -141,7 +144,7 @@ export function validateTuningCard(input: unknown, ctx: TuningContext): TuningIt
     };
 
     if (target === 'team') {
-      if (!Object.hasOwn(SETTING_RANGES, key)) throw new BadRequest(`unknown setting ${key}`);
+      if (!(TEAM_TUNABLE as readonly string[]).includes(key)) throw new BadRequest(`unknown setting ${key}`);
       const k = key as keyof TeamSettings;
       const value = number(SETTING_RANGES[k]);
       const from = ctx.settings[k];
