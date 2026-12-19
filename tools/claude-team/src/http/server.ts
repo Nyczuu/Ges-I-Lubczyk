@@ -485,6 +485,11 @@ export function createServer(deps: ServerDeps): http.Server {
     }
     // One entry per loaded persona; blank when it has no record yet.
     if (method === 'GET' && seg.length === 2 && seg[1] === 'stats') return send(res, 200, deps.personas.map((p) => deps.stats.get(p.id)));
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'health') {
+      const w = url.searchParams.get('window') ?? '7d';
+      if (w !== '7d' && w !== '30d' && w !== 'all') throw new HttpError(400, 'window must be 7d, 30d or all');
+      return send(res, 200, deps.router.health(w));
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'settings') {
       return send(res, 200, { ...deps.settings.get(), defaults: deps.settings.defaults() });
     }
