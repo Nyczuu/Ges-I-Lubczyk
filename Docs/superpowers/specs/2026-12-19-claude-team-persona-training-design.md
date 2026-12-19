@@ -85,9 +85,10 @@ Hania ends a session with exactly one of:
 
 - **`propose_training`** — the training card (below). A new card supersedes the pending one.
 - **`recommend_recruit`** — a recruit card: the reason, and the role, team and specialty to recruit for. Required when
-  the lead recorded `outside` or a hard limit refused the training card. Its **recruit** button hands over to the
-  recruitment flow that is in `develop` when this is built (today: `make_candidates` built from the card, as the gap
-  card's recruit does; after PR #16 merges, a recruitment interview). **dismiss** closes it.
+  the lead recorded `outside` or a hard limit refused the training card. Its **recruit** button works like the gap card's
+  recruit: it asks Hania for candidates with `make_candidates` built from the card, and the card links the resulting
+  offer. From the offer the developer opens the recruitment interview (`iv-NNN`, merged in PR #16) as usual.
+  **dismiss** closes it.
 - **`close_training`** — `No change: <reason>`, when nothing should change.
 
 A posted card is the developer's to decide; Hania cannot close a session with a pending card.
