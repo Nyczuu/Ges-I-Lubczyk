@@ -162,6 +162,16 @@ function Item({ m, personas, tickets, agreements, approvals, offers, proposals, 
   );
 }
 
+/** The header's right corner: a pulsing dot and "working" while a persona works here, else the idle word. */
+function Live({ working, idle }: { working: boolean; idle: string }) {
+  return (
+    <span class="mono end live">
+      {working && <span class="st busy" aria-hidden="true" />}
+      {working ? 'working' : idle}
+    </span>
+  );
+}
+
 export function Chat(props: Props) {
   const { persona, ticket, session, scoutingSession, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
   const feed = useRef<HTMLDivElement>(null);
@@ -202,24 +212,24 @@ export function Chat(props: Props) {
   return (
     <main class="chat" aria-label={label} ref={root}>
       {ticket ? (
-        <TicketHeader ticket={ticket} tickets={tickets} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} runs={props.runs} onRuns={props.onRuns} />
+        <TicketHeader ticket={ticket} tickets={tickets} working={working} mode={mode} onToggle={props.onToggleFeed} onCap={props.onCap} runs={props.runs} onRuns={props.onRuns} />
       ) : session ? (
         <header class="hd">
           <h1>{session.key} · {subjectName}</h1>
           <span class="sub">feedback with {nameOf(session.hr)}</span>
-          <span class="mono end">{working ? 'working' : session.status}</span>
+          <Live working={working} idle={session.status} />
         </header>
       ) : scoutingSession ? (
         <header class="hd">
           <h1>{scoutingSession.key} · {scoutNames}</h1>
           <span class="sub">skill scouting with {nameOf(scoutingSession.hr)}</span>
-          <span class="mono end">{working ? 'working' : scoutingSession.status}</span>
+          <Live working={working} idle={scoutingSession.status} />
         </header>
       ) : (
         <header class="hd">
           <h1>{persona?.name}</h1>
           <span class="sub">{persona?.role}</span>
-          <span class="mono end">{working ? 'working' : 'idle'}</span>
+          <Live working={working} idle="idle" />
         </header>
       )}
       <div class="feed" ref={feed}>
