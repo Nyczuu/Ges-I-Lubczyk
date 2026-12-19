@@ -1,7 +1,7 @@
 # Claude team: recruitment interview — design
 
 **Date:** 2026-12-19
-**Status:** APPROVED, NOT YET IMPLEMENTED — approved 2026-12-19; implementation plan next.
+**Status:** SHIPPED AS DESIGNED — see `tools/claude-team/src/team/interview-desk.ts`, `src/state/interviews.ts` and `ui/src/components/Recruitment.tsx` for current behavior; this doc will not be kept in sync with them.
 
 ## Problem
 
