@@ -44,6 +44,7 @@ IV-001 · Developer (3)                          [ Hania's offer ↗ ]
   ```ts
   interface InterviewCandidate {
     draft: string;            // draft id: the tab's identity within the recruitment
+    name: string;             // kept so a withdrawn tab still has a label once its group is gone
     group: string;            // the OfferGroup id that last offered it
     status: 'open' | 'rejected' | 'withdrawn' | 'hired';
     reason?: string;          // reject: optional single line, <= 300 chars
@@ -159,7 +160,7 @@ Hand edit, appended to her Duties and keeping the existing text verbatim (approv
 
 - A candidate turn that fails posts a system line in its tab, as other turns do.
 - A message to a `rejected`, `withdrawn` or `hired` tab, a capped tab, or a recruitment that is not `open`
-  returns 409.
+  returns 409. So does a message to a candidate whose draft keeps no read-only tool.
 - A restart keeps everything: recruitments, logs and sessions are on disk.
 
 ## Rejected alternatives

@@ -2606,3 +2606,22 @@ test('hire after a revision uses the new group', () => {
   assert.equal(s.offers.get(r2.group.id)!.status, 'hired');
   assert.equal(s.offers.get(r2.group.id)!.hired, 'qa-four');
 });
+
+test('compaction does not count against the interview cap', async () => {
+  const s = setup(() => ({ contextTokens: 190000 }), { personas: [...hr], compactAt: 0.5 });
+  const g = s.router.makeCandidates('hania', 'dm-hania', ivGroup());
+  assert.ok(g.ok);
+  if (!g.ok) return;
+  s.router.startInterview(g.group.id);
+  s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(s.router.interviewSession('iv-001')!.candidates[0]!.turnsUsed, 1);
+});
+
+test('a candidate with no read-only tools cannot be interviewed', () => {
+  const s = interviewSetup(() => ({}), { tools: ['Edit', 'Bash(dotnet test:*)'] });
+  s.router.startInterview(s.g.id);
+  assert.throws(() => s.router.send('iv-001', 'hi', undefined, 'qa-two'), (e) => e instanceof Conflict && /no read-only tools/.test(e.message));
+  assert.equal(s.calls.length, 0);
+});

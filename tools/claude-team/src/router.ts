@@ -730,7 +730,6 @@ export class Router {
       if (ticket) this.desk.countTurn(ticket.id);
       if (session) this.feedbackDesk.countTurn(session.id);
       if (scouting) this.scoutingDesk.countTurn(scouting.id);
-      if (iv) this.interviewDesk.countTurn(iv.id, persona.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,
@@ -762,6 +761,8 @@ export class Router {
 
     try {
       if (!iv) d.stats.turn(persona.id, ticket?.key);
+      // Counted here, not in exec(): a compaction is not one of the candidate's turns.
+      if (iv) this.interviewDesk.countTurn(iv.id, persona.id);
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
       if (!iv && !r.ok && r.text.startsWith(PER_TURN_LIMIT)) d.stats.turnsPerTaskStop(persona.id);
       // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.

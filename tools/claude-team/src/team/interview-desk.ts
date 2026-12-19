@@ -103,6 +103,7 @@ export class InterviewDesk {
     if (why) throw new Conflict(why);
     const persona = this.candidatePersona(r, candidate);
     if (!persona) throw new Conflict(`${candidate}'s offer is gone`);
+    if (persona.tools.length === 0) throw new Conflict(`${persona.name} has no read-only tools to interview with`);
     const message = this.host.post({ channel: r.id, author: 'you', kind: 'text', text, candidate, to: candidate });
     this.host.enqueue(persona, r.id, text);
     return message;
