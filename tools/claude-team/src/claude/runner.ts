@@ -18,6 +18,8 @@ export interface RunResult {
   ok: boolean; text: string; sessionCreated: boolean; contextTokens: number;
   /** Tool calls refused by the permission rules (from the result event). */
   denials?: Denial[];
+  /** The run's cost in USD, from the result event's `total_cost_usd`; absent when it reported none. */
+  costUsd?: number;
 }
 
 /** Kill the child and everything it spawned (claude starts tool subprocesses). */
@@ -46,7 +48,7 @@ export function runTurn(o: RunOptions): Promise<RunResult> {
       if (done) return;
       done = true;
       if (timer) clearTimeout(timer);
-      resolve({ ...r, sessionCreated, contextTokens, ...(result?.denials ? { denials: result.denials } : {}) });
+      resolve({ ...r, sessionCreated, contextTokens, ...(result?.denials ? { denials: result.denials } : {}), ...(result?.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
     };
 
     const child = spawn(o.bin, o.args, { cwd: o.cwd, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });

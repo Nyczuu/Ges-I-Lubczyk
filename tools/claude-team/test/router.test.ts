@@ -2407,3 +2407,22 @@ test('forwarding is HR-only, from its own channel, to another known persona', ()
   assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'rafal', text: 'x'.repeat(4001) }) as { status: number }).status, 400);
   assert.equal(log.list('dm-rafal').length, before);
 });
+
+test("a turn's cost is recorded once as a costed turn, and a compaction adds cost without another costed turn", async () => {
+  const { router, stats } = setup((_o, n) => (n === 1 ? { contextTokens: 150000, costUsd: 0.3 } : { costUsd: 0.1 }));
+  router.send('dm-bartek', 'a');
+  await router.idle();
+  assert.equal(stats.get('bartek').costed, 1);
+  assert.equal(Math.round(stats.get('bartek').costUsd * 100) / 100, 0.4);
+});
+
+test('a failed turn that reports a cost still records it; one without a cost records none', async () => {
+  const { router, stats } = setup((_o, n) => (n === 1 ? { ok: false, text: 'boom', costUsd: 0.2 } : { ok: false, text: 'boom' }));
+  router.send('dm-bartek', 'a');
+  await router.idle();
+  router.send('dm-bartek', 'b');
+  await router.idle();
+  assert.equal(stats.get('bartek').turns, 2);
+  assert.equal(stats.get('bartek').costed, 1);
+  assert.equal(stats.get('bartek').costUsd, 0.2);
+});

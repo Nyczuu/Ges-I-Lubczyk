@@ -305,3 +305,8 @@ test('forward_message goes to HR only, by exact role', () => {
     assert.ok(!teamTools({ ...persona, role }).includes(tool), role);
   }
 });
+
+test("the run result carries the result event's total cost", async () => {
+  const { r } = await run('stream-ok.jsonl', {});
+  assert.equal(r.costUsd, 0.01);
+});

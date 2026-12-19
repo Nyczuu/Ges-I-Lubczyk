@@ -706,6 +706,7 @@ export class Router {
     try {
       d.stats.turn(persona.id, ticket?.key);
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
+      if (r.costUsd !== undefined) d.stats.cost(persona.id, r.costUsd, true);
       if (!r.ok && r.text.startsWith(PER_TURN_LIMIT)) d.stats.turnsPerTaskStop(persona.id);
       // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.
       for (const den of r.denials ?? []) {
@@ -733,6 +734,7 @@ export class Router {
       if (ratio >= d.settings.get().compactAt) {
         try {
           const c = await exec(compactInstruction(persona));
+          if (c.costUsd !== undefined) d.stats.cost(persona.id, c.costUsd, false);
           if (c.ok) {
             d.stats.compaction(persona.id, channel);
             author('status', `Compacted ${persona.name}'s context at ${Math.round(ratio * 100)}%.`, 'system');
