@@ -204,7 +204,17 @@ export interface AieCard {
 export interface PersonaStatsRecord {
   persona: string; turns: number; tickets: Record<string, number>; asks: Record<string, number>;
   compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
+  /** Turns whose result reported a cost, and the cost of all runs (turns and compactions), in USD. */
+  costed: number; costUsd: number;
 }
+/** One persona's counters for one local day (`YYYY-MM-DD`); kept 30 days. */
+export interface DailyStats {
+  persona: string; day: string;
+  turns: number; costed: number; costUsd: number;
+  compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
+}
+/** A question counted as a re-ask: its text (at most 200 characters), the ticket key and when. */
+export interface ReaskEntry { text: string; ticket: string; at: string }
 export type GapKind = 'empty-team' | 'overload' | 'escalations' | 'skills-unowned' | 'single' | 'no-lead' | 'no-team' | 'lead-outside';
 export interface DetectedGap {
   key: string; kind: GapKind; measure: number; detail: string; wakes: boolean;

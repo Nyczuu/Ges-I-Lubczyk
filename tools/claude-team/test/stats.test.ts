@@ -22,7 +22,7 @@ test('turn, ask, capStop and turnsPerTaskStop count per persona and ticket', () 
   s.ask('bartek', 'gil-001');
   s.capStop('bartek');
   s.turnsPerTaskStop('bartek');
-  assert.deepEqual(s.get('bartek'), { persona: 'bartek', turns: 3, tickets: { 'gil-001': 2 }, asks: { 'gil-001': 1 }, compactions: 0, reasked: 0, capStops: 1, turnsPerTaskStops: 1 });
+  assert.deepEqual(s.get('bartek'), { persona: 'bartek', turns: 3, tickets: { 'gil-001': 2 }, asks: { 'gil-001': 1 }, compactions: 0, reasked: 0, capStops: 1, turnsPerTaskStops: 1, costed: 0, costUsd: 0 });
   assert.equal(s.get('kasia').turns, 0);
   assert.deepEqual(s.all().map((r) => r.persona), ['bartek']);
 });
@@ -157,4 +157,69 @@ test('valid JSON that is not an object is moved aside', (t) => {
   t.mock.method(console, 'error', () => {});
   assert.deepEqual(new StatsStore(f).all(), []);
   assert.equal(fs.readdirSync(path.dirname(f)).filter((n) => n.startsWith('stats.json.corrupt-')).length, 1);
+});
+
+const at = (y: number, m: number, d: number, h = 10, min = 0): number => new Date(y, m - 1, d, h, min).getTime();
+const clock = (t: number) => { const c = { t }; return { c, now: () => c.t }; };
+
+test("a turn, a cost and a stop land on today's daily row and the all-time record", () => {
+  const { now } = clock(at(2026, 12, 19));
+  const s = new StatsStore(file(), now);
+  s.turn('ada');
+  s.cost('ada', 0.5, true);
+  s.cost('ada', 0.2, false);
+  s.capStop('ada');
+  const rows = s.daily();
+  assert.equal(rows.length, 1);
+  assert.deepEqual({ ...rows[0]!, costUsd: Math.round(rows[0]!.costUsd * 100) / 100 },
+    { persona: 'ada', day: '2026-12-19', turns: 1, costed: 1, costUsd: 0.7, compactions: 0, reasked: 0, capStops: 1, turnsPerTaskStops: 0 });
+  assert.equal(s.get('ada').costed, 1);
+  assert.equal(Math.round(s.get('ada').costUsd * 100) / 100, 0.7);
+});
+
+test('turns either side of local midnight go to two days', () => {
+  const { c, now } = clock(at(2026, 12, 19, 23, 59));
+  const s = new StatsStore(file(), now);
+  s.turn('ada');
+  c.t = at(2026, 12, 20, 0, 1);
+  s.turn('ada');
+  assert.deepEqual(s.daily().map((r) => [r.day, r.turns]), [['2026-12-19', 1], ['2026-12-20', 1]]);
+});
+
+test('rows older than 30 days are dropped on the next write', () => {
+  const { c, now } = clock(at(2026, 11, 1));
+  const s = new StatsStore(file(), now);
+  s.turn('ada');
+  c.t = at(2026, 12, 2);
+  s.turn('ada');
+  assert.deepEqual(s.daily().map((r) => r.day), ['2026-12-02']);
+});
+
+test('a re-ask on a ticket is logged with the ticket key, newest first, five kept, text cut to 200', () => {
+  const { now } = clock(at(2026, 12, 19));
+  const s = new StatsStore(file(), now);
+  const long = `${Q} ${'x'.repeat(300)}`;
+  s.noteQuestion('ada', 't1', Q, 'EP-12');
+  s.noteQuestion('ada', 't1', long, 'EP-12');
+  s.compaction('ada', 't1');
+  for (let i = 0; i < 5; i++) assert.equal(s.noteQuestion('ada', 't1', Q, 'EP-12'), true);
+  assert.equal(s.noteQuestion('ada', 't1', long, 'EP-13'), true);
+  const log = s.reasks('ada');
+  assert.equal(log.length, 5);
+  assert.equal(log[0]!.ticket, 'EP-13');
+  assert.equal(log[0]!.text.length, 200);
+  assert.equal(log[1]!.ticket, 'EP-12');
+  assert.equal(s.daily()[0]!.reasked, 6);
+  assert.deepEqual(s.reasks('kasia'), []);
+});
+
+test('a stats file from before daily rows loads and keeps counting', () => {
+  const f = file();
+  fs.writeFileSync(f, JSON.stringify({ records: [{ persona: 'ada', turns: 4, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0 }], history: [] }));
+  const s = new StatsStore(f, clock(at(2026, 12, 19)).now);
+  s.turn('ada');
+  assert.equal(s.get('ada').turns, 5);
+  assert.equal(s.get('ada').costed, 0);
+  assert.equal(s.get('ada').costUsd, 0);
+  assert.equal(s.daily().length, 1);
 });
