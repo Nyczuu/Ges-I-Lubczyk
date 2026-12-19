@@ -21,6 +21,9 @@ import { StatsStore } from '../src/state/stats.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
 import { GapCardStore } from '../src/state/gap-cards.ts';
 import { GapStore } from '../src/state/gaps.ts';
+import { InterviewStore } from '../src/state/interviews.ts';
+import { NoteStore } from '../src/state/notes.ts';
+import { BadRequest } from '../src/team/ticket-router.ts';
 import { Conflict, Forbidden, Router } from '../src/router.ts';
 import { GitError, type TicketGit } from '../src/git/ticket-git.ts';
 import { renderForInput } from '../src/team/messages.ts';
@@ -87,7 +90,7 @@ function setup(fake: Fake, opts: { compactAt?: number; turnCap?: number; git?: T
     personas: opts.personas ?? personas, log, sessions, agreements, approvals, tickets, git, offers, feedback, changes, ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats, aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
     gaps: new GapStore(path.join(root, 'gaps.json')), gapCards: new GapCardStore(path.join(root, 'gap-cards.json')),
-    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root, interviews: new InterviewStore(path.join(root, 'interviews.json')),
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run, bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
     emit: (e) => events.push(e),
@@ -287,7 +290,7 @@ test('notes survive a router restart', async () => {
     personas, log: first.log, sessions: first.sessions, agreements: first.agreements, approvals: first.approvals, tickets: first.tickets,
     offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'),
     specsDir: first.p.runDir, ticketPrefix: 'GIL', ...teamDeps(first.root),
-    runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
+    runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir, interviews: new InterviewStore(path.join(first.root, 'interviews.json')),
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000, emit: () => {},
@@ -308,7 +311,7 @@ test('a restart mid-turn resumes the session instead of re-creating it', async (
   const second = new Router({
     personas, log: first.log, sessions: new SessionMap(first.p.sessionsFile), agreements: first.agreements, approvals: first.approvals,
     tickets: first.tickets, offers: first.offers, feedback: first.feedback, changes: new ChangeLog(first.p.memoryDir), ...scoutingDeps(first.root), pluginsDir: path.join(first.root, 'plugins'), personasDir: path.join(first.root, 'personas'), specsDir: first.p.runDir, ticketPrefix: 'GIL', ...teamDeps(first.root),
-    runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir,
+    runDir: first.p.runDir, notesFile: first.p.notesFile, repoRoot: first.p.runDir, interviews: new InterviewStore(path.join(first.root, 'interviews.json')),
     git: first.git, mcpConfig: () => 'x.json',
     run: async (o) => { calls.push(o); return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000, emit: () => {},
@@ -2406,4 +2409,144 @@ test('forwarding is HR-only, from its own channel, to another known persona', ()
   assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'rafal', text: '' }) as { status: number }).status, 400);
   assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'rafal', text: 'x'.repeat(4001) }) as { status: number }).status, 400);
   assert.equal(log.list('dm-rafal').length, before);
+});
+
+// ---- recruitment interviews ----
+
+const ivGroup = (a = 'qa-two', b = 'qa-three', o: { role?: string; tools?: string[] } = {}) => ({
+  candidates: [a, b].map((id, i) => cand({ ...draft(id, i === 0 ? 'Zosia' : 'Basia', [i === 0 ? 'x-skill' : 'y-skill']), role: o.role ?? 'QA', tools: o.tools ?? ['Read', 'Grep'] })),
+});
+
+function interviewSetup(fake: Fake = () => ({}), o: { tools?: string[] } = {}) {
+  const s = setup(fake, { personas: [...hr] });
+  const r = s.router.makeCandidates('hania', 'dm-hania', ivGroup('qa-two', 'qa-three', o));
+  assert.ok(r.ok);
+  const g = r.ok ? r.group : (undefined as never);
+  return { ...s, g };
+}
+
+test('interview opens one recruitment per group and returns it again', () => {
+  const s = interviewSetup();
+  const a = s.router.startInterview(s.g.id);
+  const b = s.router.startInterview(s.g.id);
+  assert.equal(a.id, 'iv-001');
+  assert.equal(b.id, 'iv-001');
+  assert.deepEqual(a.candidates.map((c) => [c.draft, c.name, c.status]), [['qa-two', 'Zosia', 'open'], ['qa-three', 'Basia', 'open']]);
+  assert.equal(a.hr, 'hania');
+  assert.equal(a.hrChannel, 'dm-hania');
+  assert.equal(a.role, 'QA');
+  assert.equal(s.events.filter((e) => e.type === 'interview').length, 1);
+  assert.equal(s.router.interviews().length, 1);
+  assert.equal(s.offers.get(s.g.id)!.status, 'pending');
+});
+
+test('a candidate answers in its tab with read-only tools and no team tools', async () => {
+  const s = interviewSetup(() => ({}), { tools: ['Read', 'Edit(src/**)'] });
+  s.router.startInterview(s.g.id);
+  const m = s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  assert.equal(m.candidate, 'qa-two');
+  await s.router.idle();
+  const args = s.calls[0]!.args;
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,TodoWrite');
+  assert.equal(args[args.indexOf('--model') + 1], 'sonnet');
+  assert.equal(args.some((a) => a.startsWith('mcp__team__') || a.startsWith('Edit')), false);
+  const mcp = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1]!, 'utf8'));
+  assert.deepEqual(mcp, { mcpServers: {} });
+  const prompt = fs.readFileSync(args[args.indexOf('--append-system-prompt-file') + 1]!, 'utf8');
+  assert.match(prompt, /a candidate for QA/);
+  const last = s.log.list('iv-001').at(-1)!;
+  assert.deepEqual([last.author, last.kind, last.candidate, last.text], ['qa-two', 'text', 'qa-two', 'done']);
+  assert.deepEqual(personaFiles(s.root), []);
+  const live = (s.router as unknown as { deps: { personas: { id: string }[] } }).deps.personas;
+  assert.equal(live.some((p) => p.id === 'qa-two'), false);
+  assert.equal(s.router.interviewSession('iv-001')!.candidates[0]!.turnsUsed, 1);
+});
+
+test('interview messages need a known open candidate', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  assert.throws(() => s.router.send('iv-001', 'hi'), /candidate must be a draft id/);
+  assert.throws(() => s.router.send('iv-001', 'hi', undefined, 'nobody'), Conflict);
+  assert.throws(() => s.router.send('iv-009', 'hi', undefined, 'qa-two'), /unknown channel/);
+});
+
+test('candidate turns do not touch stats', async () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  const before = JSON.stringify(s.stats.all());
+  s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  await s.router.idle();
+  assert.equal(JSON.stringify(s.stats.all()), before);
+});
+
+test('the turn cap stops a candidate at 12', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  const store = (s.router as unknown as { deps: { interviews: InterviewStore } }).deps.interviews;
+  store.update('iv-001', (r) => { r.candidates[0]!.turnsUsed = 12; });
+  assert.throws(() => s.router.send('iv-001', 'hi', undefined, 'qa-two'), (e) => e instanceof Conflict && /turn cap reached: hire or reject/.test(e.message));
+  assert.equal(s.calls.length, 0);
+});
+
+test('reject marks the tab, notes HR, and refuses further messages', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  const r = s.router.rejectCandidate('iv-001', 'qa-two', 'too slow');
+  assert.deepEqual([r.candidates[0]!.status, r.candidates[0]!.reason], ['rejected', 'too slow']);
+  assert.deepEqual(new NoteStore(s.p.notesFile).take('hania::dm-hania'), ['[IV-001] The developer rejected Zosia (id qa-two): too slow.']);
+  assert.equal(s.log.list('iv-001').at(-1)!.candidate, 'qa-two');
+  assert.throws(() => s.router.send('iv-001', 'hi', undefined, 'qa-two'), Conflict);
+  assert.throws(() => s.router.rejectCandidate('iv-001', 'qa-two'), Conflict);
+  assert.throws(() => s.router.rejectCandidate('iv-001', 'qa-three', 'a\nb'), BadRequest);
+  s.router.rejectCandidate('iv-001', 'qa-three');
+  assert.deepEqual(new NoteStore(s.p.notesFile).take('hania::dm-hania'), ['[IV-001] The developer rejected Basia (id qa-three): no reason given.']);
+});
+
+test('hire from the interview writes the persona and carries the session', async () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  await s.router.idle();
+  const interviewSession = s.sessions.get('qa-two', 'iv-001');
+  assert.equal(interviewSession.started, true);
+  // A restart between interview and hire: a fresh store on the same file still hires.
+  const deps = (s.router as unknown as { deps: { interviews: InterviewStore } }).deps;
+  deps.interviews = new InterviewStore(path.join(s.root, 'interviews.json'));
+  const persona = s.router.hireFromInterview('iv-001', 'qa-two');
+  assert.equal(persona.id, 'qa-two');
+  const r = s.router.interviewSession('iv-001')!;
+  assert.equal(r.status, 'hired');
+  assert.deepEqual(r.candidates.map((c) => c.status), ['hired', 'rejected']);
+  assert.deepEqual(personaFiles(s.root), ['qa-two.md']);
+  assert.deepEqual(s.sessions.get('qa-two', 'dm-qa-two'), { sessionId: interviewSession.sessionId, started: true });
+  assert.equal(s.log.list('iv-001').at(-1)!.text, 'Hired Zosia.');
+  s.router.send('dm-qa-two', 'x');
+  await s.router.idle();
+  const args = s.calls.at(-1)!.args;
+  assert.equal(args[args.indexOf('--resume') + 1], interviewSession.sessionId);
+  assert.throws(() => s.router.send('iv-001', 'more', undefined, 'qa-three'), Conflict);
+});
+
+test('hire or reject while the candidate is working is a conflict', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const s = interviewSetup(async () => { await gate; return {}; });
+  s.router.startInterview(s.g.id);
+  s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  assert.throws(() => s.router.hireFromInterview('iv-001', 'qa-two'), Conflict);
+  assert.throws(() => s.router.rejectCandidate('iv-001', 'qa-two'), Conflict);
+  release();
+  await s.router.idle();
+  assert.equal(s.router.interviewSession('iv-001')!.candidates[0]!.status, 'open');
+  assert.deepEqual(personaFiles(s.root), []);
+});
+
+test('a failed hire leaves the recruitment open', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  fs.writeFileSync(path.join(s.root, 'personas', 'qa-two.md'), 'taken');
+  assert.throws(() => s.router.hireFromInterview('iv-001', 'qa-two'), Conflict);
+  const r = s.router.interviewSession('iv-001')!;
+  assert.equal(r.status, 'open');
+  assert.equal(r.candidates[0]!.status, 'open');
 });

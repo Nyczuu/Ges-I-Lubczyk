@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildArgs } from './claude/args.ts';
 import type { runTurn } from './claude/runner.ts';
-import { buildSystemPrompt, compactInstruction } from './prompt.ts';
+import { buildInterviewPrompt, buildSystemPrompt, compactInstruction } from './prompt.ts';
 import type { TicketGit } from './git/ticket-git.ts';
 import { NotFound, type AgreementStore } from './state/agreements.ts';
 import type { AieCardStore } from './state/aie-cards.ts';
@@ -11,6 +11,7 @@ import type { ChannelLog } from './state/channels.ts';
 import type { FeedbackStore } from './state/feedback.ts';
 import type { GapCardStore } from './state/gap-cards.ts';
 import type { GapStore } from './state/gaps.ts';
+import type { InterviewStore } from './state/interviews.ts';
 import { NoteStore } from './state/notes.ts';
 import type { OfferStore } from './state/offers.ts';
 import type { ScoutingStore } from './state/scouting.ts';
@@ -30,15 +31,16 @@ import type { ChangeLog } from './state/changes.ts';
 import { AieDesk, type AieAgreementsResult, type AieCardResult, type AieStatsResult, type PromoteResult } from './team/aie-desk.ts';
 import { buildDigest } from './team/digest.ts';
 import { FeedbackDesk, type CloseResult, type ProposeResult } from './team/feedback-desk.ts';
+import { InterviewDesk } from './team/interview-desk.ts';
 import { GapDesk, type GapCardResult, type GapCloseResult, type OrgView } from './team/gap-desk.ts';
 import { buildDirectory, buildProfile, type Directory, type Profile } from './team/directory.ts';
 import {
   ScoutingDesk, type CardResult, type FetchResult, type GithubResult, type MarketplaceResult, type RepoListResult, type ReviewResult,
   type ScoutingCloseResult, type StartScoutingResult,
 } from './team/scouting-desk.ts';
-import { Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
+import { BadRequest, Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type {
-  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
+  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, Recruitment, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
 } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -82,6 +84,7 @@ export interface RouterDeps {
   gaps: GapStore;
   /** HR's gap cards. */
   gapCards: GapCardStore;
+  interviews: InterviewStore;
   /** Debounce before a scheduled gap detection pass. Default 5000. */
   gapDelayMs?: number;
   runDir: string;
@@ -111,6 +114,7 @@ export class Router {
   private scoutingDesk: ScoutingDesk;
   private aieDesk: AieDesk;
   private gapDesk: GapDesk;
+  private interviewDesk: InterviewDesk;
 
   constructor(deps: RouterDeps) {
     this.deps = deps;
@@ -125,11 +129,22 @@ export class Router {
     this.feedbackDesk = new FeedbackDesk(host);
     this.scoutingDesk = new ScoutingDesk(host);
     this.aieDesk = new AieDesk(host);
+    this.interviewDesk = new InterviewDesk(host, {
+      busy: (draft) => (this.personaInFlight.get(draft) ?? 0) > 0,
+      note: (key, line) => this.notes.add(key, line),
+      hire: (group, draft) => this.hireCandidate(group, draft),
+    });
     this.gapDesk = new GapDesk(host, { delayMs: deps.gapDelayMs ?? 5000, busy: (persona) => this.personaInFlight.get(persona) ?? 0 });
   }
 
   /** Records the developer's message and enqueues a turn. Throws on an unknown channel. */
-  send(channel: string, text: string, replyTo?: string): Message {
+  send(channel: string, text: string, replyTo?: string, candidate?: string): Message {
+    if (channel.startsWith('iv-')) {
+      const r = this.interviewDesk.session(channel);
+      if (!r) throw new Error(`unknown channel: ${channel}`);
+      if (typeof candidate !== 'string' || candidate === '') throw new BadRequest('candidate must be a draft id');
+      return this.interviewDesk.developerMessage(r, text, candidate);
+    }
     if (channel.startsWith('fb-')) {
       const session = this.feedbackDesk.session(channel);
       if (!session) throw new Error(`unknown channel: ${channel}`);
@@ -486,6 +501,29 @@ export class Router {
     return persona;
   }
 
+  interviewSession(id: string): Recruitment | undefined {
+    return this.interviewDesk.session(id);
+  }
+
+  interviews(): Recruitment[] {
+    return this.interviewDesk.list();
+  }
+
+  /** Opens the recruitment interview for a pending offer group, or returns the one that already interviews it. */
+  startInterview(groupId: string): Recruitment {
+    return this.interviewDesk.start(groupId);
+  }
+
+  /** Rejects one candidate of a recruitment; throws `NotFound`, `Conflict` or `BadRequest` (reason). */
+  rejectCandidate(id: string, draft: string, reason?: unknown): Recruitment {
+    return this.interviewDesk.reject(id, draft, reason);
+  }
+
+  /** Hires one candidate from its interview; throws `NotFound` or `Conflict`, and on a failed hire changes nothing. */
+  hireFromInterview(id: string, draft: string): Persona {
+    return this.interviewDesk.hire(id, draft);
+  }
+
   /** Groups still waiting for the developer. */
   pendingOffers(): OfferGroup[] {
     return this.deps.offers.pending();
@@ -613,7 +651,10 @@ export class Router {
       return this.turn(persona, channel, input, auto);
     }).catch((e) => {
       try {
-        this.post({ channel, author: 'system', kind: 'system', text: `${persona.name} could not finish: ${errText(e)}` });
+        this.post({
+          channel, author: 'system', kind: 'system', text: `${persona.name} could not finish: ${errText(e)}`,
+          ...(channel.startsWith('iv-') ? { candidate: persona.id } : {}),
+        });
         this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
       } catch { /* never let logging break the chain */ }
     }).finally(() => {
@@ -641,6 +682,9 @@ export class Router {
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
     const session = channel.startsWith('fb-') ? this.feedbackDesk.session(channel) : undefined;
     const scouting = channel.startsWith('sc-') ? this.scoutingDesk.session(channel) : undefined;
+    // A recruitment candidate: not a persona yet, so no team tools, stats, agreements or digest.
+    const iv = channel.startsWith('iv-') ? this.interviewDesk.session(channel) : undefined;
+    if (iv && !this.interviewDesk.admit(iv.id, persona.id)) return;
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
     if (session && !this.feedbackDesk.admit(persona, session.id)) return;
     if (scouting && !this.scoutingDesk.admit(persona, scouting.id)) return;
@@ -660,30 +704,41 @@ export class Router {
     fs.mkdirSync(d.runDir, { recursive: true });
     const nameOf = (id: string) => d.personas.find((p) => p.id === id)?.name ?? id;
     const dm = channel.startsWith('dm-');
-    const digest = buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf, dm);
+    const digest = iv ? '' : buildDigest(persona.id, channel, d.tickets.list(), (c) => d.log.list(c), nameOf, dm);
     // A DM turn runs in the main checkout; it may read its own tickets' worktrees, where their specs and code live.
     const addDirs = dm
       ? d.tickets.list().flatMap((t) => (t.members.includes(persona.id) && t.worktree && fs.existsSync(t.worktree) ? [t.worktree] : []))
       : [];
-    fs.writeFileSync(promptFile, buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
+    fs.writeFileSync(promptFile, iv
+      ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams })
+      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
+    let mcpConfigFile: string;
+    if (iv) {
+      mcpConfigFile = path.join(d.runDir, `${persona.id}-${channel}.mcp.json`);
+      fs.writeFileSync(mcpConfigFile, JSON.stringify({ mcpServers: {} }), { mode: 0o600 });
+    } else {
+      mcpConfigFile = d.mcpConfig(persona.id, channel);
+    }
 
     const author = (kind: Message['kind'], text: string, who = persona.id) =>
-      this.post({ channel, author: who, kind, text });
+      this.post({ channel, author: who, kind, text, ...(iv ? { candidate: persona.id } : {}) });
 
     const exec = (text: string) => {
       // Counted when the run starts, in the same tick as admit(), so parallel turns cannot overshoot the cap.
       if (ticket) this.desk.countTurn(ticket.id);
       if (session) this.feedbackDesk.countTurn(session.id);
       if (scouting) this.scoutingDesk.countTurn(scouting.id);
+      if (iv) this.interviewDesk.countTurn(iv.id, persona.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,
         args: buildArgs({
           persona, sessionId: s.sessionId, started: s.started, promptFile,
-          mcpConfigFile: d.mcpConfig(persona.id, channel),
+          mcpConfigFile,
           // R-F1: a persona that reads the web gets no other tool, not even one approved before the rule.
-          extraTools: persona.tools.some(isWebTool) ? [] : d.approvals.granted(persona.id, channel),
+          extraTools: iv || persona.tools.some(isWebTool) ? [] : d.approvals.granted(persona.id, channel),
           addDirs,
+          ...(iv ? { team: false } : {}),
         }),
         cwd,
         input: text,
@@ -704,9 +759,9 @@ export class Router {
     const requeue = () => this.notes.restore(key, taken);
 
     try {
-      d.stats.turn(persona.id, ticket?.key);
+      if (!iv) d.stats.turn(persona.id, ticket?.key);
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
-      if (!r.ok && r.text.startsWith(PER_TURN_LIMIT)) d.stats.turnsPerTaskStop(persona.id);
+      if (!iv && !r.ok && r.text.startsWith(PER_TURN_LIMIT)) d.stats.turnsPerTaskStop(persona.id);
       // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.
       for (const den of r.denials ?? []) {
         const line = `${persona.name} was denied ${den.tool}: ${den.input.slice(0, 120)}`;
@@ -734,7 +789,7 @@ export class Router {
         try {
           const c = await exec(compactInstruction(persona));
           if (c.ok) {
-            d.stats.compaction(persona.id, channel);
+            if (!iv) d.stats.compaction(persona.id, channel);
             author('status', `Compacted ${persona.name}'s context at ${Math.round(ratio * 100)}%.`, 'system');
           }
           else author('system', `${persona.name} could not compact: ${c.text || 'no output'}`, 'system');

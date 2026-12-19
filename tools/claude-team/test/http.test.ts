@@ -27,6 +27,7 @@ import { StatsStore } from '../src/state/stats.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
 import { GapCardStore } from '../src/state/gap-cards.ts';
 import { GapStore } from '../src/state/gaps.ts';
+import { InterviewStore } from '../src/state/interviews.ts';
 import { ScoutError } from '../src/scout/run.ts';
 import { RunStore } from '../src/state/runs.ts';
 import type { Change, Message, Persona } from '../src/types.ts';
@@ -319,7 +320,7 @@ async function setupTeam(gitOverride?: TicketGit, o: { teams?: string; personas?
     offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats, aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
     gaps: new GapStore(path.join(root, 'gaps.json')), gapCards: new GapCardStore(path.join(root, 'gap-cards.json')),
-    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root, interviews: new InterviewStore(path.join(root, 'interviews.json')),
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async () => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,

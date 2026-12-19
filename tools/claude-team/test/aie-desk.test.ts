@@ -11,6 +11,7 @@ import { AgreementStore, NotFound } from '../src/state/agreements.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
 import { GapCardStore } from '../src/state/gap-cards.ts';
 import { GapStore } from '../src/state/gaps.ts';
+import { InterviewStore } from '../src/state/interviews.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
 import { FeedbackStore } from '../src/state/feedback.ts';
 import { ChangeLog } from '../src/state/changes.ts';
@@ -68,7 +69,7 @@ function setup() {
     pluginsDir: path.join(root, 'plugins'), personasDir, specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL',
     settings, stats: new StatsStore(path.join(root, 'stats.json')), aieCards,
     gaps: new GapStore(path.join(root, 'gaps.json')), gapCards: new GapCardStore(path.join(root, 'gap-cards.json')),
-    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root, interviews: new InterviewStore(path.join(root, 'interviews.json')),
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async (): Promise<RunResult> => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,

@@ -17,6 +17,7 @@ import { AgreementStore } from './state/agreements.ts';
 import { AieCardStore } from './state/aie-cards.ts';
 import { ApprovalStore } from './state/approvals.ts';
 import { FeedbackStore } from './state/feedback.ts';
+import { InterviewStore } from './state/interviews.ts';
 import { GapCardStore } from './state/gap-cards.ts';
 import { GapStore } from './state/gaps.ts';
 import { OfferStore } from './state/offers.ts';
@@ -114,6 +115,7 @@ const approvals = new ApprovalStore(paths.approvalsFile);
 const tickets = new TicketStore(paths.ticketsFile);
 const offers = new OfferStore(paths.offersFile);
 const feedback = new FeedbackStore(paths.feedbackFile);
+const interviews = new InterviewStore(paths.interviewsFile);
 const scoutingDir = path.join(stateRoot, 'scouting');
 const scouting = new ScoutingStore({
   sessions: path.join(scoutingDir, 'sessions.json'), cards: path.join(scoutingDir, 'cards.json'), skips: path.join(scoutingDir, 'skips.json'),
@@ -129,10 +131,11 @@ if (fromRepo === '' || (!fromRepo.startsWith('..') && !path.isAbsolute(fromRepo)
 }
 const pluginsDir = values['plugins-dir'] ? path.resolve(values['plugins-dir']) : path.join(os.homedir(), '.claude', 'plugins');
 const specsDir = path.join(repoRoot, 'Docs', 'Specs');
-// `DM`, `FB` and `SC` are reserved: ids such as `dm-001`, `fb-001` or `sc-001` would collide with the direct, feedback and scouting channels.
+// `DM`, `FB`, `SC` and `IV` are reserved: ids such as `dm-001`, `fb-001`, `sc-001` or `iv-001` would collide with the direct,
+// feedback, scouting and recruitment channels.
 const ticketPrefix = values['ticket-prefix'] ?? inferPrefix(specsDir) ?? 'T';
-if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ['DM', 'FB', 'SC'].includes(ticketPrefix)) {
-  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM, FB or SC');
+if (!/^[A-Z][A-Z0-9]*$/.test(ticketPrefix) || ['DM', 'FB', 'SC', 'IV'].includes(ticketPrefix)) {
+  console.error('claude-team: --ticket-prefix must start with an uppercase letter, contain only A-Z and 0-9, and not be DM, FB, SC or IV');
   process.exit(1);
 }
 
@@ -154,7 +157,7 @@ const aieCards = new AieCardStore(path.join(stateRoot, 'aie-cards.json'));
 const gaps = new GapStore(path.join(stateRoot, 'gaps.json'));
 const gapCards = new GapCardStore(path.join(stateRoot, 'gap-cards.json'));
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, interviews, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

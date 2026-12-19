@@ -39,6 +39,7 @@ export interface Message {
   cardId?: string;             // kind 'scouting': SuggestionCard id
   aieCardId?: string;          // kind 'aie': AieCard id
   gapCardId?: string;          // kind 'gap': GapCard id
+  candidate?: string;          // iv- channels: the draft id of the tab it belongs to; absent means recruitment-wide
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -97,6 +98,7 @@ export type TeamEvent =
   | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
   | { type: 'aie'; card: AieCard }
   | { type: 'gap'; card: GapCard }
+  | { type: 'interview'; recruitment: Recruitment }
   | { type: 'org' }
   | { type: 'settings'; settings: TeamSettings };
 export interface SkillEntry {

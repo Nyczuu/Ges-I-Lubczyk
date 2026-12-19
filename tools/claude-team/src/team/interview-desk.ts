@@ -1,0 +1,174 @@
+import { interviewTools } from '../claude/args.ts';
+import { draftToPersona } from '../hr/offer.ts';
+import { NotFound } from '../state/agreements.ts';
+import type { RouterDeps } from '../router.ts';
+import type { InterviewCandidate, Message, Persona, Recruitment } from '../types.ts';
+import { BadRequest, Conflict, type DeskHost } from './ticket-router.ts';
+
+/** Turns one candidate may take in a recruitment, counted when each run starts. */
+export const INTERVIEW_TURN_CAP = 12;
+const MAX_REASON = 300;
+const CAPPED = 'turn cap reached: hire or reject';
+
+interface Options {
+  /** True while a turn of this candidate is queued or running. */
+  busy: (draft: string) => boolean;
+  /** Queues a line for a persona's next turn, keyed `persona::channel`. */
+  note: (key: string, line: string) => void;
+  /** Hires one candidate of a pending offer group (writes its persona file). */
+  hire: (group: string, draft: string) => Persona;
+}
+
+/**
+ * Recruitment interviews (`iv-NNN` channels): one tab per candidate of an offer and its revisions. The developer
+ * interviews each candidate with read-only turns, then hires one or rejects them.
+ */
+export class InterviewDesk {
+  private host: DeskHost;
+  private o: Options;
+
+  constructor(host: DeskHost, o: Options) {
+    this.host = host;
+    this.o = o;
+  }
+
+  private get d(): RouterDeps {
+    return this.host.deps;
+  }
+
+  private hrName(r: Recruitment): string {
+    return this.d.personas.find((p) => p.id === r.hr)?.name ?? r.hr;
+  }
+
+  private emit(r: Recruitment): void {
+    this.d.emit({ type: 'interview', recruitment: r });
+  }
+
+  private line(r: Recruitment, text: string, candidate?: string): Message {
+    return this.host.post({ channel: r.id, author: 'system', kind: 'status', text, ...(candidate ? { candidate } : {}) });
+  }
+
+  session(id: string): Recruitment | undefined {
+    return this.d.interviews.get(id);
+  }
+
+  list(): Recruitment[] {
+    return this.d.interviews.list();
+  }
+
+  private existing(id: string): Recruitment {
+    const r = this.session(id);
+    if (!r) throw new NotFound(id);
+    return r;
+  }
+
+  /** Opens the recruitment for a pending offer group, or returns the one that already interviews it. */
+  start(groupId: string): Recruitment {
+    const known = this.d.interviews.forGroup(groupId);
+    if (known) return known;
+    const group = this.d.offers.get(groupId);
+    if (!group) throw new NotFound(groupId);
+    if (group.status !== 'pending') throw new Conflict(`the offer is already ${group.status}`);
+    const role = group.candidates[0]!.draft.role;
+    const r = this.d.interviews.open({
+      hr: group.by, hrChannel: group.channel, role, group: group.id,
+      candidates: group.candidates.map((c) => ({ draft: c.draft.id, name: c.draft.name })),
+    });
+    this.emit(r);
+    this.line(r, `Interview for ${role}: ${r.candidates.map((c) => c.name).join(', ')}.`);
+    return r;
+  }
+
+  /** The candidate as a persona for one interview turn: its draft, with read-only tools. */
+  candidatePersona(r: Recruitment, draft: string): Persona | undefined {
+    const c = r.candidates.find((x) => x.draft === draft);
+    const offered = c && this.d.offers.get(c.group)?.candidates.find((x) => x.draft.id === draft);
+    if (!offered) return undefined;
+    return { ...draftToPersona(offered.draft, ''), tools: interviewTools(offered.draft.tools) };
+  }
+
+  /** Why the candidate cannot take a message or a turn now, or undefined when it can. */
+  private refusal(r: Recruitment, draft: string): string | undefined {
+    if (r.status !== 'open') return `${r.key} is ${r.status}`;
+    const c = r.candidates.find((x) => x.draft === draft);
+    if (!c) return `${draft} is not a candidate in ${r.key}`;
+    if (c.status !== 'open') return `${c.name} is ${c.status}`;
+    if (c.turnsUsed >= INTERVIEW_TURN_CAP) return CAPPED;
+    return undefined;
+  }
+
+  /** The developer's message to one candidate: posted in its tab, and the candidate answers it. */
+  developerMessage(r: Recruitment, text: string, candidate: string): Message {
+    const why = this.refusal(r, candidate);
+    if (why) throw new Conflict(why);
+    const persona = this.candidatePersona(r, candidate);
+    if (!persona) throw new Conflict(`${candidate}'s offer is gone`);
+    const message = this.host.post({ channel: r.id, author: 'you', kind: 'text', text, candidate, to: candidate });
+    this.host.enqueue(persona, r.id, text);
+    return message;
+  }
+
+  /** Backstop for a queued turn: the candidate is still open and under the cap. */
+  admit(id: string, draft: string): boolean {
+    const r = this.session(id);
+    if (!r) return false;
+    const why = this.refusal(r, draft);
+    if (why === CAPPED) this.line(r, CAPPED, draft);
+    return why === undefined;
+  }
+
+  countTurn(id: string, draft: string): void {
+    this.d.interviews.update(id, (r) => {
+      const c = r.candidates.find((x) => x.draft === draft);
+      if (c) c.turnsUsed += 1;
+    });
+  }
+
+  private openCandidate(r: Recruitment, draft: string): InterviewCandidate {
+    if (r.status !== 'open') throw new Conflict(`${r.key} is ${r.status}`);
+    const c = r.candidates.find((x) => x.draft === draft);
+    if (!c) throw new Conflict(`${draft} is not a candidate in ${r.key}`);
+    if (c.status !== 'open') throw new Conflict(`${c.name} is ${c.status}`);
+    if (this.o.busy(draft)) throw new Conflict(`${c.name} is still answering`);
+    return c;
+  }
+
+  /** Rejects one candidate; HR hears it with its next turn. */
+  reject(id: string, draft: string, reason?: unknown): Recruitment {
+    if (reason !== undefined && (typeof reason !== 'string' || reason.trim() === '' || /[\r\n]/.test(reason) || reason.length > MAX_REASON)) {
+      throw new BadRequest(`reason must be a single line of 1 to ${MAX_REASON} characters`);
+    }
+    const r0 = this.existing(id);
+    const c = this.openCandidate(r0, draft);
+    const why = typeof reason === 'string' ? reason.trim() : undefined;
+    const r = this.d.interviews.update(id, (x) => {
+      const y = x.candidates.find((k) => k.draft === draft)!;
+      y.status = 'rejected';
+      if (why) y.reason = why;
+    });
+    this.line(r, `${c.name} rejected.`, draft);
+    this.o.note(`${r.hr}::dm-${r.hr}`, `[${r.key}] The developer rejected ${c.name} (id ${draft}): ${why ?? 'no reason given'}.`);
+    this.emit(r);
+    return r;
+  }
+
+  /** Hires one open candidate of the current group; its interview session carries over to its direct channel. */
+  hire(id: string, draft: string): Persona {
+    const r0 = this.existing(id);
+    const c = this.openCandidate(r0, draft);
+    const current = r0.groups.at(-1)!;
+    if (c.group !== current) throw new Conflict(`${c.name} is not in the current offer`);
+    const persona = this.o.hire(current, draft);
+    const r = this.d.interviews.update(id, (x) => {
+      for (const k of x.candidates) {
+        if (k.draft === draft) k.status = 'hired';
+        else if (k.status === 'open') k.status = 'rejected';
+      }
+      x.status = 'hired';
+    });
+    this.d.sessions.copy({ persona: draft, channel: id }, { persona: draft, channel: `dm-${draft}` });
+    this.line(r, `Hired ${c.name}.`, draft);
+    this.emit(r);
+    return persona;
+  }
+}
