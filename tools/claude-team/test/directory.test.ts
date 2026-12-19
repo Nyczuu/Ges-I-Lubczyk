@@ -27,7 +27,7 @@ const PERSONAS: Persona[] = [
 const CATALOG: SkillEntry[] = [
   { name: 'refinement-check', kind: 'skill', source: 'repo', description: 'Checks a spec.' },
 ];
-const stats = (p: string): PersonaStatsRecord => ({ persona: p, turns: 3, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0 });
+const stats = (p: string): PersonaStatsRecord => ({ persona: p, turns: 3, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, costed: 0, costUsd: 0 });
 
 test('directory lists teams with lead and members', () => {
   const d = buildDirectory({ personas: PERSONAS, teams: TEAMS, catalog: CATALOG });

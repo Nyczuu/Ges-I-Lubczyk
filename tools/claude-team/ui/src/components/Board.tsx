@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { STAGES } from '../../../src/team/stage.ts';
 import { api } from '../api.ts';
-import { boardCards, type BoardCard, type BoardFilter, type UiState } from '../state.ts';
+import { boardCards, boardPeople, type BoardCard, type BoardFilter, type UiState } from '../state.ts';
 
 interface Props {
   state: UiState;
@@ -51,12 +51,17 @@ export function Board({ state, onOpenTicket, onOpenRuns }: Props) {
     }
     return () => { live = false; };
   }, []);
+  const people = boardPeople(state);
+  // A chip that disappeared (its persona left every ticket) takes the filter back to all.
+  useEffect(() => {
+    if (filter.kind === 'person' && !people.some((p) => p.id === filter.id)) setFilter({ kind: 'all' });
+  }, [filter, people.map((p) => p.id).join(',')]);
   const cols = boardCards(state, filter);
   const names = Object.fromEntries(state.personas.map((p) => [p.id, p.name]));
   const filters: { f: BoardFilter; label: string; key: string }[] = [
     { f: { kind: 'all' }, label: 'all', key: 'all' },
     { f: { kind: 'waits' }, label: 'waits on me', key: 'waits' },
-    ...state.personas.map((p) => ({ f: { kind: 'person', id: p.id } as BoardFilter, label: p.name.toLowerCase(), key: p.id })),
+    ...people.map((p) => ({ f: { kind: 'person', id: p.id } as BoardFilter, label: p.name.toLowerCase(), key: p.id })),
   ];
   return (
     <main class="board" aria-label="board">

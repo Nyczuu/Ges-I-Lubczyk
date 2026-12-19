@@ -21,6 +21,8 @@ import type { SettingsStore } from './state/settings.ts';
 import type { StatsStore } from './state/stats.ts';
 import type { TicketStore } from './state/tickets.ts';
 import { loadTeams } from './teams.ts';
+import { buildHealth } from './team/health.ts';
+import type { HealthView, HealthWindow } from './types.ts';
 import { buildSkillCatalog, searchSkills } from './hr/skills.ts';
 import { draftToPersona, renderPersonaFile, validateCandidates } from './hr/offer.ts';
 import { buildMarketplaceCatalog } from './hr/marketplaces.ts';
@@ -358,6 +360,17 @@ export class Router {
   /** The org chart and the current gaps, after a detection pass. */
   org(): OrgView {
     return this.gapDesk.org();
+  }
+
+  /** The team health view for a window: per-persona stats, medians and flags, grouped by team. */
+  health(window: HealthWindow): HealthView {
+    const d = this.deps;
+    return buildHealth({
+      window, now: Date.now(), personas: d.personas, teams: loadTeams(d.personasDir).teams,
+      records: d.stats.all(), daily: d.stats.daily(), reasks: (p) => d.stats.reasks(p),
+      agreements: (p) => d.agreements.accepted(p), changes: (p) => d.changes.list(p), gaps: d.gaps.current(),
+      settings: d.settings.get(), defaults: d.settings.defaults(),
+    });
   }
 
   /** Every gap card, oldest first. */
@@ -706,6 +719,7 @@ export class Router {
     try {
       d.stats.turn(persona.id, ticket?.key);
       const r = await exec(taken.length > 0 ? `${taken.join('\n')}\n\n${input}` : input);
+      if (r.costUsd !== undefined) d.stats.cost(persona.id, r.costUsd, true);
       if (!r.ok && r.text.startsWith(PER_TURN_LIMIT)) d.stats.turnsPerTaskStop(persona.id);
       // Denied calls are otherwise silent: the persona only sees an error and the developer nothing.
       for (const den of r.denials ?? []) {
@@ -733,6 +747,7 @@ export class Router {
       if (ratio >= d.settings.get().compactAt) {
         try {
           const c = await exec(compactInstruction(persona));
+          if (c.costUsd !== undefined) d.stats.cost(persona.id, c.costUsd, false);
           if (c.ok) {
             d.stats.compaction(persona.id, channel);
             author('status', `Compacted ${persona.name}'s context at ${Math.round(ratio * 100)}%.`, 'system');
