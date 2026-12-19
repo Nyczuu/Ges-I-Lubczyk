@@ -631,7 +631,7 @@ const aieCard = (id: string, statuses: ('pending' | 'applied' | 'skipped')[], st
 });
 const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 };
 const record = (o: Partial<PersonaStatsRecord> = {}): PersonaStatsRecord => ({
-  persona: 'bartek', turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, ...o,
+  persona: 'bartek', turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, costed: 0, costUsd: 0, ...o,
 });
 
 test('aie events upsert a card by id; settings events replace the settings and keep the defaults', () => {
