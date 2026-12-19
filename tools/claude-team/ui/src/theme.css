@@ -62,8 +62,8 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .list .c { width: 100%; padding: 5px 8px; border-radius: 6px; color: var(--sub); display: flex; align-items: center; gap: 8px; white-space: nowrap; text-align: left; }
 .list .c:hover { color: var(--txt); }
 .list .c.on { color: var(--txt); background: var(--alt); }
-/* Unread is neutral: yellow is kept for what waits on the developer. */
-.list .c .u { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--sub-txt); }
+/* Unread is white: yellow is kept for what waits on the developer, grey for idle. */
+.list .c .u { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--txt); }
 .st { width: 6px; height: 6px; border-radius: 50%; background: var(--sub); flex: none; }
 /* .wait: the channel waits on the developer. .busy: a persona is working there. */
 .st.wait { background: var(--main); }
