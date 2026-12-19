@@ -127,3 +127,9 @@ test('team header carries open gap kinds; settings mark overrides; tuned is the 
   assert.deepEqual(get(v, 'tomek').changes.map((c) => c.at), ['2026-12-17T00:00:00Z', '2026-12-10T00:00:00Z', '2026-12-05T00:00:00Z']);
   assert.equal(get(v, 'ada').tunedAt, null);
 });
+
+test('30d compares with the 30 days before it', () => {
+  const v = buildHealth(input({ window: '30d', daily: [row('tomek', 0, { costUsd: 3 }), row('tomek', 45, { costUsd: 2 }), row('tomek', 60, { costUsd: 9 })] }));
+  assert.equal(v.costUsd, 3);
+  assert.equal(v.prevCostUsd, 2);
+});

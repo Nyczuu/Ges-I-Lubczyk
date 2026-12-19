@@ -150,7 +150,7 @@ interface DailyStats {
 ```
 
 Every existing counter method (`turn`, `compaction`, `noteQuestion` when it counts a re-ask, `capStop`,
-`turnsPerTaskStop`) also bumps today's row, and `cost` adds to it. Rows older than 30 days are dropped on write.
+`turnsPerTaskStop`) also bumps today's row, and `cost` adds to it. Rows older than 60 days are dropped on write.
 The file stays `stats.json` (new key `daily`); a file without it reads as no daily rows. Nothing is backfilled:
 the 7d and 30d windows fill up from the day this ships.
 
@@ -190,6 +190,9 @@ this ("on request she reviews a persona's agreements and the team's stats"), so 
 - The profile already had a "review agreements" message to the AI Engineer; it stays, and `r` sends the memory and
   tuning text above.
 - The view refetches when persona status, settings, agreements, AI Engineer cards or the org change in the UI state.
+- Daily rows are kept 60 days, not 30: the 30d window's cost change needs the 30 days before it.
+- The cursor follows its item, not a position, and a held key never applies, skips, sends a review or opens; `a`/`s`/`r`
+  wait for the previous request to finish.
 
 ## Rejected alternatives
 

@@ -186,8 +186,8 @@ test('turns either side of local midnight go to two days', () => {
   assert.deepEqual(s.daily().map((r) => [r.day, r.turns]), [['2026-12-19', 1], ['2026-12-20', 1]]);
 });
 
-test('rows older than 30 days are dropped on the next write', () => {
-  const { c, now } = clock(at(2026, 11, 1));
+test('rows 60 days old are dropped on the next write', () => {
+  const { c, now } = clock(at(2026, 10, 3));
   const s = new StatsStore(file(), now);
   s.turn('ada');
   c.t = at(2026, 12, 2);
@@ -222,4 +222,16 @@ test('a stats file from before daily rows loads and keeps counting', () => {
   assert.equal(s.get('ada').costed, 0);
   assert.equal(s.get('ada').costUsd, 0);
   assert.equal(s.daily().length, 1);
+});
+
+test('daily rows are kept 60 days, so a 30d window has a previous window to compare with', () => {
+  const { c, now } = clock(at(2026, 10, 1));
+  const s = new StatsStore(file(), now);
+  s.turn('ada');                       // D-59 seen from 2026-11-29
+  c.t = at(2026, 11, 29);
+  s.turn('ada');
+  assert.deepEqual(s.daily().map((r) => r.day), ['2026-10-01', '2026-11-29']);
+  c.t = at(2026, 11, 30);
+  s.turn('ada');
+  assert.deepEqual(s.daily().map((r) => r.day), ['2026-11-29', '2026-11-30']);
 });

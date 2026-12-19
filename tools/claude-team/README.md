@@ -353,7 +353,7 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
   to 50 question texts from before the last compaction and 50 since it. A `stats.json` that does not parse is moved
   aside to `stats.json.corrupt-<ms>` and stats start empty; stats failures never stop a turn. Each persona also has
   all-time `costed` (turns whose result reported a cost) and `costUsd` (turns and compactions), one dated row per local
-  day (kept 30 days, never backfilled) with the same counters, and its last 5 re-asked ticket questions with the
+  day (kept 60 days, so 30d can compare with the 30 days before; never backfilled) with the same counters, and its last 5 re-asked ticket questions with the
   ticket key.
 - **Compaction.** After a turn whose context reaches `compactAt` of `--context-window`, the backend sends
   `/compact Keep: <keep>. Drop: <drop>.` (the persona's `compact_focus`) into the same session, and the channel says

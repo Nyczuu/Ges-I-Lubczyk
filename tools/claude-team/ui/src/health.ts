@@ -69,9 +69,11 @@ const WINDOWS: Record<string, HealthWindow> = { 1: '7d', 2: '30d', 3: 'all' };
  * What a key does in the health view; null when it does nothing there, the developer is typing, or the key is the
  * second half of a `g` chord (`chord`), which belongs to the view switcher.
  */
-export function healthKey(e: { key: string; typing: boolean; ctrl: boolean; chord?: boolean }, c: KeyContext): HealthAction | null {
+export function healthKey(e: { key: string; typing: boolean; ctrl: boolean; chord?: boolean; repeat?: boolean }, c: KeyContext): HealthAction | null {
   if (e.typing || e.ctrl || e.chord) return null;
   const k = e.key === 'Enter' ? 'Enter' : e.key.toLowerCase();
+  // A held key repeats: moving may repeat, acting must not (a held `a` would decide the next card unseen).
+  if (e.repeat && (k === 'a' || k === 's' || k === 'r' || k === 'o')) return null;
   const last = c.lines + c.rows - 1;
   if (k === 'j' || k === 'k') return last < 0 ? null : { type: 'move', to: Math.max(0, Math.min(last, c.cursor + (k === 'j' ? 1 : -1))) };
   if (WINDOWS[k]) return { type: 'window', window: WINDOWS[k]! };
@@ -90,6 +92,16 @@ export function healthKey(e: { key: string; typing: boolean; ctrl: boolean; chor
   if (k === 'p' && c.onRow) return { type: 'profile', persona: c.onRow.persona };
   if (k === 'r' && c.onRow) return { type: 'review', persona: c.onRow.persona };
   return null;
+}
+
+/**
+ * Where the cursor is: the index of its item (`q:<line id>` or `r:<persona>`) among `keys`, so it follows the item when
+ * lines arrive or leave; when the item is gone, the old index clamped to the list.
+ */
+export function cursorIndex(keys: string[], key: string, fallback: number): number {
+  const i = keys.indexOf(key);
+  if (i >= 0) return i;
+  return keys.length === 0 ? 0 : Math.max(0, Math.min(keys.length - 1, fallback));
 }
 
 /** What `r` sends the AI Engineer. */

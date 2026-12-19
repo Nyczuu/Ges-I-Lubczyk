@@ -17,7 +17,8 @@ export function isReask(a: string, b: string): boolean {
 
 const HISTORY_CAP = 50;
 interface History { persona: string; channel: string; since: string[]; before: string[] }
-const DAYS_KEPT = 30;
+/** Two 30-day windows: the 30d health view compares with the 30 days before it. */
+const DAYS_KEPT = 60;
 const REASKS_KEPT = 5;
 const REASK_TEXT_MAX = 200;
 interface Doc { records: PersonaStatsRecord[]; history: History[]; daily: DailyStats[]; reasks: { persona: string; entries: ReaskEntry[] }[] }
@@ -103,7 +104,9 @@ export class StatsStore {
       if (!r) d.records.push((r = this.blank(persona)));
       fn(r, this.today(d, persona));
       more?.(d);
-      const oldest = localDay(this.now() - DAYS_KEPT * 24 * 3600 * 1000);
+      // Calendar arithmetic, not 24h steps, so a DST change cannot drop a day that is still inside the window.
+      const t = new Date(this.now());
+      const oldest = localDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() - DAYS_KEPT, 12).getTime());
       d.daily = d.daily.filter((x) => x.day > oldest);
       writeJsonAtomic(this.file, d);
       this.warned = false;

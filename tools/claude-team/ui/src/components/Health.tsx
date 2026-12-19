@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { HealthMetric, HealthRow, HealthView, HealthWindow } from '../../../src/types.ts';
 import { ApiError, api } from '../api.ts';
-import { age, aiEngineer, cardMessageId, healthKey, healthQueue, reviewText, sparkline, usd } from '../health.ts';
+import { age, aiEngineer, cardMessageId, cursorIndex, healthKey, healthQueue, reviewText, sparkline, usd } from '../health.ts';
 import type { UiState } from '../state.ts';
 
 interface Props {
@@ -45,7 +45,10 @@ function Detail({ row, view }: { row: HealthRow; view: HealthView }) {
 export function Health({ state: s, onOpen, onProfile }: Props) {
   const [win, setWin] = useState<HealthWindow>('7d');
   const [view, setView] = useState<HealthView | null>(null);
-  const [cursor, setCursor] = useState(0);
+  /** The selected item (`q:<line id>` or `r:<persona>`) and its last index, so the cursor follows the item, not a position. */
+  const [sel, setSel] = useState({ key: '', at: 0 });
+  /** True while an `a`/`s`/`r` request runs: the next one waits for it. */
+  const busy = useRef(false);
   const [open, setOpen] = useState('');
   const [footer, setFooter] = useState('');
   /** Time of the last `g`: the next key within a second is a view switch (`g s`), not a health key. */
@@ -60,6 +63,9 @@ export function Health({ state: s, onOpen, onProfile }: Props) {
 
   const queue = useMemo(() => healthQueue(s), [s]);
   const rows = useMemo(() => view?.teams.flatMap((t) => t.rows) ?? [], [view]);
+  const keys = useMemo(() => [...queue.map((l) => `q:${l.id}`), ...rows.map((r) => `r:${r.persona}`)], [queue, rows]);
+  const cursor = cursorIndex(keys, sel.key, sel.at);
+  const select = (i: number): void => setSel({ key: keys[i] ?? '', at: i });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -67,36 +73,39 @@ export function Health({ state: s, onOpen, onProfile }: Props) {
       const typing = t !== null && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       const chord = Date.now() - gAt.current <= 1000;
       gAt.current = e.key.toLowerCase() === 'g' ? Date.now() : 0;
-      const a = healthKey({ key: e.key, typing, ctrl: e.ctrlKey || e.metaKey || e.altKey, chord }, {
+      const a = healthKey({ key: e.key, typing, ctrl: e.ctrlKey || e.metaKey || e.altKey, chord, repeat: e.repeat }, {
         cursor, lines: queue.length, rows: rows.length,
         onQueue: cursor < queue.length ? queue[cursor]! : null,
         onRow: cursor >= queue.length ? rows[cursor - queue.length] ?? null : null,
       });
       if (!a) return;
       e.preventDefault();
-      if (a.type === 'move') setCursor(a.to);
+      if ((a.type === 'aie' || a.type === 'review') && busy.current) return;
+      if (a.type === 'move') select(a.to);
       else if (a.type === 'window') setWin(a.window);
       else if (a.type === 'toggle') { const id = rows[cursor - queue.length]!.persona; setOpen(open === id ? '' : id); }
       else if (a.type === 'many') setFooter(`${a.count} items wait: press o to open the card`);
       else if (a.type === 'open') onOpen(a.channel, cursor < queue.length ? cardMessageId(s, queue[cursor]!) : '');
       else if (a.type === 'profile') onProfile(a.persona);
       else if (a.type === 'aie') {
+        busy.current = true;
         api.decideAieItem(a.card, a.item, a.action).then(
           () => setFooter(`${a.action === 'apply' ? 'applied' : 'skipped'}`),
           (err: Error) => setFooter(err instanceof ApiError && err.status < 500 ? `${err.message}` : `could not decide: ${err.message}`),
-        );
+        ).finally(() => { busy.current = false; });
       } else if (a.type === 'review') {
         const aie = aiEngineer(s.personas);
         if (!aie) { setFooter('no AI Engineer on the team'); return; }
+        busy.current = true;
         api.send(aie.channel, reviewText(a.persona)).then(
           () => setFooter(`review sent to ${aie.name}`),
           (err: Error) => setFooter(`could not send: ${err.message}`),
-        );
+        ).finally(() => { busy.current = false; });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cursor, queue, rows, open, s, onOpen, onProfile]);
+  }, [cursor, keys, queue, rows, open, s, onOpen, onProfile]);
 
   const prev = view?.prevCostUsd ?? null;
   const change = view && prev !== null && prev > 0 ? Math.round(((view.costUsd - prev) / prev) * 100) : null;
@@ -126,7 +135,7 @@ export function Health({ state: s, onOpen, onProfile }: Props) {
         <h2 class="h">needs you {queue.length}</h2>
         {queue.length === 0 && <div class="empty">nothing waits on you</div>}
         {queue.map((l, i) => (
-          <div key={l.id} class={`hl${i === cursor ? ' cur' : ''}`} onClick={() => setCursor(i)}>
+          <div key={l.id} class={`hl${i === cursor ? ' cur' : ''}`} onClick={() => select(i)}>
             <span class="mono key">{l.key}</span>
             <span class="kind">{l.kind}</span>
             {l.persona && <span class="who">{l.persona}</span>}
@@ -147,7 +156,7 @@ export function Health({ state: s, onOpen, onProfile }: Props) {
             const i = index++;
             const has = (m: HealthMetric): boolean => r.flags.includes(m);
             return (
-              <div key={r.persona} class={`hrow${i === cursor ? ' cur' : ''}`} onClick={() => setCursor(i)}>
+              <div key={r.persona} class={`hrow${i === cursor ? ' cur' : ''}`} onClick={() => select(i)}>
                 <div class="hcells">
                   <span class="nm">{r.persona}</span>
                   <span class="mono">{r.model}/{r.effort}</span>

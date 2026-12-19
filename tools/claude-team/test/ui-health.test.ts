@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aiEngineer, cardMessageId, healthKey, healthQueue, reviewText, type QueueLine } from '../ui/src/health.ts';
+import { aiEngineer, cardMessageId, cursorIndex, healthKey, healthQueue, reviewText, type QueueLine } from '../ui/src/health.ts';
 import { initialState, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { AieCard, ChangeProposal, FeedbackSession, GapCard, HealthRow, OfferGroup, ScoutingSession, SuggestionCard } from '../src/types.ts';
 
@@ -95,4 +95,18 @@ test('the second key of a g chord (g s, g b, g i, g h) never acts in the health 
     assert.equal(healthKey({ key: k, typing: false, ctrl: false, chord: true }, ctx({ onRow: row, onQueue: line() })), null);
   }
   assert.notEqual(healthKey({ key: 's', typing: false, ctrl: false, chord: false }, ctx({ onQueue: line() })), null);
+});
+
+test('a held key (auto-repeat) never applies, skips, sends a review or opens', () => {
+  for (const k of ['a', 's', 'r', 'o']) {
+    assert.equal(healthKey({ key: k, typing: false, ctrl: false, repeat: true }, ctx({ onRow: row, onQueue: line() })), null);
+  }
+  assert.deepEqual(healthKey({ key: 'j', typing: false, ctrl: false, repeat: true }, ctx()), { type: 'move', to: 1 });
+});
+
+test('the cursor follows its item when the list shifts, and stays in range when the item is gone', () => {
+  assert.equal(cursorIndex(['q:new', 'q:a1', 'r:ada'], 'q:a1', 0), 1);
+  assert.equal(cursorIndex(['q:a2', 'r:ada'], 'q:a1', 0), 0);
+  assert.equal(cursorIndex(['r:ada'], 'q:a1', 5), 0);
+  assert.equal(cursorIndex([], 'q:a1', 2), 0);
 });
