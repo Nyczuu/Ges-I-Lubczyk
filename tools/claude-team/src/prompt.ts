@@ -167,6 +167,26 @@ export function buildSystemPrompt(
   ].join('\n\n');
 }
 
+/**
+ * A candidate's prompt in a recruitment interview: who it would be, read-only, with no team protocol, agreements or
+ * other work, since it is not on the team yet.
+ */
+export function buildInterviewPrompt(p: Persona, ctx: { key: string; role: string; team: Persona[]; teams: Team[] }): string {
+  const harness = [...p.uses.map((u) => `- ${u}`), 'These are pointers; read them, do not restate them.'].join('\n');
+  const interview = `This is ${ctx.key}, a recruitment interview. You are not hired yet. The developer tests you with tasks `
+    + 'and asks your opinions. You can only read the repository: propose any code change as a diff in your reply. '
+    + 'You cannot message the team or use team tools. Answer in your own character.';
+  return [
+    `# You are ${p.name}, a candidate for ${ctx.role} on the developer's team`,
+    `## Character\n${p.character}`,
+    `## Duties\n${p.duties}`,
+    `## How you work\n${howYouWork(p)}`,
+    `## Harness you use\n${harness}`,
+    `## Team\n${team(p, ctx.team, ctx.teams)}`,
+    `## Interview\n${interview}`,
+  ].join('\n\n');
+}
+
 export function compactInstruction(p: Persona): string {
   return `/compact Keep: ${p.compactFocus.keep.join('; ')}. Drop: ${p.compactFocus.drop.join('; ')}.`;
 }

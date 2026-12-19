@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPersonas, parsePersona } from '../src/personas.ts';
-import { buildSystemPrompt, compactInstruction } from '../src/prompt.ts';
+import { buildInterviewPrompt, buildSystemPrompt, compactInstruction } from '../src/prompt.ts';
 import type { Agreement, Persona } from '../src/types.ts';
 
 const personasDir = fileURLToPath(new URL('../personas', import.meta.url));
@@ -29,6 +29,19 @@ function agreement(over: Partial<Agreement> = {}): Agreement {
     ...over,
   };
 }
+
+test('interview prompt names the role and the read-only rule and has no team protocol', () => {
+  const candidate: Persona = { ...bartek, id: 'qa-two', name: 'Zosia', role: 'QA' };
+  const text = buildInterviewPrompt(candidate, { key: 'IV-001', role: 'QA', team: personas, teams: [] });
+  assert.ok(text.startsWith("# You are Zosia, a candidate for QA on the developer's team"));
+  assert.ok(text.includes('## Character'));
+  assert.ok(text.includes('## Duties'));
+  assert.ok(text.includes('## Interview\nThis is IV-001, a recruitment interview. You are not hired yet.'));
+  assert.ok(text.includes('propose any code change as a diff in your reply'));
+  for (const absent of ['## Team protocol', '## Agreements in force', '## My other work', 'post_message']) {
+    assert.equal(text.includes(absent), false, absent);
+  }
+});
 
 test('includes trait lines for bartek', () => {
   const prompt = buildSystemPrompt(persona('bartek'), []);

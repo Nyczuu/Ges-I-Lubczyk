@@ -10,6 +10,17 @@ export interface ArgsInput {
   extraTools?: string[];
   /** Folders the turn may read besides its working directory: a DM turn's own ticket worktrees. */
   addDirs?: string[];
+  /** False for a recruitment candidate: no team MCP tools are allowed. Default true. */
+  team?: boolean;
+}
+
+/** The read-only tools a candidate keeps in a recruitment interview. */
+const INTERVIEW_TOOLS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'Skill', 'WebSearch', 'WebFetch']);
+
+/** A draft's tools for an interview: read and web tools only, pattern stripped, de-duplicated. */
+export function interviewTools(tools: string[]): string[] {
+  const names = tools.map((t) => t.replace(/\(.*\)$/s, '').trim()).filter((t) => INTERVIEW_TOOLS.has(t));
+  return [...new Set(names)];
 }
 
 /**
@@ -65,6 +76,6 @@ export function buildArgs(o: ArgsInput): string[] {
     // Variadic, so it must come before another flag, never after the variadic --allowedTools list.
     ...(o.addDirs?.length ? ['--add-dir', ...o.addDirs] : []),
     // Each tool is its own argv entry: tools contain spaces, e.g. "Bash(dotnet build:*)".
-    '--allowedTools', ...o.persona.tools, ...(o.extraTools ?? []), ...teamTools(o.persona),
+    '--allowedTools', ...o.persona.tools, ...(o.extraTools ?? []), ...(o.team === false ? [] : teamTools(o.persona)),
   ];
 }
