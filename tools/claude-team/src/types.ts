@@ -199,6 +199,7 @@ export interface SuggestionCard {
   status: 'pending' | 'decided' | 'superseded'; at: string;
 }
 export interface SkipRecord { persona: string; uses: string; at: string }
+export interface TrainingUsage { duties: number; uses: number; tools: number; toolsAdded: number }
 
 /** Team-wide numbers the AI Engineer may tune. */
 export interface TeamSettings { compactAt: number; ticketTurnCap: number; sweepHours: number; gapTurnsPerDay: number }

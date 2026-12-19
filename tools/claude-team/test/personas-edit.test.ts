@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { appendPersonaUse, applyCompactFocus, applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
+import { appendPersonaDuties, appendPersonaTools, appendPersonaUse, applyCompactFocus, applyPersonaEdit, applyPersonaSections, UnsupportedLayout, validatePersonaEdit } from '../src/personas-edit.ts';
 import { parsePersona } from '../src/personas.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import type { Change } from '../src/types.ts';
@@ -358,4 +358,87 @@ test('validate refuses a team outside the given teams, a bad specialty and unkno
   assert.match(msg({ specialty: '' }), /specialty must be a single line/);
   assert.equal(msg({ specialty: 'x'.repeat(120) }), 'ok');
   assert.equal(msg({ role: 'Boss' }, QA), 'unknown field: role');
+});
+
+const TOOLS_FIXTURE = `---
+id: zed
+name: Zed
+role: Developer
+model: sonnet
+effort: medium
+tools: [Read, "Bash(dotnet test:*)"]
+uses:
+  - unit-implementer
+traits:
+  plan: per-unit
+  selfReview: checklist
+  tests: gates
+  asksWhen: blocked
+  turnsPerTask: 40
+  maxActiveTickets: 5
+compact_focus:
+  keep:
+    - decisions
+  drop:
+    - raw tool output
+---
+
+## Character
+
+Short and direct.
+
+## Duties
+
+Writes code.
+`;
+
+function setupText(text: string, eol: '\n' | '\r\n') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pedit-'));
+  const file = path.join(dir, 'zed.md');
+  const t = text.replace(/\n/g, eol);
+  fs.writeFileSync(file, t);
+  return { file, text: t, p: parsePersona(t, 'zed.md') };
+}
+
+test('appendPersonaTools round-trips patterns and keeps CRLF', () => {
+  const { file, text, p } = setupText(TOOLS_FIXTURE, '\r\n');
+  const changes = appendPersonaTools(file, p, ['Bash(git diff:*)', 'Read', 'Write(Docs/Specs/**)'], 'training TR-001');
+  const after = fs.readFileSync(file, 'utf8');
+  assert.deepEqual(parsePersona(after, 'zed.md').tools, ['Read', 'Bash(dotnet test:*)', 'Bash(git diff:*)', 'Write(Docs/Specs/**)']);
+  assert.deepEqual(p.tools, ['Read', 'Bash(dotnet test:*)', 'Bash(git diff:*)', 'Write(Docs/Specs/**)']);
+  const a = text.split('\r\n');
+  const b = after.split('\r\n');
+  assert.equal(b.length, a.length);
+  const diff = a.map((l, i) => [l, b[i]]).filter(([x, y]) => x !== y);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0]![0], 'tools: [Read, "Bash(dotnet test:*)"]');
+  assert.equal(changes.length, 1);
+  const { at: _at, ...rest } = changes[0]!;
+  assert.deepEqual(rest, { persona: 'zed', field: 'tools', from: 'Read, Bash(dotnet test:*)', to: 'Read, Bash(dotnet test:*), Bash(git diff:*), Write(Docs/Specs/**)', by: 'training TR-001' });
+});
+
+test('appendPersonaTools with only held tools changes nothing', () => {
+  const { file, text, p } = setupText(TOOLS_FIXTURE, '\n');
+  assert.deepEqual(appendPersonaTools(file, p, ['Read'], 'x'), []);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+});
+
+test('appendPersonaTools refuses a block-list tools layout', () => {
+  const { file, p } = setupText(TOOLS_FIXTURE.replace('tools: [Read, "Bash(dotnet test:*)"]', 'tools:\n  - Read'), '\n');
+  assert.throws(() => appendPersonaTools(file, p, ['Grep'], 'x'), UnsupportedLayout);
+});
+
+test('appendPersonaDuties keeps the rest of the file byte for byte', () => {
+  const { file, text, p } = setupText(TOOLS_FIXTURE, '\r\n');
+  const changes = appendPersonaDuties(file, p, 'Also reviews.', 'training TR-001');
+  const after = fs.readFileSync(file, 'utf8');
+  assert.equal(after, text.replace('Writes code.', 'Writes code.\r\n\r\nAlso reviews.'));
+  assert.equal(p.duties.replace(/\r\n/g, '\n'), 'Writes code.\n\nAlso reviews.');
+  assert.deepEqual(changes.map((c) => [c.field, c.by]), [['duties', 'training TR-001']]);
+});
+
+test('appendPersonaDuties inserts before the handoff contract', () => {
+  const { file, p } = setupText(TOOLS_FIXTURE.replace('Writes code.\n', 'Writes code.\n\nHandoff contract: to the PM.\n'), '\n');
+  appendPersonaDuties(file, p, 'Also reviews.', 'x');
+  assert.match(fs.readFileSync(file, 'utf8'), /Writes code\.\n\nAlso reviews\.\n\nHandoff contract: to the PM\.\n$/);
 });
