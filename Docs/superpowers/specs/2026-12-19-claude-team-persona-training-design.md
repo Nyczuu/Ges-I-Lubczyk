@@ -1,7 +1,7 @@
 # Claude team: persona training — design
 
 **Date:** 2026-12-19
-**Status:** PROPOSED — awaiting the developer's approval.
+**Status:** APPROVED, NOT YET IMPLEMENTED — plan in `Docs/superpowers/plans/2026-12-19-claude-team-persona-training.md`.
 
 ## Problem
 
@@ -86,8 +86,9 @@ Hania ends a session with exactly one of:
 - **`propose_training`** — the training card (below). A new card supersedes the pending one.
 - **`recommend_recruit`** — a recruit card: the reason, and the role, team and specialty to recruit for. Required when
   the lead recorded `outside` or a hard limit refused the training card. Its **recruit** button works like the gap card's
-  recruit: it asks Hania for candidates with `make_candidates` built from the card, and the card links the resulting
-  offer. From the offer the developer opens the recruitment interview (`iv-NNN`, merged in PR #16) as usual.
+  recruit: it asks Hania for candidates with `make_candidates` built from the card. Unlike the gap card it does not
+  link the resulting offer: offers land in `dm-<hr>`, where a recruited gap card already claims the next offer, and one
+  offer cannot answer two cards. From the offer the developer opens the recruitment interview (`iv-NNN`, merged in PR #16) as usual.
   **dismiss** closes it.
 - **`close_training`** — `No change: <reason>`, when nothing should change.
 
