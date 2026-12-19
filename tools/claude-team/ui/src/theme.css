@@ -290,3 +290,23 @@ button.gapb:hover { color: var(--txt); }
 /* A persona's @mention of another persona: opens that persona's chat. */
 .mention { display: inline; padding: 0; border: 0; background: none; color: var(--main); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .mention:hover, .mention:focus-visible { color: var(--txt); }
+
+/* Team health: a queue of what waits on the developer, then one dense row per persona, grouped by team */
+.health { flex: 1; min-width: 0; padding: 18px 26px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.health .h { color: var(--sub); font-size: 11px; font-weight: 400; letter-spacing: 0.04em; margin: 0 0 6px; }
+.health .h .mono { margin-left: 8px; }
+.hl, .hrow { padding: 4px 8px; border-radius: 6px; color: var(--sub-txt); font-size: 13px; cursor: default; }
+.hl { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.hl .kind { color: var(--sub); font-size: 12px; width: 52px; flex: none; }
+.hl .who { color: var(--txt); flex: none; }
+.hl .ttl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hl .keys { margin-left: auto; flex: none; }
+.hl.cur, .hrow.cur { background: var(--alt); box-shadow: inset 2px 0 0 var(--main); }
+.hcells { display: grid; grid-template-columns: 70px 110px 240px 100px 80px 70px 80px 60px 70px; gap: 8px; align-items: baseline; white-space: nowrap; }
+.hcells > span { overflow: hidden; }
+.hcells .nm { color: var(--txt); }
+.hv { color: var(--sub-txt); }
+.hv.flag { color: var(--err); font-weight: 500; }
+.spark { color: var(--sub-txt); font-size: 9px; margin-left: 4px; letter-spacing: -0.5px; }
+.hdetail { margin: 6px 0 4px 12px; font-size: 12px; color: var(--sub-txt); display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.hfoot { margin-top: auto; padding-top: 8px; }

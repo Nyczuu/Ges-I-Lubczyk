@@ -65,13 +65,14 @@ const paths: Record<string, JSX.Element> = {
       <path d="M12 16v-4M12 8h.01" />
     </>
   ),
+  pulse: <path d="M3 12h4l3-8 4 16 3-8h4" />,
   play: <path d="m7 4 13 8-13 8z" />,
   stop: <rect x="5" y="5" width="14" height="14" rx="2" />,
 };
 
 export type IconName =
   | 'logo' | 'inbox' | 'chat' | 'board' | 'team' | 'gear' | 'check' | 'x' | 'ask'
-  | 'reply' | 'decision' | 'handoff' | 'proposal' | 'status' | 'play' | 'stop';
+  | 'reply' | 'decision' | 'handoff' | 'proposal' | 'status' | 'play' | 'stop' | 'pulse';
 
 export function Icon({ name, class: cls }: { name: IconName; class?: string }) {
   return (
