@@ -247,3 +247,32 @@ export interface GapCard {
   offerGroup?: string;              // recruit: the OfferGroup it led to
   at: string;
 }
+export type HealthWindow = '7d' | '30d' | 'all';
+export type HealthMetric = 'compactions' | 'reasked' | 'capStops' | 'perTurnUsd';
+/** One persona in the team health view; counts are `null` when it had no turns in the window. */
+export interface HealthRow {
+  persona: string; name: string; role: string; model: string; effort: Effort;
+  turns: number | null; compactions: number | null; reasked: number | null;
+  /** Cap stops and turns-per-task stops together. */
+  capStops: number | null;
+  perTurnUsd: number | null; costUsd: number | null; costed: number;
+  /** Turns per day over the window, oldest first; empty for `all`. */
+  spark: number[];
+  agreements: number; nearDuplicates: number;
+  flags: HealthMetric[];
+  tunedAt: string | null;
+  reasks: ReaskEntry[];
+  /** The last three changes, newest first. */
+  changes: Change[];
+}
+/** A team of the health view; `id: null` is "no team". */
+export interface HealthTeam { id: string | null; name: string; lead?: string; gaps: GapKind[]; rows: HealthRow[] }
+export interface HealthView {
+  window: HealthWindow;
+  teams: HealthTeam[];
+  medians: Record<HealthMetric, number | null>;
+  costUsd: number;
+  /** Cost in the same-length window before; null for `all` or when that window has no rows. */
+  prevCostUsd: number | null;
+  settings: { key: keyof TeamSettings; value: number; overridden: boolean }[];
+}
