@@ -297,3 +297,52 @@ test('turn cap: the 31st turn is not admitted', () => {
   assert.equal(last(s, 'tr-001').text, 'Training session closed: turn limit reached.');
   assert.equal(s.training.get('tr-001')!.status, 'closed');
 });
+
+// ---- final review fixes ----
+
+test('the trained AI Engineer never reviews her own training; a trained R&D persona is not its own researcher', () => {
+  const s = setup();
+  assert.throws(() => start(s, 'marta'), (e) => e instanceof Conflict && e.message === 'Marta is the only AI Engineer; hire another to review its training');
+  const r = start(s, 'rafal');
+  assert.equal(r.rnd, undefined);
+  assert.ok(!s.desk.canRead('rafal', r.id));
+  assert.equal((s.scoutingDesk.searchMarketplaces('rafal', r.id, '') as { status: number }).status, 403);
+});
+
+test('apply refuses a tool the AI Engineer rejected after the card, and a changed fit', () => {
+  const s = setup();
+  const card = proposed(s);
+  assert.ok(s.desk.reviewTool('marta', 'tr-001', { tool: 'Bash(npm test:*)', verdict: 'reject', notes: 'no' }).ok);
+  const before = fs.readFileSync(fileOf(s, 'bartek'), 'utf8');
+  assert.throws(() => s.desk.decide(card.id, 'apply'), (e) => e instanceof Conflict && e.message === 'Bash(npm test:*) has no ok review from the AI Engineer now; ask Hania for a new card');
+  assert.ok(s.desk.reviewTool('marta', 'tr-001', { tool: 'Bash(npm test:*)', verdict: 'ok', notes: 'fine again' }).ok);
+  assert.ok(s.desk.recordFit('tomek', 'tr-001', { verdict: 'outside', reason: 'changed my mind' }).ok);
+  assert.throws(() => s.desk.decide(card.id, 'apply'), (e) => e instanceof Conflict && e.message === "the team lead's fit changed since the card; ask Hania for a new card");
+  assert.equal(fs.readFileSync(fileOf(s, 'bartek'), 'utf8'), before);
+});
+
+test('apply keeps Duties edited by hand after the persona was loaded', () => {
+  const s = setup();
+  start(s, 'tomek');
+  const r = s.desk.proposeTraining('hania', 'tr-001', { duties: 'Also reviews architecture notes.', extension: 'e' });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const file = fileOf(s, 'tomek');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/## Duties(\r?\n)+/, (m) => `${m}Edited by hand. `));
+  s.desk.decide(r.card.id, 'apply');
+  const duties = reload(s, 'tomek').duties;
+  assert.match(duties, /Edited by hand\./);
+  assert.equal(duties.split('Also reviews architecture notes.').length, 2);
+});
+
+test('a revised card emits the superseded one', () => {
+  const s = setup();
+  start(s, 'tomek');
+  const a = s.desk.proposeTraining('hania', 'tr-001', { duties: 'First version.', extension: 'e' });
+  assert.ok(a.ok);
+  s.events.length = 0;
+  const b = s.desk.proposeTraining('hania', 'tr-001', { duties: 'Second version.', extension: 'e' });
+  assert.ok(b.ok);
+  const cards = s.events.flatMap((e) => (e.type === 'training' && e.card ? [[e.card.duties, e.card.status]] : []));
+  assert.deepEqual(cards, [['First version.', 'superseded'], ['Second version.', 'pending']]);
+});

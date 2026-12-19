@@ -207,7 +207,7 @@ export interface ToolReview { tool: string; verdict: 'ok' | 'reject'; notes: str
 export interface TrainingSession {
   id: string; key: string;                 // 'tr-001' / 'TR-001'
   persona: string; request: string; origin: 'developer' | 'hr';
-  hr: string; rnd: string; aie: string; lead?: string;   // no lead: the developer judges fit
+  hr: string; rnd?: string; aie: string; lead?: string;  // no rnd: the subject is the only R&D; no lead: the developer judges fit
   fit?: FitRecord; toolReviews: ToolReview[];
   status: 'open' | 'proposed' | 'closed'; turnsUsed: number; at: string;
 }

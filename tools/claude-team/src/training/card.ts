@@ -40,7 +40,9 @@ const specialtyOf = (v: unknown) => text(v, 'specialty', SPECIALTY_MAX, true);
 export function validateTraining(input: unknown, ctx: TrainingContext): Omit<TrainingCard, 'id' | 'session' | 'persona' | 'status' | 'at'> {
   const o = object(input, TRAINING_KEYS, 'the card');
   const { persona, session } = ctx;
-  const duties = text(o.duties, 'duties', DUTIES_MAX, false);
+  const duties = text(typeof o.duties === 'string' ? o.duties.replace(/\r\n/g, '\n') : o.duties, 'duties', DUTIES_MAX, false);
+  // applyPersonaSections refuses these; catch it here, before apply could half-write the card.
+  if (/^#/m.test(duties)) throw new BadRequest('duties must not contain a line starting with "#"');
   const extension = text(o.extension, 'extension', LINE_MAX, true);
   const wantedSpecialty = o.specialty === undefined ? undefined : specialtyOf(o.specialty);
 

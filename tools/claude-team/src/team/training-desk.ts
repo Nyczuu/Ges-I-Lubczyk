@@ -80,7 +80,7 @@ export class TrainingDesk {
 
   /** HR, R&D, the AI Engineer and the lead, each once. */
   private members(s: TrainingSession): string[] {
-    return [...new Set([s.hr, s.rnd, s.aie, ...(s.lead ? [s.lead] : [])])];
+    return [...new Set([s.hr, ...(s.rnd ? [s.rnd] : []), s.aie, ...(s.lead ? [s.lead] : [])])];
   }
 
   private inSession(s: TrainingSession, id: string): boolean {
@@ -115,15 +115,21 @@ export class TrainingDesk {
     if (busy) throw new Conflict(`${subject.name} already has training session ${busy.key}`);
     const fb = this.d.feedback.list().find((s) => s.persona === subject.id && (s.status === 'open' || s.status === 'proposed'));
     if (fb) throw new Conflict(`${subject.name} has feedback session ${fb.key} open`);
-    const [hr, rnd, aie] = ROLES.map((r) => (r.role === 'HR' && o.hr ? this.persona(o.hr) : this.d.personas.find((p) => p.role === r.role)));
-    const missing = ROLES.filter((_, i) => ![hr, rnd, aie][i]).map((r) => r.article);
+    // The trained persona is never a member: R&D and the AI Engineer come from the others of their role.
+    const pick = (role: string) => this.d.personas.find((p) => p.role === role && p.id !== subject.id);
+    const [hr, rnd, aie] = ROLES.map((r) => (r.role === 'HR' && o.hr ? this.persona(o.hr) : pick(r.role)));
+    const onlyOne = (role: string) => !pick(role) && subject.role === role;
+    const missing = ROLES.filter((r, i) => ![hr, rnd, aie][i] && !(r.role === 'R&D' && onlyOne('R&D'))).map((r) => r.article);
+    if (missing.length === 1 && missing[0] === 'an AI Engineer' && onlyOne('AI Engineer')) {
+      throw new Conflict(`${subject.name} is the only AI Engineer; hire another to review its training`);
+    }
     if (missing.length > 0) throw new Conflict(`hire ${andList(missing)} persona first`);
     // The lead of the persona's team judges fit; with none (or the persona leading itself) the developer does.
     const leadId = this.teams().find((t) => t.id === subject.team)?.lead;
     const lead = leadId !== undefined && leadId !== subject.id && this.persona(leadId) ? leadId : undefined;
 
     const session = this.d.training.open({
-      persona: subject.id, request, origin: o.origin, hr: hr!.id, rnd: rnd!.id, aie: aie!.id, ...(lead ? { lead } : {}),
+      persona: subject.id, request, origin: o.origin, hr: hr!.id, aie: aie!.id, ...(rnd ? { rnd: rnd.id } : {}), ...(lead ? { lead } : {}),
     });
     this.emit(session);
     this.host.post(o.origin === 'developer'
@@ -243,9 +249,15 @@ export class TrainingDesk {
   }
 
   private posted(session: TrainingSession, author: string, card: Omit<TrainingCard, 'id' | 'session' | 'persona' | 'status' | 'at'>, text: string): TrainingCardResult {
+    const before = this.d.training.pendingCards().filter((c) => c.session === session.id).map((c) => c.id);
     const stored = this.d.training.propose({ ...card, session: session.id, persona: session.persona });
-    // The session and card first, so the card message never arrives before what it shows.
-    this.emit(this.existing(session.id), stored);
+    // The session and cards first, so the card message never arrives before what it shows; the superseded card loses its buttons.
+    const now = this.existing(session.id);
+    for (const id of before) {
+      const old = this.d.training.card(id);
+      if (old) this.emit(now, old);
+    }
+    this.emit(now, stored);
     this.host.post({ channel: session.id, author, kind: 'training', text, trainingCardId: stored.id });
     return { ok: true, card: stored };
   }
@@ -354,6 +366,21 @@ export class TrainingDesk {
     const tools = (card.tools ?? []).map((t) => t.tool);
     const over = limitError(now, { duties: hasAddition ? now.duties : dutiesWithAddition(now.duties, addition), uses, tools });
     if (over) throw new Conflict(over);
+    // Reviews and the fit verdict may have changed since the card was posted: the card is applied only as still cleared.
+    for (const tool of tools) {
+      const refused = validateToolRequest(tool, { hiring: true, holder: { name: now.name, tools: now.tools.filter((t) => !tools.includes(t)) } });
+      if (refused) throw new Conflict(refused);
+      if (!session.toolReviews.some((r) => r.tool === tool && r.verdict === 'ok')) {
+        throw new Conflict(`${tool} has no ok review from the AI Engineer now; ask Hania for a new card`);
+      }
+    }
+    if (session.lead) {
+      const was = card.fit;
+      const is = session.fit;
+      if (!is || is.verdict === 'outside' || !was || is.verdict !== was.verdict || is.specialty !== was.specialty) {
+        throw new Conflict("the team lead's fit changed since the card; ask Hania for a new card");
+      }
+    }
 
     const by = `training ${session.key}`;
     const changes: Change[] = [];
@@ -375,7 +402,7 @@ export class TrainingDesk {
       }
     };
     if (card.specialty !== undefined) written(step('specialty', () => applyPersonaEdit(file, persona, { specialty: card.specialty }, by)));
-    if (addition !== '' && !lf(persona.duties).includes(addition)) written(step('duties', () => appendPersonaDuties(file, persona, addition, by)));
+    if (addition !== '' && !hasAddition) written(step('duties', () => appendPersonaDuties(file, persona, addition, by)));
     for (const entry of uses) {
       step(`uses (${entry})`, () => {
         const { changed } = appendPersonaUse(file, entry);

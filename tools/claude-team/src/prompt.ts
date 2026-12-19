@@ -120,7 +120,7 @@ function trainingProtocol(p: Persona, s: TrainingSession, roster: Persona[]): st
       + (s.lead
         ? `First ask ${nameOf(s.lead)}, ${who}'s team lead, to judge the new function against ${who}'s specialty ${specialty} with record_fit. `
         : `${who} has no separate team lead, so the developer judges fit by applying the card; you may propose a sharper specialty on it. `)
-      + `Ask ${nameOf(s.rnd)} (R&D) for skills only when the function needs any. `
+      + (s.rnd ? `Ask ${nameOf(s.rnd)} (R&D) for skills only when the function needs any. ` : 'There is no other R&D persona: find skills with the AI Engineer. ')
       + `Ask ${nameOf(s.aie)} (AI Engineer) to check each skill (overlap and, outside the known marketplaces, its source) and to review each new tool with review_tool. `
       + `Hard limits after the change: Duties ${L.duties} characters, ${L.uses} uses, ${L.toolsAdded} tools added, ${L.tools} tools in total; web tools are never granted. `
       + 'Below the limits, judge whether this is still an extension of the role or a new role, and say why in one line. '
@@ -188,7 +188,7 @@ export function buildSystemPrompt(
   const tr = ctx?.training;
   const group = fb ? { key: fb.key, members: [fb.hr, fb.persona] }
     : sc ? { key: sc.key, members: [sc.hr, sc.rnd, sc.aie] }
-    : tr ? { key: tr.key, members: [...new Set([tr.hr, tr.rnd, tr.aie, ...(tr.lead ? [tr.lead] : [])])] }
+    : tr ? { key: tr.key, members: [...new Set([tr.hr, ...(tr.rnd ? [tr.rnd] : []), tr.aie, ...(tr.lead ? [tr.lead] : [])])] }
     : ctx?.ticket;
   const fbText = fb ? feedbackProtocol(p, fb, roster) : undefined;
   const scText = sc ? scoutingProtocol(p, sc, roster) : undefined;

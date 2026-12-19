@@ -318,7 +318,15 @@ export const flowTool = (s: string): string => (/^[A-Za-z]+$/.test(s) ? s : `"${
  * else at the end); the rest of the file stays as it is. One Change with field `duties`.
  */
 export function appendPersonaDuties(file: string, p: Persona, addition: string, by: string): Change[] {
-  return applyPersonaSections(file, p, { duties: dutiesWithAddition(p.duties, addition) }, by);
+  // The file is the truth: Duties edited by hand since the persona was loaded must survive.
+  let current: Persona;
+  try {
+    current = parsePersona(fs.readFileSync(file, 'utf8'), path.basename(file));
+  } catch {
+    throw new UnsupportedLayout('cannot edit duties: the persona file uses a layout this editor does not support');
+  }
+  p.duties = current.duties;
+  return applyPersonaSections(file, p, { duties: dutiesWithAddition(current.duties, addition) }, by);
 }
 
 /**

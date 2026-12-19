@@ -129,3 +129,8 @@ test('validateRecruit checks reason, role, team and specialty', () => {
   assert.throws(() => validateRecruit({ reason: 'r', role: 'R', team: 'ai', specialty: 'x'.repeat(121) }, teams), BadRequest);
   assert.throws(() => validateRecruit({ reason: 'r', role: 'R', team: 'ai', extra: 1 }, teams), BadRequest);
 });
+
+test('duties: a heading line is refused and CRLF reads as LF', () => {
+  assert.throws(() => validateTraining(input({ duties: 'Line one.\n# Heading' }), ctx()), refused('duties must not contain a line starting with "#"'));
+  assert.equal(validateTraining(input({ duties: 'Line one.\r\nLine two.' }), ctx()).duties, 'Line one.\nLine two.');
+});
