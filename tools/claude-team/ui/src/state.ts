@@ -115,7 +115,7 @@ export function nextOpenTab(r: Recruitment, after: string): string | undefined {
 }
 
 /** The recruitment that interviews an offer group, as its first or a later (revised) group. */
-export function recruitmentFor(s: UiState, groupId: string): Recruitment | undefined {
+export function recruitmentFor(s: Pick<UiState, 'interviews'>, groupId: string): Recruitment | undefined {
   return Object.values(s.interviews).find((r) => r.groups.includes(groupId));
 }
 
