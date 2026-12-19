@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { aieItemOutcome, boardPeople, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
-import type { AieCard, Agreement, Approval, GapCard, GapRecord, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
+import { nextOpenTab, recruitmentFor, tabMessages, aieItemOutcome, boardPeople, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import type { Recruitment, AieCard, Agreement, Approval, GapCard, GapRecord, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 import type { OrgView } from '../src/team/gap-desk.ts';
 
 const persona = (id: string, name: string): PersonaView => ({
@@ -842,6 +842,46 @@ test('the org chart links only reviewed gaps to HR, mutes chart-only flags and l
   assert.ok(src.includes('<span class="gapb note mono">{gap.detail}</span>'));
   assert.ok(src.includes("org.gaps.filter((g) => g.status !== 'dismissed' && g.status !== 'resolved')"));
   assert.ok(!src.includes('dangerouslySetInnerHTML'));
+});
+
+// ---- recruitment interviews ----
+
+const recruitment = (o: Partial<Recruitment> = {}): Recruitment => ({
+  id: 'iv-001', key: 'IV-001', hr: 'hania', hrChannel: 'dm-hania', role: 'QA', groups: ['g1'], status: 'open', at: 't',
+  candidates: [
+    { draft: 'a', name: 'A', group: 'g1', status: 'open', turnsUsed: 0 },
+    { draft: 'b', name: 'B', group: 'g1', status: 'rejected', turnsUsed: 1 },
+    { draft: 'c', name: 'C', group: 'g1', status: 'open', turnsUsed: 0 },
+  ],
+  ...o,
+});
+
+test('interview event upserts a recruitment', () => {
+  const s1 = reduce(initialState(), { type: 'interview', recruitment: recruitment() });
+  assert.equal(s1.interviews['iv-001']!.status, 'open');
+  const s2 = reduce(s1, { type: 'interview', recruitment: recruitment({ status: 'hired' }) });
+  assert.equal(s2.interviews['iv-001']!.status, 'hired');
+  const s3 = reduce(initialState(), {
+    type: 'loaded', personas: [], messages: {}, pending: [], accepted: [], tickets: [], questions: [], interviews: [recruitment()],
+  });
+  assert.equal(s3.interviews['iv-001']!.key, 'IV-001');
+  assert.equal(recruitmentFor(s3, 'g1')?.id, 'iv-001');
+  assert.equal(recruitmentFor(s3, 'g9'), undefined);
+});
+
+test('tabMessages keeps the tab\'s and recruitment-wide lines', () => {
+  const m = (id: string, candidate?: string): Message => ({ id, channel: 'iv-001', author: 'system', kind: 'status', text: id, at: 't', ...(candidate ? { candidate } : {}) });
+  const list = [m('wide'), m('a1', 'a'), m('b1', 'b'), m('a2', 'a')];
+  assert.deepEqual(tabMessages(list, 'a').map((x) => x.id), ['wide', 'a1', 'a2']);
+});
+
+test('nextOpenTab skips rejected and wraps', () => {
+  const r = recruitment();
+  assert.equal(nextOpenTab(r, 'c'), 'a');
+  assert.equal(nextOpenTab(r, 'a'), 'c');
+  assert.equal(nextOpenTab(r, 'b'), 'c');
+  const only = recruitment({ candidates: [r.candidates[0]!, { ...r.candidates[2]!, status: 'withdrawn' }] });
+  assert.equal(nextOpenTab(only, 'a'), undefined);
 });
 
 test('board people are only personas on some ticket, in persona order', () => {

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import type { Candidate, OfferGroup } from '../../../src/types.ts';
+import type { Candidate, OfferGroup, Recruitment } from '../../../src/types.ts';
 import { InstallCommand } from './SuggestionCard.tsx';
 
 interface Props {
@@ -7,15 +7,17 @@ interface Props {
   group: OfferGroup | undefined;
   /** True once the first load finished: a group still missing then is decided and gone from the pending list. */
   loaded: boolean;
-  onHire: (groupId: string, draftId: string) => void | Promise<void>;
+  /** The recruitment that interviews this group (or the one it revises), if one is open or was. */
+  interview?: Recruitment;
+  /** Opens the group's recruitment interview, creating it on first use. */
+  onInterview: (groupId: string) => void | Promise<void>;
   onDiscard: (groupId: string) => void | Promise<void>;
   /** Focuses the composer of HR's channel, to reply with changes. */
   onEdit: () => void;
 }
 
-function Column({ c, group, hired, busy, onHire }: { c: Candidate; group: OfferGroup; hired: boolean; busy: boolean; onHire: () => void }) {
+function Column({ c, hired }: { c: Candidate; hired: boolean }) {
   const d = c.draft;
-  const open = group.status === 'pending';
   return (
     <li class={`cand${hired ? ' hired' : ''}`} aria-label={`candidate ${d.name}`}>
       <div class="rule"><b>{d.name}</b> <span class="mono">{d.role}</span> <span class="mono">{d.team}</span></div>
@@ -39,16 +41,13 @@ function Column({ c, group, hired, busy, onHire }: { c: Candidate; group: OfferG
       </ul>
       <div class="mono tools">{d.tools.join(', ')}</div>
       {c.warnings.map((w, i) => <div key={i} class="warn">{w}</div>)}
-      {open && (
-        <div class="btns"><button type="button" class="b p" disabled={busy} onClick={onHire}>hire</button></div>
-      )}
       {hired && <div class="mono outcome">hired</div>}
     </li>
   );
 }
 
 /** HR's candidate group. Every value comes from a persona-written draft: rendered as text nodes only. */
-export function OfferGroupCard({ group, loaded, onHire, onDiscard, onEdit }: Props) {
+export function OfferGroupCard({ group, loaded, interview, onInterview, onDiscard, onEdit }: Props) {
   const [busy, setBusy] = useState(false);
   if (!group) return <div class="card" aria-label="candidates"><div class="why">{loaded ? 'offer closed' : 'offer loading…'}</div></div>;
   // One decision at a time per card: set before the call, cleared after.
@@ -67,11 +66,14 @@ export function OfferGroupCard({ group, loaded, onHire, onDiscard, onEdit }: Pro
       <div class="why">candidates for: {group.request}</div>
       <ul class="cands">
         {group.candidates.map((c) => (
-          <Column key={c.draft.id} c={c} group={group} hired={group.status === 'hired' && c.draft.id === group.hired} busy={busy} onHire={() => void decide(() => onHire(group.id, c.draft.id))} />
+          <Column key={c.draft.id} c={c} hired={group.status === 'hired' && c.draft.id === group.hired} />
         ))}
       </ul>
       {group.status === 'pending' ? (
         <div class="btns">
+          <button type="button" class="b p" disabled={busy} onClick={() => void decide(() => onInterview(group.id))}>
+            {interview ? `open ${interview.key}` : 'interview'}
+          </button>
           <button type="button" class="b" onClick={onEdit}>edit</button>
           <button type="button" class="b" disabled={busy} onClick={() => void decide(() => onDiscard(group.id))}>discard</button>
         </div>

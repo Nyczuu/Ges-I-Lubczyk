@@ -27,6 +27,7 @@ import { StatsStore } from '../src/state/stats.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
 import { GapCardStore } from '../src/state/gap-cards.ts';
 import { GapStore } from '../src/state/gaps.ts';
+import { InterviewStore } from '../src/state/interviews.ts';
 import { ScoutError } from '../src/scout/run.ts';
 import { RunStore } from '../src/state/runs.ts';
 import type { Change, Message, Persona } from '../src/types.ts';
@@ -319,7 +320,7 @@ async function setupTeam(gitOverride?: TicketGit, o: { teams?: string; personas?
     offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir), ...scoutingDeps(root), pluginsDir: path.join(root, 'plugins'), personasDir: path.join(root, 'personas'),
     specsDir: path.join(root, 'specs'), ticketPrefix: 'GIL', settings, stats, aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
     gaps: new GapStore(path.join(root, 'gaps.json')), gapCards: new GapCardStore(path.join(root, 'gap-cards.json')),
-    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root, interviews: new InterviewStore(path.join(root, 'interviews.json')),
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async () => ({ ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }),
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,
@@ -859,6 +860,23 @@ test('list_skills is HR-only and searches the catalog', async () => {
   } finally { await t.close(); }
 });
 
+/** Posts a 2-candidate QA offer as Hania and returns its group id. */
+function offerMaker(t: Awaited<ReturnType<typeof setupTeam>>) {
+  const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
+  const cand = (id: string, name: string, use: string) => ({
+    draft: {
+      id, name, role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa', tools: ['Read'], uses: [use], traits,
+      compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
+    },
+    pitch: 'p', reasons: { [use]: 'needed' },
+  });
+  return async (a: string, b: string): Promise<string> => {
+    const r = await t.call('POST', '/internal/offers', { persona: 'hania', channel: 'dm-hania', candidates: [cand(a, 'Zosia', 'u-one'), cand(b, 'Basia', 'u-two')] });
+    assert.equal(r.status, 201);
+    return ((await r.json()) as { group: { id: string } }).group.id;
+  };
+}
+
 test('internal offers are HR-only and post one card', async () => {
   const t = await setupTeam();
   try {
@@ -886,53 +904,80 @@ test('internal offers are HR-only and post one card', async () => {
   } finally { await t.close(); }
 });
 
-test('offers API lists pending, hires one, discards, 404s and 409s', async () => {
+test('offers API lists pending, opens interviews, refuses hire, discards, 404s and 409s', async () => {
   const t = await setupTeam();
   try {
-    const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
-    const cand = (id: string, name: string, use: string) => ({
-      draft: {
-        id, name, role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa', tools: ['Read'], uses: [use], traits,
-        compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
-      },
-      pitch: 'p', reasons: { [use]: 'needed' },
-    });
-    const make = async (a: string, b: string) => {
-      const r = await t.call('POST', '/internal/offers', { persona: 'hania', channel: 'dm-hania', candidates: [cand(a, 'Zosia', 'u-one'), cand(b, 'Basia', 'u-two')] });
-      assert.equal(r.status, 201);
-      return ((await r.json()) as { group: { id: string } }).group.id;
-    };
+    const make = offerMaker(t);
     const id = await make('qa-two', 'qa-three');
     assert.equal((await t.call('GET', '/api/offers')).status, 400);
     const list = await (await t.call('GET', '/api/offers?status=pending')).json() as { id: string }[];
     assert.deepEqual(list.map((g) => g.id), [id]);
 
     const post = (gid: string, body: unknown) => t.call('POST', `/api/offers/${gid}`, body);
-    assert.equal((await post(id, { action: 'nope' })).status, 400);
-    assert.equal((await post(id, { action: 'hire' })).status, 400);
-    assert.equal((await post(id, { action: 'hire', candidate: 7 })).status, 400);
+    const nope = await post(id, { action: 'nope' });
+    assert.equal(nope.status, 400);
+    assert.match(((await nope.json()) as { error: string }).error, /action must be interview or discard/);
+    const hire = await post(id, { action: 'hire', candidate: 'qa-two' });
+    assert.equal(hire.status, 400);
+    assert.match(((await hire.json()) as { error: string }).error, /hire from the interview/);
     assert.equal((await post('00000000-0000-0000-0000-000000000000', { action: 'discard' })).status, 404);
     assert.equal((await post('not-an-id', { action: 'discard' })).status, 404);
-    assert.equal((await post(id, { action: 'hire', candidate: 'stranger' })).status, 409);
+    assert.equal((await post('00000000-0000-0000-0000-000000000000', { action: 'interview' })).status, 404);
 
-    const hired = await post(id, { action: 'hire', candidate: 'qa-two' });
-    assert.equal(hired.status, 200);
-    const view = await hired.json() as Record<string, unknown>;
-    assert.equal(view.id, 'qa-two');
-    assert.equal(view.channel, 'dm-qa-two');
-    assert.equal('file' in view, false);
-    assert.equal(fs.existsSync(path.join(t.root, 'personas', 'qa-two.md')), true);
-    const all = await (await t.call('GET', '/api/personas')).json() as { id: string }[];
-    assert.ok(all.some((p) => p.id === 'qa-two'));
-    assert.deepEqual(await (await t.call('GET', '/api/offers?status=pending')).json(), []);
-    assert.equal((await post(id, { action: 'hire', candidate: 'qa-three' })).status, 409);
-    assert.equal((await post(id, { action: 'discard' })).status, 409);
+    const opened = await post(id, { action: 'interview' });
+    assert.equal(opened.status, 200);
+    assert.equal(((await opened.json()) as { id: string }).id, 'iv-001');
+    assert.equal(((await (await post(id, { action: 'interview' })).json()) as { id: string }).id, 'iv-001');
 
-    const id2 = await make('qa-four', 'qa-five');
-    const gone = await post(id2, { action: 'discard' });
+    const gone = await post(id, { action: 'discard' });
     assert.equal(gone.status, 200);
     assert.equal(((await gone.json()) as { status: string }).status, 'discarded');
-    assert.equal(fs.existsSync(path.join(t.root, 'personas', 'qa-four.md')), false);
+    assert.equal((await post(id, { action: 'discard' })).status, 409);
+    assert.equal((await post(id, { action: 'interview' })).status, 200);
+    const id2 = await make('qa-four', 'qa-five');
+    await post(id2, { action: 'discard' });
+    assert.equal((await post(id2, { action: 'interview' })).status, 409);
+  } finally { await t.close(); }
+});
+
+test('interview messages need a candidate and the channel is readable', async () => {
+  const t = await setupTeam();
+  try {
+    const id = await offerMaker(t)('qa-two', 'qa-three');
+    await t.call('POST', `/api/offers/${id}`, { action: 'interview' });
+    assert.equal((await t.call('POST', '/api/channels/iv-001/messages', { text: 'hi' })).status, 400);
+    assert.equal((await t.call('POST', '/api/channels/iv-001/messages', { text: 'hi', candidate: 'qa-two' })).status, 202);
+    const log = await t.call('GET', '/api/channels/iv-001/messages');
+    assert.equal(log.status, 200);
+    assert.ok(((await log.json()) as { candidate?: string }[]).some((m) => m.candidate === 'qa-two'));
+    assert.equal((await t.call('GET', '/api/channels/iv-999/messages')).status, 404);
+    const all = await (await t.call('GET', '/api/interviews')).json() as { id: string }[];
+    assert.deepEqual(all.map((r) => r.id), ['iv-001']);
+  } finally { await t.close(); }
+});
+
+test('interview hire and reject over HTTP', async () => {
+  const t = await setupTeam();
+  try {
+    const id = await offerMaker(t)('qa-two', 'qa-three');
+    await t.call('POST', `/api/offers/${id}`, { action: 'interview' });
+    const post = (rid: string, body: unknown) => t.call('POST', `/api/interviews/${rid}`, body);
+    assert.equal((await post('iv-009', { action: 'reject', candidate: 'qa-two' })).status, 404);
+    assert.equal((await post('iv-001', { action: 'nope', candidate: 'qa-two' })).status, 400);
+    assert.equal((await post('iv-001', { action: 'reject' })).status, 400);
+    assert.equal((await post('iv-001', { action: 'reject', candidate: 'qa-two', reason: 'a\nb' })).status, 400);
+    const rejected = await post('iv-001', { action: 'reject', candidate: 'qa-two', reason: 'too slow' });
+    assert.equal(rejected.status, 200);
+    assert.equal(((await rejected.json()) as { candidates: { status: string }[] }).candidates[0]!.status, 'rejected');
+    assert.equal((await post('iv-001', { action: 'reject', candidate: 'qa-two' })).status, 409);
+    const hired = await post('iv-001', { action: 'hire', candidate: 'qa-three' });
+    assert.equal(hired.status, 200);
+    const view = await hired.json() as Record<string, unknown>;
+    assert.equal(view.id, 'qa-three');
+    assert.equal(view.channel, 'dm-qa-three');
+    assert.equal('file' in view, false);
+    assert.equal(fs.existsSync(path.join(t.root, 'personas', 'qa-three.md')), true);
+    assert.deepEqual(await (await t.call('GET', '/api/offers?status=pending')).json(), []);
   } finally { await t.close(); }
 });
 

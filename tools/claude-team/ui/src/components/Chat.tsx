@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, ScoutingSession, SuggestionCard as Card, Ticket } from '../../../src/types.ts';
-import { cardOutcome, mirrorTicket, proposalOutcome, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
+import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, ScoutingSession, SuggestionCard as Card, Ticket } from '../../../src/types.ts';
+import { cardOutcome, mirrorTicket, proposalOutcome, recruitmentFor, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
@@ -33,6 +33,7 @@ interface Props {
   agreements: Record<string, Agreement>;
   approvals: Record<string, Approval>;
   offers: Record<string, OfferGroup>;
+  interviews: Record<string, Recruitment>;
   proposals: Record<string, ChangeProposal>;
   feedback: Record<string, FeedbackSession>;
   cards: Record<string, Card>;
@@ -48,7 +49,7 @@ interface Props {
   onDecide: (id: string, decision: Decision) => void;
   onSend: (text: string, replyTo?: string) => Promise<void>;
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
-  onHire: (groupId: string, draftId: string) => void | Promise<void>;
+  onInterview: (groupId: string) => void | Promise<void>;
   onDiscardOffer: (groupId: string) => void | Promise<void>;
   onDecideProposal: (id: string, action: ProposalAction) => void | Promise<void>;
   onDecideItem: (cardId: string, itemId: string, action: ItemAction) => void | Promise<void>;
@@ -116,7 +117,8 @@ interface ItemProps {
   onDecideItem: Props['onDecideItem'];
   onDecide: Props['onDecide'];
   onDecideApproval: Props['onDecideApproval'];
-  onHire: Props['onHire'];
+  onInterview: Props['onInterview'];
+  interviews: Props['interviews'];
   onDiscardOffer: Props['onDiscardOffer'];
   onDecideProposal: Props['onDecideProposal'];
   onEdit: () => void;
@@ -124,7 +126,7 @@ interface ItemProps {
   onOpenPersona: Props['onOpenPersona'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, loaded, onDecide, onDecideApproval, onHire, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, interviews, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, loaded, onDecide, onDecideApproval, onInterview, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -146,7 +148,7 @@ function Item({ m, personas, tickets, agreements, approvals, offers, proposals, 
       ) : m.kind === 'approval' ? (
         <ApprovalCard approval={m.approvalId ? approvals[m.approvalId] : undefined} fallbackText={m.text} onDecide={onDecideApproval} />
       ) : m.kind === 'offer' ? (
-        <OfferGroupCard group={m.offerGroup ? offers[m.offerGroup] : undefined} loaded={loaded} onHire={onHire} onDiscard={onDiscardOffer} onEdit={onEdit} />
+        <OfferGroupCard group={m.offerGroup ? offers[m.offerGroup] : undefined} loaded={loaded} interview={m.offerGroup ? recruitmentFor({ interviews }, m.offerGroup) : undefined} onInterview={onInterview} onDiscard={onDiscardOffer} onEdit={onEdit} />
       ) : m.kind === 'feedback' ? (
         <FeedbackCard m={m} personas={personas} proposals={proposals} feedback={feedback} loaded={loaded} onDecide={onDecideProposal} onEdit={onEdit} />
       ) : m.kind === 'scouting' ? (
@@ -249,7 +251,7 @@ export function Chat(props: Props) {
               onOpenPersona={props.onOpenPersona}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onHire={props.onHire} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} interviews={props.interviews} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onInterview={props.onInterview} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
           ))}
         </ol>
         {shown.length === 0 && (

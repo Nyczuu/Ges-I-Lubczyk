@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildArgs, teamTools } from '../src/claude/args.ts';
+import { buildArgs, interviewTools, teamTools } from '../src/claude/args.ts';
 import { parseLine } from '../src/claude/stream.ts';
 import type { RunEvent } from '../src/claude/stream.ts';
 import { runTurn } from '../src/claude/runner.ts';
@@ -34,6 +34,21 @@ function run(stream: string, extra: { maxTurns?: number; bin?: string; exit?: st
   });
   return p.then((r) => ({ r, events }));
 }
+
+test('interviewTools keeps read and web tools only', () => {
+  assert.deepEqual(
+    interviewTools(['Read', 'Edit(src/**)', 'Bash(npm test:*)', 'Grep', 'Glob', 'Skill', 'Write', 'WebFetch']),
+    ['Read', 'Grep', 'Glob', 'Skill', 'WebFetch'],
+  );
+  assert.deepEqual(interviewTools(['Read(src/**)', 'Read', 'NotebookEdit']), ['Read']);
+});
+
+test('buildArgs with team false leaves out team tools', () => {
+  const without = buildArgs({ ...base, started: false, team: false });
+  assert.equal(without.some((a) => a.startsWith('mcp__team__')), false);
+  const withTeam = buildArgs({ ...base, started: false });
+  assert.ok(withTeam.includes('mcp__team__post_message'));
+});
 
 test('first turn uses session-id, later resume', () => {
   const first = buildArgs({ ...base, started: false });

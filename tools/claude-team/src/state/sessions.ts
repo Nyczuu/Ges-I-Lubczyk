@@ -23,6 +23,15 @@ export class SessionMap {
     return { ...data[k] };
   }
 
+  /** Copies one entry (session id and started) to another key; nothing happens when the source has no entry. */
+  copy(from: { persona: string; channel: string }, to: { persona: string; channel: string }): void {
+    const data = readJson<Record<string, SessionEntry>>(this.file, {});
+    const entry = data[this.key(from.persona, from.channel)];
+    if (!entry) return;
+    data[this.key(to.persona, to.channel)] = { ...entry };
+    writeJsonAtomic(this.file, data);
+  }
+
   markStarted(persona: string, channel: string): void {
     const data = readJson<Record<string, SessionEntry>>(this.file, {});
     const k = this.key(persona, channel);

@@ -14,6 +14,7 @@ import { FeedbackStore } from '../src/state/feedback.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import { GapCardStore } from '../src/state/gap-cards.ts';
 import { GapStore } from '../src/state/gaps.ts';
+import { InterviewStore } from '../src/state/interviews.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { SettingsStore } from '../src/state/settings.ts';
@@ -71,7 +72,7 @@ function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
     settings: new SettingsStore(path.join(root, 'settings.json'), { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: o.turnsPerDay ?? 3 }),
     stats: new StatsStore(path.join(root, 'stats.json')), aieCards: new AieCardStore(path.join(root, 'aie-cards.json')),
     gaps, gapCards, gapDelayMs: 0,
-    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root,
+    runDir: p.runDir, notesFile: p.notesFile, repoRoot: root, interviews: new InterviewStore(path.join(root, 'interviews.json')),
     mcpConfig: (persona, channel) => path.join(p.runDir, `${persona}-${channel}.mcp.json`),
     run: async (opts: RunOptions): Promise<RunResult> => { calls.push(opts); await gate; return { ok: true, text: 'done', sessionCreated: false, contextTokens: 0 }; },
     bin: 'claude', contextWindow: 200000, turnTimeoutMs: 60000,

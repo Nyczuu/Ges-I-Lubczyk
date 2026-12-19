@@ -177,10 +177,23 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
 - **What a candidate shows.** Name, role, a one-line pitch (what sets it apart), character, duties, model and effort,
   traits, tools, and every `uses` entry with its reason and where it resolves (`repo`, `plugin:<key>`, or
   `not installed`), plus any warnings.
-- **Hire, edit, discard.** `hire` on one candidate hires it and declines the others. `edit` means replying to Hania
-  in `dm-hania`; she posts a revised card, and the old one becomes `superseded`. `discard` closes the card. API:
-  `GET /api/offers?status=pending`, `POST /api/offers/<id> {"action":"hire","candidate":"<draft id>"}` or
-  `{"action":"discard"}`.
+- **Interview, edit, discard.** The card has no hire button. `interview` opens a recruitment channel `iv-<NNN>`
+  (listed under "recruitment"; a second click opens the same one), `edit` means replying to Hania in `dm-hania`, and
+  `discard` closes the card (and its recruitment). API: `GET /api/offers?status=pending`,
+  `POST /api/offers/<id> {"action":"interview"}` or `{"action":"discard"}`; `"hire"` there is refused with
+  `hire from the interview`.
+- **The interview.** The recruitment channel has one tab per candidate. What you write in a tab goes to that candidate
+  only, and it answers there; a candidate runs nothing until its tab gets a message. A candidate is not a persona yet:
+  its turn runs on the draft's model, effort, character, duties, `uses` and traits, with **read-only tools** (only
+  `Read`, `Grep`, `Glob`, `Skill`, `WebSearch`, `WebFetch` of its draft, plus `TodoWrite`), no team tools,
+  no approvals and no stats, in the main checkout. It proposes code changes as diffs in its reply. Each candidate has
+  12 turns. Each tab has `hire` and `reject` (with an optional one-line reason); `reject` moves to the next open
+  tab, and Hania gets the verdict (name, id and reason) with her next turn. API: `GET /api/interviews`,
+  `POST /api/channels/iv-<NNN>/messages {"text":"...","candidate":"<draft id>"}`,
+  `POST /api/interviews/iv-<NNN> {"action":"hire"|"reject","candidate":"<draft id>","reason":"..."}`.
+- **Revisions.** When Hania posts a revised card for the same role, it joins the open recruitment: new candidates
+  get new tabs, a candidate she re-offers under the same id keeps its tab and session (reopened, turns reset), and
+  open candidates she left out are withdrawn. A card for another role closes the recruitment.
 - **Skill catalog.** `uses` may name this repo's skills and agents (`.claude/skills/*/SKILL.md`, `.claude/agents/*.md`),
   any repo path, and the skills and agents of every plugin installed in `--plugins-dir` (default `~/.claude/plugins`;
   read-only, newest install per plugin in `installed_plugins.json`), named `<plugin>:<skill>` as Claude Code invokes
@@ -195,9 +208,10 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
   `TodoWrite`; never `git push`, `gh` or network tools, except bare `WebSearch` and `WebFetch` for an R&D hire, who
   then holds no other tool (see [Skill scouting](#skill-scouting-slice-4c)). File-tool patterns must be repo-relative (no leading `/`, `~`,
   `\` or drive letter, no `..` segment), for hires and approvals alike.
-- **The file.** A hire writes `<personas-dir>/<id>.md` (never overwriting an existing file), adds the persona live
-  with its `dm-<id>` channel, and posts which candidates were not hired. Nothing is written for the others. The backend
-  does not commit: **commit the new persona file** to keep it.
+- **The file.** A hire (from the interview) writes `<personas-dir>/<id>.md` (never overwriting an existing file), adds the persona live
+  with its `dm-<id>` channel, and posts which candidates were not hired. Nothing is written for the others. The hired
+  persona's first direct turn resumes its interview session, so it remembers the interview. The backend does not
+  commit: **commit the new persona file** to keep it.
 - **Clone.** The `clone` button on a persona's profile sends Hania a clone request and opens her channel; the
   candidates keep the persona's role and duties and get a different name and different traits. The button shows only
   when an HR persona exists and the profile is not HR itself.

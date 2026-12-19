@@ -34,6 +34,22 @@ test('channel log round-trips in order', () => {
   assert.deepEqual(log.list('empty'), []);
 });
 
+test('SessionMap.copy carries session id and started', () => {
+  const file = path.join(tmp(), 'sessions.json');
+  const map = new SessionMap(file);
+  const from = map.get('qa-two', 'iv-001');
+  map.markStarted('qa-two', 'iv-001');
+  map.copy({ persona: 'qa-two', channel: 'iv-001' }, { persona: 'qa-two', channel: 'dm-qa-two' });
+  assert.deepEqual(new SessionMap(file).get('qa-two', 'dm-qa-two'), { sessionId: from.sessionId, started: true });
+});
+
+test('SessionMap.copy of a missing entry does nothing', () => {
+  const file = path.join(tmp(), 'sessions.json');
+  const map = new SessionMap(file);
+  map.copy({ persona: 'qa-two', channel: 'iv-001' }, { persona: 'qa-two', channel: 'dm-qa-two' });
+  assert.equal(fs.existsSync(file), false);
+});
+
 test('session map persists across instances', () => {
   const file = path.join(tmp(), 'sessions.json');
   const s1 = new SessionMap(file).get('bartek', 'dm-bartek');

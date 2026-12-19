@@ -39,6 +39,7 @@ export interface Message {
   cardId?: string;             // kind 'scouting': SuggestionCard id
   aieCardId?: string;          // kind 'aie': AieCard id
   gapCardId?: string;          // kind 'gap': GapCard id
+  candidate?: string;          // iv- channels: the draft id of the tab it belongs to; absent means recruitment-wide
 }
 export interface Ticket {
   id: string;          // channel id, e.g. 'gil-006'
@@ -97,6 +98,7 @@ export type TeamEvent =
   | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
   | { type: 'aie'; card: AieCard }
   | { type: 'gap'; card: GapCard }
+  | { type: 'interview'; recruitment: Recruitment }
   | { type: 'org' }
   | { type: 'settings'; settings: TeamSettings };
 export interface SkillEntry {
@@ -124,6 +126,25 @@ export interface OfferGroup {
   candidates: Candidate[];          // 2..3
   status: 'pending' | 'hired' | 'discarded' | 'superseded';
   hired?: string;                   // draft id of the hired candidate
+  at: string;
+}
+export interface InterviewCandidate {
+  draft: string;            // draft id: the tab's identity within the recruitment
+  name: string;             // kept so a withdrawn tab still has a label once its group is gone
+  group: string;            // the OfferGroup id that last offered it
+  status: 'open' | 'rejected' | 'withdrawn' | 'hired';
+  reason?: string;          // reject: optional single line, <= 300 chars
+  turnsUsed: number;
+}
+/** A recruitment interview (`iv-NNN` channel): one tab per candidate of an offer and its revisions. */
+export interface Recruitment {
+  id: string; key: string;  // 'iv-001' / 'IV-001'
+  hr: string;               // the HR persona id
+  hrChannel: string;        // the channel the offers are posted in (dm-<hr>)
+  role: string;
+  groups: string[];         // OfferGroup ids, oldest first; the last one is current
+  candidates: InterviewCandidate[];
+  status: 'open' | 'hired' | 'closed';
   at: string;
 }
 export interface FeedbackSession {

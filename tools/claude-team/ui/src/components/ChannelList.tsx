@@ -1,6 +1,6 @@
 import type { Ref } from 'preact';
 import { useState } from 'preact/hooks';
-import type { FeedbackSession, ScoutingSession, Ticket } from '../../../src/types.ts';
+import type { FeedbackSession, Recruitment, ScoutingSession, Ticket } from '../../../src/types.ts';
 import type { PersonaStatus, PersonaView } from '../state.ts';
 
 interface Props {
@@ -24,6 +24,9 @@ interface Props {
   /** Scouting sessions, newest first; empty to hide the group. */
   scouting: ScoutingSession[];
   onSelectScouting: (s: ScoutingSession) => void;
+  /** Recruitment interviews, newest first; empty to hide the group. */
+  recruitments: Recruitment[];
+  onSelectRecruitment: (r: Recruitment) => void;
   /** Persona ids whose direct channel holds a card that waits on the developer (the AI Engineer's). */
   waitingPersonas?: ReadonlySet<string>;
   /** The team view's first row, which opens the org chart; undefined in the chats view. */
@@ -32,7 +35,7 @@ interface Props {
 }
 
 export function ChannelList(props: Props) {
-  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, waitingPersonas, orgRow, filterRef } = props;
+  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, recruitments, onSelectRecruitment, waitingPersonas, orgRow, filterRef } = props;
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
   const shown = q ? personas.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) : personas;
@@ -44,6 +47,9 @@ export function ChannelList(props: Props) {
   const shownScouting = q
     ? scouting.filter((x) => x.key.toLowerCase().includes(q) || x.personas.some((id) => nameOf(id).toLowerCase().includes(q)))
     : scouting;
+  const shownRecruitments = q
+    ? recruitments.filter((r) => r.key.toLowerCase().includes(q) || r.role.toLowerCase().includes(q) || r.candidates.some((c) => c.name.toLowerCase().includes(q)))
+    : recruitments;
 
   return (
     <nav class="list" aria-label="channels">
@@ -137,6 +143,32 @@ export function ChannelList(props: Props) {
                     <span class={`st${x.status === 'proposed' ? ' wait' : ' none'}`} aria-hidden="true" />
                     <span class="ttl">{x.key} · {names}</span>
                     <span class="st-word mono">{x.status}</span>
+                    {isUnread && <span class="u" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {shownRecruitments.length > 0 && (
+        <>
+          <div class="h">recruitment</div>
+          <ul class="grp">
+            {shownRecruitments.map((r) => {
+              const isUnread = unread[r.id] === true;
+              return (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    class={`c${r.id === selected ? ' on' : ''}`}
+                    aria-current={r.id === selected ? 'true' : undefined}
+                    aria-label={`${r.key}, recruitment for ${r.role}, ${r.status}${isUnread ? ', unread' : ''}`}
+                    onClick={() => onSelectRecruitment(r)}
+                  >
+                    <span class={`st${r.status === 'open' ? ' busy' : ' none'}`} aria-hidden="true" />
+                    <span class="ttl">{r.key} · {r.role}</span>
+                    <span class="st-word mono">{r.status}</span>
                     {isUnread && <span class="u" aria-hidden="true" />}
                   </button>
                 </li>

@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import type { ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession } from '../../src/types.ts';
+import type { ChangeProposal, FeedbackSession, Message, OfferGroup, Recruitment, ScoutingSession } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
 import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingGaps, pendingOffers, pendingProposals, personaStats, reduce, refetchesGaps, scoutingSessions, waitingPersonas, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
@@ -9,6 +9,7 @@ import { ChannelList } from './components/ChannelList.tsx';
 import { Board } from './components/Board.tsx';
 import type { ProposalAction } from './components/ChangeCard.tsx';
 import { Chat } from './components/Chat.tsx';
+import { RecruitmentView } from './components/Recruitment.tsx';
 import { OrgChart } from './components/OrgChart.tsx';
 import type { GapAction } from './components/GapCard.tsx';
 import { Inbox } from './components/Inbox.tsx';
@@ -44,11 +45,11 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats] = await Promise.all([
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats, interviews] = await Promise.all([
         api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.cards(),
-        api.aieCards(), api.gapCards(), api.gaps(), api.settings(), api.stats(),
+        api.aieCards(), api.gapCards(), api.gaps(), api.settings(), api.stats(), api.interviews(),
       ]);
-      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id)];
+      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id), ...interviews.map((r) => r.id)];
       const [lists, perPersona] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
         // Every status: a merge card shows rules that are retired by now, and the profile dims retired and promoted ones.
@@ -60,7 +61,7 @@ function App() {
       dispatch({
         type: 'loaded', personas, messages, pending, accepted: everyAgreement.filter((a) => a.status === 'accepted'),
         inactive: everyAgreement.filter((a) => a.status === 'retired' || a.status === 'promoted'),
-        tickets, questions, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settings, defaults, stats,
+        tickets, questions, approvals, offers, interviews, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settings, defaults, stats,
       });
       setError('');
     } catch (e) {
@@ -87,10 +88,11 @@ function App() {
   const ticket = s.tickets[channel];
   const session = ticket ? undefined : s.feedback[channel];
   const scoutingSession = ticket || session ? undefined : s.scouting[channel];
-  const chat = ticket || session || scoutingSession ? undefined : s.personas.find((p) => p.channel === channel);
+  const recruitment = ticket || session || scoutingSession ? undefined : s.interviews[channel];
+  const chat = ticket || session || scoutingSession || recruitment ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
   const runsFor = s.tickets[runsTicket];
-  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession) ? channel : '';
+  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession || recruitment) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
@@ -103,6 +105,7 @@ function App() {
   const personasWaiting = useMemo(() => waitingPersonas(s), [s.aieCards, s.gapCards]);
   const aie = s.personas.find((p) => p.role === 'AI Engineer');
   const scoutings = useMemo(() => scoutingSessions(s), [s.scouting]);
+  const recruitments = useMemo(() => Object.values(s.interviews).sort((a, b) => b.at.localeCompare(a.at)), [s.interviews]);
   const hr = s.personas.find((p) => p.role === 'HR');
   const openQuestions = useMemo(() => new Set(s.questions.map((q) => q.id)), [s.questions]);
 
@@ -231,7 +234,24 @@ function App() {
       }
     }
   }, [load]);
-  const hire = useCallback((groupId: string, draftId: string) => decideOffer(() => api.hire(groupId, draftId), 'hire'), [decideOffer]);
+  const interview = useCallback((groupId: string) => decideOffer(async () => {
+    const r = await api.startInterview(groupId);
+    // The event may still be on its way; the view needs the recruitment now.
+    dispatch({ type: 'interview', recruitment: r });
+    openChat(r.id);
+  }, 'open the interview'), [decideOffer, openChat]);
+  const rejectCandidate = useCallback((id: string, candidate: string, reason?: string) => decideOffer(() => api.rejectCandidate(id, candidate, reason), 'reject'), [decideOffer]);
+  const hireCandidate = useCallback((id: string, candidate: string) => decideOffer(() => api.hireCandidate(id, candidate), 'hire'), [decideOffer]);
+  const sendToCandidate = useCallback(async (text: string, candidate: string) => {
+    if (!openChannel) return;
+    try {
+      await api.send(openChannel, text, undefined, candidate);
+      setError('');
+    } catch (e) {
+      setError(`could not send: ${(e as Error).message}`);
+      throw e;
+    }
+  }, [openChannel]);
   const discardOffer = useCallback((groupId: string) => decideOffer(() => api.discardOffer(groupId), 'discard'), [decideOffer]);
 
   const clone = useCallback(async (name: string, role: string, team: string | undefined) => {
@@ -435,6 +455,8 @@ function App() {
           onSelectSession={(x: FeedbackSession) => openChat(x.id)}
           scouting={view === 'chats' ? scoutings : []}
           onSelectScouting={(x: ScoutingSession) => openChat(x.id)}
+          recruitments={view === 'chats' ? recruitments : []}
+          onSelectRecruitment={(x: Recruitment) => openChat(x.id)}
           filterRef={filterRef}
         />
       )}
@@ -443,6 +465,7 @@ function App() {
           pending={s.pending}
           approvals={approvals}
           offers={offers}
+          interviews={s.interviews}
           proposals={proposals}
           feedback={s.feedback}
           cards={cards}
@@ -456,7 +479,7 @@ function App() {
           personas={s.personas}
           onDecide={decide}
           onDecideApproval={decideApproval}
-          onHire={hire}
+          onInterview={interview}
           onDiscardOffer={discardOffer}
           onEditOffer={(g: OfferGroup) => openChat(g.channel)}
           onDecideProposal={decideProposal}
@@ -489,6 +512,7 @@ function App() {
           agreements={s.agreements}
           approvals={s.approvals}
           offers={s.offers}
+          interviews={s.interviews}
           proposals={s.proposals}
           feedback={s.feedback}
           cards={s.cards}
@@ -502,7 +526,7 @@ function App() {
           onDecide={decide}
           onSend={send}
           onDecideApproval={decideApproval}
-          onHire={hire}
+          onInterview={interview}
           onDiscardOffer={discardOffer}
           onDecideProposal={decideProposal}
           onDecideItem={decideItem}
@@ -515,6 +539,19 @@ function App() {
           onOpenPersona={(id) => { const p = s.personas.find((x) => x.id === id); if (p) openChat(p.channel); }}
           runs={runCount}
           onRuns={() => ticket && openRuns(ticket.id)}
+        />
+      )}
+      {view === 'chats' && recruitment && (
+        <RecruitmentView
+          key={channel}
+          recruitment={recruitment}
+          messages={s.messages[channel] ?? []}
+          hrName={s.personas.find((p) => p.id === recruitment.hr)?.name ?? recruitment.hr}
+          working={new Set(Object.entries(s.status).filter(([, st]) => st.status === 'working' && st.channel === channel).map(([id]) => id))}
+          activity={s.activity[channel]}
+          onSend={sendToCandidate}
+          onReject={(candidate, reason) => rejectCandidate(recruitment.id, candidate, reason)}
+          onHire={(candidate) => hireCandidate(recruitment.id, candidate)}
         />
       )}
       {view === 'settings' && <Settings settings={s.settings} defaults={s.defaults} />}

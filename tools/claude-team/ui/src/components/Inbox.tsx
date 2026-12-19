@@ -1,5 +1,5 @@
-import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, SuggestionCard as Card, ScoutingSession, Ticket } from '../../../src/types.ts';
-import { isCapCard, time, type PersonaView } from '../state.ts';
+import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, SuggestionCard as Card, ScoutingSession, Ticket } from '../../../src/types.ts';
+import { isCapCard, recruitmentFor, time, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
 import { ChangeCard, type ProposalAction } from './ChangeCard.tsx';
@@ -13,6 +13,7 @@ interface Props {
   pending: Agreement[];
   approvals: Approval[];
   offers: OfferGroup[];
+  interviews: Record<string, Recruitment>;
   /** Change cards waiting on the developer. */
   proposals: ChangeProposal[];
   feedback: Record<string, FeedbackSession>;
@@ -32,7 +33,7 @@ interface Props {
   personas: PersonaView[];
   onDecide: (id: string, decision: Decision) => void;
   onDecideApproval: (id: string, decision: ApprovalDecision) => void;
-  onHire: (groupId: string, draftId: string) => void | Promise<void>;
+  onInterview: (groupId: string) => void | Promise<void>;
   onDiscardOffer: (groupId: string) => void | Promise<void>;
   /** Opens the channel of HR's group, where its composer is. */
   onEditOffer: (g: OfferGroup) => void;
@@ -46,7 +47,7 @@ interface Props {
 }
 
 /** Needs you: pending agreements, then open questions grouped by ticket. */
-export function Inbox({ pending, approvals, offers, proposals, feedback, cards, scouting, aieCards, gapCards, gaps, agreements, questions, tickets, personas, onDecide, onDecideApproval, onHire, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onDecideAie, onDecideGap, onOpenQuestion }: Props) {
+export function Inbox({ pending, approvals, offers, interviews, proposals, feedback, cards, scouting, aieCards, gapCards, gaps, agreements, questions, tickets, personas, onDecide, onDecideApproval, onInterview, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onDecideAie, onDecideGap, onOpenQuestion }: Props) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const groups = new Map<string, Message[]>();
   for (const q of questions) groups.set(q.channel, [...(groups.get(q.channel) ?? []), q]);
@@ -88,7 +89,7 @@ export function Inbox({ pending, approvals, offers, proposals, feedback, cards, 
               {offers.map((g) => (
                 <li key={g.id}>
                   <div class="mono">{nameOf(g.by)} · {g.channel}</div>
-                  <OfferGroupCard group={g} loaded onHire={onHire} onDiscard={onDiscardOffer} onEdit={() => onEditOffer(g)} />
+                  <OfferGroupCard group={g} loaded interview={recruitmentFor({ interviews }, g.id)} onInterview={onInterview} onDiscard={onDiscardOffer} onEdit={() => onEditOffer(g)} />
                 </li>
               ))}
             </ol>

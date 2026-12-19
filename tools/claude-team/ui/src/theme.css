@@ -291,6 +291,17 @@ button.gapb:hover { color: var(--txt); }
 .mention { display: inline; padding: 0; border: 0; background: none; color: var(--main); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .mention:hover, .mention:focus-visible { color: var(--txt); }
 
+/* Recruitment interview: one tab per candidate. */
+.recruitment .tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 0 8px; }
+.recruitment .tab { padding: 4px 10px; border-radius: 6px; color: var(--sub-txt); background: transparent; }
+.recruitment .tab[aria-selected='true'] { color: var(--txt); background: var(--alt); box-shadow: inset 0 -2px 0 var(--main); }
+.recruitment .tab.rejected, .recruitment .tab.withdrawn { color: var(--sub); }
+.recruitment .tab.withdrawn { text-decoration: line-through; }
+.recruitment .iv-actions { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+.recruitment .iv-actions .reason { flex: 1; background: var(--alt); border: 0; border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+.recruitment .iv-closed { padding: 10px 0; }
+.recruitment .who { margin-bottom: 2px; }
+
 /* Team health: a queue of what waits on the developer, then one dense row per persona, grouped by team */
 .health { flex: 1; min-width: 0; padding: 18px 26px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
 .health .h { color: var(--sub); font-size: 11px; font-weight: 400; letter-spacing: 0.04em; margin: 0 0 6px; }

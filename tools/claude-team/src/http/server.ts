@@ -104,11 +104,12 @@ export function createServer(deps: ServerDeps): http.Server {
   };
 
   const personaById = (id: string): Persona | undefined => deps.personas.find((p) => p.id === id);
-  /** A channel id is valid when it is `dm-<loaded persona>`, an existing ticket, a feedback or a scouting session; checked before any log access. */
+  /** A channel id is valid when it is `dm-<loaded persona>`, an existing ticket, a feedback, scouting or recruitment session; checked before any log access. */
   const channelExists = (channel: string): boolean => {
     if (channel.startsWith('dm-')) return personaById(channel.slice(3)) !== undefined;
     if (channel.startsWith('fb-')) return deps.router.feedbackSession(channel) !== undefined;
     if (channel.startsWith('sc-')) return deps.router.scoutingSession(channel) !== undefined;
+    if (channel.startsWith('iv-')) return deps.router.interviewSession(channel) !== undefined;
     return ticketOf(channel) !== undefined;
   };
   const ticketOf = (id: string): Ticket | undefined => (TICKET_ID.test(id) ? deps.tickets.get(id) : undefined);
@@ -655,6 +656,10 @@ export function createServer(deps: ServerDeps): http.Server {
           }
           replyTo = b.replyTo;
         }
+        if (channel.startsWith('iv-')) {
+          if (typeof b.candidate !== 'string' || b.candidate === '') throw new HttpError(400, 'candidate must be a draft id');
+          return send(res, 202, deps.router.send(channel, b.text, replyTo, b.candidate));
+        }
         return send(res, 202, deps.router.send(channel, b.text, replyTo));
       }
     }
@@ -665,10 +670,19 @@ export function createServer(deps: ServerDeps): http.Server {
     if (method === 'POST' && seg.length === 3 && seg[1] === 'offers') {
       if (!UUID.test(seg[2]!)) return send(res, 404, { error: 'unknown offer' });
       const b = object(await readBody(req));
-      if (b.action !== 'hire' && b.action !== 'discard') throw new HttpError(400, 'action must be hire or discard');
+      if (b.action === 'hire') throw new HttpError(400, 'hire from the interview');
+      if (b.action !== 'interview' && b.action !== 'discard') throw new HttpError(400, 'action must be interview or discard');
       if (b.action === 'discard') return send(res, 200, deps.router.discardGroup(seg[2]!));
+      return send(res, 200, deps.router.startInterview(seg[2]!));
+    }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'interviews') return send(res, 200, deps.router.interviews());
+    if (method === 'POST' && seg.length === 3 && seg[1] === 'interviews') {
+      if (!/^iv-\d{3,}$/.test(seg[2]!) || !deps.router.interviewSession(seg[2]!)) return send(res, 404, { error: 'unknown interview' });
+      const b = object(await readBody(req));
+      if (b.action !== 'hire' && b.action !== 'reject') throw new HttpError(400, 'action must be hire or reject');
       if (typeof b.candidate !== 'string' || b.candidate === '') throw new HttpError(400, 'candidate must be a draft id');
-      const { file: _file, ...rest } = deps.router.hireCandidate(seg[2]!, b.candidate);
+      if (b.action === 'reject') return send(res, 200, deps.router.rejectCandidate(seg[2]!, b.candidate, b.reason));
+      const { file: _file, ...rest } = deps.router.hireFromInterview(seg[2]!, b.candidate);
       return send(res, 200, { ...rest, channel: `dm-${rest.id}` });
     }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'agreements') {
