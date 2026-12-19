@@ -378,6 +378,14 @@ export function createServer(deps: ServerDeps): http.Server {
         }
         return send(res, 404, { error: 'not found' });
       }
+      if (method === 'POST' && seg.length === 2 && seg[1] === 'forward') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        // The router checks the caller's role and channel; the MCP offer list is not a permission.
+        const x = deps.router.forwardMessage(persona.id, typeof b.channel === 'string' ? b.channel : '', { persona: b.to, text: b.text });
+        return x.ok ? send(res, 200, { persona: x.persona }) : send(res, x.status, { error: x.error });
+      }
       if (method === 'POST' && seg.length === 2 && (seg[1] === 'directory' || seg[1] === 'profile')) {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;

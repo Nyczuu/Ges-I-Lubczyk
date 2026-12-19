@@ -555,6 +555,25 @@ export class Router {
     return true;
   }
 
+  /**
+   * HR's forward_message: at the developer's request (in HR's own direct channel), posts `text` into another persona's
+   * direct chat, signed by HR, and wakes that persona there. HR only, from `dm-<hr>`; the recipient must be another
+   * loaded persona; text 1-4000 characters.
+   */
+  forwardMessage(author: string, channel: string, input: unknown): { ok: true; persona: string } | { ok: false; status: 400 | 403; error: string } {
+    const hr = this.deps.personas.find((p) => p.id === author);
+    if (!hr || hr.role !== 'HR' || channel !== `dm-${hr.id}`) return { ok: false, status: 403, error: 'only HR can forward, from its own channel' };
+    const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+    const to = this.deps.personas.find((p) => p.id === o.persona);
+    if (!to || to.id === hr.id) return { ok: false, status: 400, error: `persona must be another team member's id, got ${String(o.persona)}` };
+    const text = typeof o.text === 'string' ? o.text.trim() : '';
+    if (text.length < 1 || text.length > 4000) return { ok: false, status: 400, error: 'text must be 1-4000 characters' };
+    this.post({ channel: `dm-${to.id}`, author: hr.id, kind: 'text', text: `Forwarded by ${hr.name} at the developer's request: ${text}` });
+    this.post({ channel, author: 'system', kind: 'status', text: `Forwarded to ${to.name}.` });
+    this.enqueue(to, `dm-${to.id}`, `[forwarded by ${hr.name} at the developer's request] ${text}`);
+    return { ok: true, persona: to.id };
+  }
+
   /** Tells the persona the developer's decision on its tool request, as a turn in the channel it asked from. */
   noteApproval(a: Approval): void {
     const persona = this.deps.personas.find((p) => p.id === a.persona);

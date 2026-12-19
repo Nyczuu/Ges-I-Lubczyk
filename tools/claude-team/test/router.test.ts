@@ -2376,3 +2376,34 @@ test('a stats store that cannot write never drops a turn, a delivery or a cap st
   assert.ok(s.log.list(CH).some((m) => m.text === 'Dropped a turn for Piotr: the ticket is stopped.'));
   assert.ok(!s.log.list(CH).some((m) => m.text.includes('could not finish')));
 });
+
+test('HR forwards a message into another persona\'s chat and wakes it', async () => {
+  const { router, log, calls } = setup(() => ({}));
+  const r = router.forwardMessage('hania', 'dm-hania', { persona: 'rafal', text: 'Research what Uncle Bob says about quality gates.' });
+  assert.deepEqual(r, { ok: true, persona: 'rafal' });
+  const fwd = log.list('dm-rafal').at(-1)!;
+  assert.equal(fwd.author, 'hania');
+  assert.equal(fwd.kind, 'text');
+  assert.equal(fwd.text, "Forwarded by Hania at the developer's request: Research what Uncle Bob says about quality gates.");
+  const status = log.list('dm-hania').at(-1)!;
+  assert.equal(status.author, 'system');
+  assert.equal(status.kind, 'status');
+  assert.equal(status.text, 'Forwarded to Rafał.');
+  await router.idle();
+  const turn = calls.find((c) => c.input.startsWith('[forwarded'));
+  assert.ok(turn, 'rafal got a turn');
+  assert.equal(turn.input, "[forwarded by Hania at the developer's request] Research what Uncle Bob says about quality gates.");
+});
+
+test('forwarding is HR-only, from its own channel, to another known persona', () => {
+  const { router, log } = setup(() => ({}));
+  const before = log.list('dm-rafal').length;
+  assert.equal((router.forwardMessage('bartek', 'dm-bartek', { persona: 'rafal', text: 'x' }) as { status: number }).status, 403);
+  assert.equal((router.forwardMessage('hania', 'dm-bartek', { persona: 'rafal', text: 'x' }) as { status: number }).status, 403);
+  assert.equal((router.forwardMessage('hania', 'gil-001', { persona: 'rafal', text: 'x' }) as { status: number }).status, 403);
+  assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'nobody', text: 'x' }) as { status: number }).status, 400);
+  assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'hania', text: 'x' }) as { status: number }).status, 400);
+  assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'rafal', text: '' }) as { status: number }).status, 400);
+  assert.equal((router.forwardMessage('hania', 'dm-hania', { persona: 'rafal', text: 'x'.repeat(4001) }) as { status: number }).status, 400);
+  assert.equal(log.list('dm-rafal').length, before);
+});
