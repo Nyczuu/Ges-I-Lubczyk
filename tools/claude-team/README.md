@@ -50,7 +50,7 @@ Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides 
 Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `sessions.json` (persona session ids),
 `memory/` (agreements and change logs), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
 turn), `feedback.json` (feedback sessions and their change cards), `scouting/` (`sessions.json`, `cards.json`, `skips.json`,
-`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `settings.json` (tuned team values),
+`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `training/` (`sessions.json` and `cards.json`), `settings.json` (tuned team values),
 `stats.json` (persona stats), `aie-cards.json` (AI Engineer cards), `gaps.json` and `gap-cards.json` (gap review), `scout-cache/` (fetched third-party clones;
 it stays at this path when `--state` moves the rest; `--scout-cache` moves it) and `run/` (generated MCP configs and prompt
 files). Persona definitions live in the repo under `personas/`.
@@ -221,7 +221,9 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
 - **Start one.** In a persona's profile, write what should change in the `feedback` field and press `start feedback
   session` (or `POST /api/feedback {"persona":"<id>","text":"..."}`, 1-1000 characters). This opens a channel `fb-<NNN>`
   (key `FB-<NNN>`) with Hania (HR), the persona and you, and wakes Hania with your text. A persona has at most one
-  open session, HR cannot be the subject, and the field needs an HR persona. While the session is open, the field
+  open session, HR cannot be the subject, and the field needs an HR persona. A feedback session cannot start while the
+  persona has a live training session (`<name> has training session TR-<NNN> live`): its card replaces Duties text and
+  could erase what training adds. While the session is open, the field
   links to it, and Hania may read the persona's direct and ticket channels to find a situation.
 - **SBI, two rounds.** Hania works in situation, behaviour, impact, not praise-criticism-praise: she asks you for one
   concrete situation, or offers one from the channel history, then asks the persona, who may push back in character.
@@ -313,6 +315,53 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
   fails to load otherwise, a hire is refused, and no approval is granted to it), so R&D (`tools: [WebSearch,
   WebFetch]`) can neither write, run a shell, nor read local files to send out through a URL. What it reads is
   untrusted and can only name candidates, which still go through the AI Engineer's review and your card.
+
+## Persona training
+
+Training grows an existing persona: a new function (something it now does, and when), with the skills and tools that
+function needs, under hard limits. Past the limits, or outside the persona's specialty, the answer is recruitment.
+
+- **Start one.** In a persona's profile, write what it should learn in `train` and press `start training`, or
+  `POST /api/training {"persona":"<id>","request":"..."}` (1-1000 characters). Hania can start one herself with
+  `start_training` from `dm-hania`. This opens `tr-<NNN>` (key `TR-<NNN>`). HR cannot be trained. A persona has at
+  most one live (`open` or `proposed`) training session, and none while it has an open feedback session (`<name> has
+  feedback session FB-<NNN> open`). Scouting can run alongside. While a session is live, the field links to it.
+- **Members.** Hania (HR) runs it and posts the card; Rafał (R&D) searches for skills when the function needs any;
+  Marta (AI Engineer) checks every skill (overlap and source review, as in scouting) and every new tool; the persona's
+  team lead (the `lead` of its team in `teams.yml`) judges fit. When the lead is already a member (Marta for Rafał),
+  she plays both parts. When the persona has no team, its team has no lead, or it leads its own team, there is no
+  separate lead and you judge fit by applying. The trained persona is not a member. Routing is as in scouting: your
+  messages go to Hania unless they answer an open question or start with `@<member-id>`; only HR addresses you. A
+  session stops at 30 persona turns.
+- **Fit.** The lead calls `record_fit` against the persona's `specialty`: `fits`, `sharpen` with a restated specialty
+  (it goes on the card), or `outside` (training cannot continue; Hania recommends recruitment). A later verdict
+  replaces the earlier one. Every persona has the tool; the backend accepts it only from the session's lead.
+- **Tools on the card.** Marta reviews each tool by its exact string with `review_tool` (`ok` or `reject`); a changed
+  pattern needs a new review. Every tool also passes the hiring check: no network tools, Bash only with a command
+  pattern, file tools only with repo-relative patterns, no refused git commands. `WebSearch` and `WebFetch` are never
+  granted, and a persona that reads the web (R&D) gets no tool at all (`<name> reads the web and gets no other tools`).
+- **Hard limits.** After the change: `Duties` at most 1500 characters, at most 10 `uses` entries, at most 3 tools
+  added by one training, at most 16 tools in total. Entries and tools already held do not count. A card past a limit is
+  refused with the limit and `recruit instead`, e.g. `uses would be 11 of 10; recruit instead`. Limits are checked
+  when Hania posts the card and again on apply, against the persona file as it is then.
+- **The card.** One card, decided as a whole: the function (up to 400 characters, added to `Duties` as its own
+  paragraph before the `Handoff contract:` paragraph, else at the end; existing text is never rewritten), the skills
+  (as on a scouting card), the new tools in a highlighted block with why and Marta's notes, the specialty (only after
+  `sharpen`), the fit line (`Fit: no separate team lead; applying confirms the function fits` without a lead), Hania's
+  extension-not-new-role line, and the usage after the change (`uses 7/10 · tools 9/16 (+2) · duties 1210/1500`). A
+  new card supersedes the pending one.
+- **Apply, drop.** `apply` writes the specialty, the `Duties` addition, the `uses` entries and the tools, in that
+  order, logs each in the profile's change log credited to `training TR-<NNN>`, and posts `<file> changed; commit
+  it.`; **commit the changed persona file**. If a step fails, earlier steps stay written and the card stays pending with
+  the failed step named. `drop` closes the session and touches nothing. To change a card, reply to Hania; her revised
+  card supersedes it. Install commands for skills are built as in scouting; the team never installs.
+- **Recruit instead.** Hania posts a recruit card (`recommend_recruit`: why, role, team, specialty) when the lead
+  judged the function outside the specialty or a limit said recruit instead. `recruit` asks Hania for candidates in
+  `dm-hania` (`make_candidates`); the offer is not linked to the training card. Interview them as usual. `dismiss`
+  closes it. With nothing to change, Hania closes the session (`No change: <reason>`) before posting a card.
+- **API.** `GET /api/training`, `GET /api/training/cards` (every card) or `?status=pending`,
+  `POST /api/training/cards/<id> {"action":"apply"|"drop"|"recruit"|"dismiss"}`. Pending cards show in Needs you and
+  in Team Health, and put the waiting dot on Hania's row.
 
 ## AI Engineer: memory and tuning (slice 5)
 
@@ -541,11 +590,12 @@ compact_focus:
 `Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
 subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona that holds either holds no other
-built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`; `open_ticket`
+built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`, `record_fit`; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
 `make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills`, `close_scouting`, `propose_gap`,
-`close_gap`, `read_directory`, `read_profile` and `forward_message` for HR,
-`search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review`,
+`close_gap`, `start_training`, `propose_training`, `recommend_recruit`, `close_training`, `read_directory`, `read_profile`
+and `forward_message` for HR,
+`search_marketplaces`, `search_github` and `search_marketplace_repos` for R&D, `fetch_source`, `record_review`, `review_tool`,
 `list_skills`, `read_stats`, `list_agreements`, `propose_memory` and `propose_tuning` for the AI Engineer) are added by role. Hania can also write this file for you; see Hiring through HR.
 
 Restart the server to pick it up; the persona gets a `dm-<id>` channel.

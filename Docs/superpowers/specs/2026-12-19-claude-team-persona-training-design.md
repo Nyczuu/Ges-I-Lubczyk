@@ -1,7 +1,9 @@
 # Claude team: persona training — design
 
 **Date:** 2026-12-19
-**Status:** APPROVED, NOT YET IMPLEMENTED — plan in `Docs/superpowers/plans/2026-12-19-claude-team-persona-training.md`.
+**Status:** SHIPPED AS DESIGNED — see `tools/claude-team/src/team/training-desk.ts`, `src/training/` (limits and card
+validation), `src/state/training.ts` and `ui/src/components/TrainingCard.tsx`; plan in
+`Docs/superpowers/plans/2026-12-19-claude-team-persona-training.md`.
 
 ## Problem
 
@@ -158,6 +160,16 @@ Commit the changed persona file, as after feedback, scouting and hiring.
   for Rafał, Hania judging for another HR persona.
 - **Tool review binding.** `review_tool` is keyed by the exact tool string within the session. A card tool must match
   a reviewed `ok` string exactly; a changed pattern needs a new review.
+
+## Changes made while building
+
+- A refusal for a fourth tool comes from the hard limit (`tools added would be 4 of 3; recruit instead`), not from a
+  shape rule on the list, so it says `recruit instead` like every other limit.
+- Apply skips the `Duties` addition when the file already holds it, so a retry after a later step failed does not add
+  it twice.
+- Rewriting the `tools: [...]` line re-quotes every entry the way hiring writes it (bare words plain, anything else
+  double-quoted); the quoting helper is now shared with hiring.
+- A recruited recruit card also posts `Recruiting instead: <hr> posts candidates in dm-<hr>.` in the training channel.
 
 ## Rejected alternatives
 
