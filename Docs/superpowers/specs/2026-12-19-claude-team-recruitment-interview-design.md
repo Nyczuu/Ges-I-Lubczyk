@@ -1,7 +1,7 @@
 # Claude team: recruitment interview — design
 
 **Date:** 2026-12-19
-**Status:** PROPOSED — waiting for the developer's approval.
+**Status:** APPROVED, NOT YET IMPLEMENTED — approved 2026-12-19; implementation plan next.
 
 ## Problem
 
