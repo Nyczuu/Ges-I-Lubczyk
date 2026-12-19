@@ -521,6 +521,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, aieCards: { ...s.aieCards, [e.card.id]: e.card } };
     case 'interview':
       return { ...s, interviews: { ...s.interviews, [e.recruitment.id]: e.recruitment } };
+    case 'training': // held in state by the UI task
+      return s;
     case 'gap':
       return { ...s, gapCards: { ...s.gapCards, [e.card.id]: e.card } };
     // The bare `org` event only says the data changed; the fetched view (carried by the same action type) replaces it.
