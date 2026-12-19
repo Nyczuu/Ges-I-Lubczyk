@@ -11,7 +11,7 @@ const KEYS = new Set<string>([...REQUIRED, ...OPTIONAL]);
 
 export interface CardContext {
   persona: Persona;
-  session: ScoutingSession;
+  session: Pick<ScoutingSession, 'includeSkipped' | 'aie'>;
   installed: SkillEntry[];
   catalog: MarketplacePlugin[];
   /** Every marketplace name registered on this machine (`known_marketplaces.json` keys). */
