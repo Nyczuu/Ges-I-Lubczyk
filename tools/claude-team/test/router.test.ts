@@ -2659,3 +2659,20 @@ test('a failed turn that reports a cost still records it; one without a cost rec
   assert.equal(stats.get('bartek').costed, 1);
   assert.equal(stats.get('bartek').costUsd, 0.2);
 });
+
+// ---- persona training ----
+
+test('a training channel turn carries the training protocol; developer messages reach HR', async () => {
+  const s = setup(() => ({}));
+  const session = s.router.startTraining({ persona: 'bartek', request: 'Bartek should review pull requests.' });
+  await s.router.idle();
+  assert.equal(session.id, 'tr-001');
+  assert.ok(promptOf(s.calls[0]!).includes('## Training\n'));
+  assert.ok(!promptOf(s.calls[0]!).includes('## Ticket protocol'));
+  assert.equal(s.router.send('tr-001', 'Keep it small.').to, 'hania');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(s.router.trainingSession('tr-001')!.turnsUsed, 2);
+  assert.ok(s.router.canRead('hania', 'tr-001'));
+  assert.ok(!s.router.canRead('ola', 'tr-001'));
+});

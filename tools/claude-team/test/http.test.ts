@@ -1614,3 +1614,57 @@ test('GET /api/health with another window is 400', async () => {
     assert.equal(((await r.json()) as { error: string }).error, 'window must be 7d, 30d or all');
   } finally { await t.close(); }
 });
+
+// ---- persona training ----
+
+test('training API starts, lists and decides', async () => {
+  const t = await setupTeam(undefined, { teams: 'teams:\n  - id: qa\n    name: Quality\n' });
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/training')).json(), []);
+    for (const body of [{ persona: 'bartek', request: '' }, { persona: 'bartek', request: 'x'.repeat(1001) }, { persona: 'bartek' }, { request: 'x' }]) {
+      assert.equal((await t.call('POST', '/api/training', body)).status, 400, JSON.stringify(body).slice(0, 60));
+    }
+    assert.equal((await t.call('POST', '/api/training', { persona: 'nobody', request: 'x' })).status, 404);
+    assert.equal((await t.call('POST', '/api/training', { persona: 'hania', request: 'x' })).status, 400);
+    const ok = await t.call('POST', '/api/training', { persona: 'bartek', request: 'Review pull requests.' });
+    assert.equal(ok.status, 201);
+    assert.equal(((await ok.json()) as { id: string }).id, 'tr-001');
+    assert.equal((await t.call('POST', '/api/training', { persona: 'bartek', request: 'again' })).status, 409);
+    assert.deepEqual(((await (await t.call('GET', '/api/training')).json()) as { id: string }[]).map((x) => x.id), ['tr-001']);
+    assert.equal((await t.call('POST', '/api/channels/tr-001/messages', { text: 'small please' })).status, 202);
+    assert.equal((await t.call('GET', '/api/channels/tr-999/messages')).status, 404);
+    assert.equal((await t.call('GET', '/api/training/cards?status=all')).status, 400);
+    assert.deepEqual(await (await t.call('GET', '/api/training/cards')).json(), []);
+
+    const post = (persona: string, route: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/training/${route}`, { persona, channel: 'tr-001', ...body });
+    assert.equal((await t.call('POST', '/internal/messages', { persona: 'rafal', channel: 'tr-001', message: { type: 'status', text: 'here' } })).status, 201);
+    // No team lead in this teams.yml: the developer judges fit, nobody records it.
+    assert.equal((await post('bartek', 'fit', { verdict: 'fits', reason: 'r' })).status, 403);
+    assert.equal((await post('rafal', 'tool-review', { tool: 'Bash(npm test:*)', verdict: 'ok', notes: 'n' })).status, 403);
+    assert.equal((await post('marta', 'tool-review', { tool: 'Bash(npm test:*)', verdict: 'ok', notes: 'n' })).status, 200);
+    assert.equal((await post('hania', 'card', { card: { duties: 'x' } })).status, 400);
+    const card = await post('hania', 'card', { card: { duties: 'Reviews pull requests.', extension: 'still a developer' } });
+    assert.equal(card.status, 201);
+    const id = ((await card.json()) as { card: { id: string } }).card.id;
+    assert.equal((await post('hania', 'close', { reason: 'r' })).status, 403);
+    assert.deepEqual(((await (await t.call('GET', '/api/training/cards?status=pending')).json()) as { id: string }[]).map((c) => c.id), [id]);
+    assert.equal((await t.call('POST', `/api/training/cards/${id}`, { action: 'nope' })).status, 400);
+    assert.equal((await t.call('POST', `/api/training/cards/${id}`, { action: 'recruit' })).status, 409);
+    assert.equal((await t.call('POST', '/api/training/cards/unknown', { action: 'drop' })).status, 404);
+    const dropped = await t.call('POST', `/api/training/cards/${id}`, { action: 'drop' });
+    assert.equal(dropped.status, 200);
+    assert.equal(((await dropped.json()) as { status: string }).status, 'dropped');
+  } finally { await t.close(); }
+});
+
+test('internal training start is HR-only from its own channel', async () => {
+  const t = await setupTeam();
+  try {
+    const start = (persona: string, channel: string) => t.call('POST', '/internal/training/start', { persona, channel, subject: 'bartek', request: 'Review PRs.' });
+    assert.equal((await start('bartek', 'dm-bartek')).status, 403);
+    const ok = await start('hania', 'dm-hania');
+    assert.equal(ok.status, 201);
+    assert.equal(((await ok.json()) as { key: string }).key, 'TR-001');
+    assert.equal((await t.call('POST', '/internal/training/recruit', { persona: 'hania', channel: 'tr-001', card: { reason: 'r', role: 'R', team: 'nope' } })).status, 400);
+  } finally { await t.close(); }
+});

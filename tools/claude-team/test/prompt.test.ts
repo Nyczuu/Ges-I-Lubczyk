@@ -290,3 +290,35 @@ test('roster line shows team name and specialty when present', () => {
   assert.ok(roster({ team: 'engineering' }).includes('- bartek: Bartek, Developer, Engineering\n'));
   assert.ok(roster({}).includes('- bartek: Bartek, Developer\n'));
 });
+
+const trTeam = personas.map((x) => (x.id === 'bartek' ? { ...x, specialty: 'backend .NET code' } : x));
+const trCtx = {
+  training: {
+    id: 'tr-001', key: 'TR-001', persona: 'bartek', request: 'Review pull requests.', origin: 'developer' as const,
+    hr: 'hania', rnd: 'rafal', aie: 'marta', lead: 'tomek', toolReviews: [], status: 'open' as const, turnsUsed: 0, at: '2026-12-19T10:00:00.000Z',
+  },
+  digest: '- none',
+  team: trTeam,
+};
+
+test('the lead gets record_fit against the subject\'s specialty in a training session', () => {
+  const prompt = buildSystemPrompt(persona('tomek'), [], trCtx);
+  assert.ok(prompt.includes('## Training\n'));
+  assert.ok(prompt.includes('record_fit'));
+  assert.ok(prompt.includes('"backend .NET code"'));
+  assert.ok(prompt.includes('Members of TR-001: hania, rafal, marta, tomek'));
+  assert.ok(!prompt.includes('## Ticket protocol'));
+});
+
+test('HR gets the training protocol with the limits; R&D and the AI Engineer get theirs', () => {
+  const hr = buildSystemPrompt(persona('hania'), [], trCtx);
+  for (const s of ['propose_training', 'recommend_recruit', 'close_training', 'Tomek', '1500', 'recruit instead']) assert.ok(hr.includes(s), s);
+  assert.ok(buildSystemPrompt(persona('marta'), [], trCtx).includes('review_tool'));
+  assert.ok(buildSystemPrompt(persona('rafal'), [], trCtx).includes('search_marketplaces'));
+  assert.ok(!buildSystemPrompt(persona('ola'), [], trCtx).includes('## Training'));
+});
+
+test('with no lead, HR is told the developer judges fit', () => {
+  const hr = buildSystemPrompt(persona('hania'), [], { ...trCtx, training: { ...trCtx.training, persona: 'tomek', lead: undefined } });
+  assert.ok(hr.includes('the developer judges'));
+});

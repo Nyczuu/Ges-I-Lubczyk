@@ -41,9 +41,10 @@ import {
   ScoutingDesk, type CardResult, type FetchResult, type GithubResult, type MarketplaceResult, type RepoListResult, type ReviewResult,
   type ScoutingCloseResult, type StartScoutingResult,
 } from './team/scouting-desk.ts';
+import { TrainingDesk, type StartTrainingResult, type TrainingCardResult, type TrainingSessionResult } from './team/training-desk.ts';
 import { BadRequest, Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type {
-  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, Recruitment, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket,
+  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, Recruitment, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket, TrainingCard, TrainingSession,
 } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -117,6 +118,7 @@ export class Router {
   private desk: TicketDesk;
   private feedbackDesk: FeedbackDesk;
   private scoutingDesk: ScoutingDesk;
+  private trainingDesk: TrainingDesk;
   private aieDesk: AieDesk;
   private gapDesk: GapDesk;
   private interviewDesk: InterviewDesk;
@@ -133,6 +135,7 @@ export class Router {
     this.desk = new TicketDesk(host);
     this.feedbackDesk = new FeedbackDesk(host);
     this.scoutingDesk = new ScoutingDesk(host);
+    this.trainingDesk = new TrainingDesk(host);
     this.aieDesk = new AieDesk(host);
     this.interviewDesk = new InterviewDesk(host, {
       busy: (draft) => (this.personaInFlight.get(draft) ?? 0) > 0,
@@ -160,6 +163,11 @@ export class Router {
       if (!session) throw new Error(`unknown channel: ${channel}`);
       return this.scoutingDesk.developerMessage(session, text, replyTo);
     }
+    if (channel.startsWith('tr-')) {
+      const session = this.trainingDesk.session(channel);
+      if (!session) throw new Error(`unknown channel: ${channel}`);
+      return this.trainingDesk.developerMessage(session, text, replyTo);
+    }
     if (!channel.startsWith('dm-')) {
       const ticket = this.deps.tickets.get(channel);
       if (!ticket) throw new Error(`unknown channel: ${channel}`);
@@ -175,6 +183,7 @@ export class Router {
   postTeam(author: string, channel: string, input: unknown): PostTeamResult {
     if (channel.startsWith('fb-')) return this.feedbackDesk.postFeedback(author, channel, input);
     if (channel.startsWith('sc-')) return this.scoutingDesk.postTeam(author, channel, input);
+    if (channel.startsWith('tr-')) return this.trainingDesk.postTeam(author, channel, input);
     return this.desk.postTeam(author, channel, input);
   }
 
@@ -220,7 +229,64 @@ export class Router {
   canRead(persona: string, channel: string): boolean {
     if (channel === `dm-${persona}`) return true;
     if (this.deps.tickets.get(channel)?.members.includes(persona)) return true;
-    return this.feedbackDesk.canRead(persona, channel) || this.scoutingDesk.canRead(persona, channel);
+    return this.feedbackDesk.canRead(persona, channel) || this.scoutingDesk.canRead(persona, channel) || this.trainingDesk.canRead(persona, channel);
+  }
+
+  /** The developer's training for one persona. Throws `BadRequest`, `NotFound` or `Conflict`. */
+  startTraining(o: { persona: string; request: string }): TrainingSession {
+    return this.trainingDesk.start({ ...o, origin: 'developer' });
+  }
+
+  /** HR's start_training, from its own channel. */
+  startTrainingFrom(persona: string, channel: string, input: { persona?: unknown; request?: unknown }): StartTrainingResult {
+    return this.trainingDesk.startFromHr(persona, channel, input);
+  }
+
+  trainingSessions(): TrainingSession[] {
+    return this.trainingDesk.sessions();
+  }
+
+  trainingSession(id: string): TrainingSession | undefined {
+    return this.trainingDesk.session(id);
+  }
+
+  /** Every training and recruit card, decided and superseded ones included. */
+  trainingCards(): TrainingCard[] {
+    return this.trainingDesk.cards();
+  }
+
+  pendingTrainingCards(): TrainingCard[] {
+    return this.trainingDesk.pendingCards();
+  }
+
+  /** The developer's choice on a training or recruit card; throws `NotFound`, `Conflict`, `UnsupportedLayout` or a step-named error. */
+  decideTraining(cardId: string, action: 'apply' | 'drop' | 'recruit' | 'dismiss'): TrainingCard {
+    return this.trainingDesk.decide(cardId, action);
+  }
+
+  /** HR's propose_training. */
+  proposeTraining(persona: string, channel: string, input: unknown): TrainingCardResult {
+    return this.trainingDesk.proposeTraining(persona, channel, input);
+  }
+
+  /** HR's recommend_recruit. */
+  recommendRecruit(persona: string, channel: string, input: unknown): TrainingCardResult {
+    return this.trainingDesk.recommendRecruit(persona, channel, input);
+  }
+
+  /** HR's close_training. */
+  closeTraining(persona: string, channel: string, reason: unknown): TrainingSessionResult {
+    return this.trainingDesk.close(persona, channel, reason);
+  }
+
+  /** The team lead's record_fit. */
+  recordFit(persona: string, channel: string, input: unknown): TrainingSessionResult {
+    return this.trainingDesk.recordFit(persona, channel, input);
+  }
+
+  /** The AI Engineer's review_tool. */
+  reviewTool(persona: string, channel: string, input: unknown): TrainingSessionResult {
+    return this.trainingDesk.reviewTool(persona, channel, input);
   }
 
   /** The developer's skill scouting for 1-6 personas. Throws `BadRequest`, `NotFound` or `Conflict` (HR, R&D or AI Engineer missing). */
@@ -700,14 +766,16 @@ export class Router {
     const ticket = channel.startsWith('dm-') ? undefined : d.tickets.get(channel);
     const session = channel.startsWith('fb-') ? this.feedbackDesk.session(channel) : undefined;
     const scouting = channel.startsWith('sc-') ? this.scoutingDesk.session(channel) : undefined;
+    const training = channel.startsWith('tr-') ? this.trainingDesk.session(channel) : undefined;
     // A recruitment candidate: not a persona yet, so no team tools, stats, agreements or digest.
     const iv = channel.startsWith('iv-') ? this.interviewDesk.session(channel) : undefined;
     if (iv && !this.interviewDesk.admit(iv.id, persona.id)) return;
     if (ticket && !this.desk.admit(persona, ticket.id)) return;
     if (session && !this.feedbackDesk.admit(persona, session.id)) return;
     if (scouting && !this.scoutingDesk.admit(persona, scouting.id)) return;
+    if (training && !this.trainingDesk.admit(persona, training.id)) return;
     // Ticket and session channels keep a transcript: activity lines, and the final reply as activity.
-    const team = ticket !== undefined || session !== undefined || scouting !== undefined;
+    const team = ticket !== undefined || session !== undefined || scouting !== undefined || training !== undefined;
     const cwd = ticket?.worktree ?? d.repoRoot;
     if (ticket?.worktree && !fs.existsSync(cwd)) {
       this.post({
@@ -729,7 +797,7 @@ export class Router {
       : [];
     fs.writeFileSync(promptFile, iv
       ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams })
-      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
+      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, training, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
     let mcpConfigFile: string;
     if (iv) {
       mcpConfigFile = path.join(d.runDir, `${persona.id}-${channel}.mcp.json`);
@@ -746,6 +814,7 @@ export class Router {
       if (ticket) this.desk.countTurn(ticket.id);
       if (session) this.feedbackDesk.countTurn(session.id);
       if (scouting) this.scoutingDesk.countTurn(scouting.id);
+      if (training) this.trainingDesk.countTurn(training.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,
