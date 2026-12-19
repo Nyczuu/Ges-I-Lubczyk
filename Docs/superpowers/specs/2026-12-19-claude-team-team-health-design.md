@@ -1,7 +1,7 @@
 # Claude team: Team Health view — design
 
 **Date:** 2026-12-19
-**Status:** PROPOSED — written after a three-perspective brainstorm (HR lead, AI lead, developer advocate); awaiting the developer's approval.
+**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-19; plan: `Docs/superpowers/plans/2026-12-19-claude-team-team-health.md`.
 
 ## Problem
 
@@ -89,7 +89,7 @@ last under "no team". Columns:
 | tuned | latest `Change` for the persona (`changes.list(persona)`), as age | same |
 
 **The flag `!`.** A value is flagged when it is at least twice the median of all personas with at least one turn
-in the window, and at least 3. It applies to compact, reask, capstop and $/turn. No flag when fewer than three
+in the window, and, for the counts (compact, reask, capstop), at least 3; $/turn has no floor of its own. No flag when fewer than three
 personas have turns in the window (the median means nothing then). A median of 0 is intended to flag a value
 of 3 or more: three re-asks where everyone else has none is the signal this view exists for.
 
