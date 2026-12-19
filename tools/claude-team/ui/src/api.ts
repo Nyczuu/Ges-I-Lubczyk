@@ -1,4 +1,4 @@
-import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
 import type { OrgView } from '../../src/team/gap-desk.ts';
 import type { PersonaView } from './state.ts';
 
@@ -41,8 +41,9 @@ export const api = {
   /** The persona's change log, newest first. */
   changes: (id: string) => call<Change[]>('GET', `/api/personas/${enc(id)}/changes`),
   messages: (channel: string) => call<Message[]>('GET', `/api/channels/${enc(channel)}/messages`),
-  send: (channel: string, text: string, replyTo?: string) =>
-    call<Message>('POST', `/api/channels/${enc(channel)}/messages`, replyTo ? { text, replyTo } : { text }),
+  /** `candidate` is required in a recruitment channel (`iv-NNN`): the tab the message goes to. */
+  send: (channel: string, text: string, replyTo?: string, candidate?: string) =>
+    call<Message>('POST', `/api/channels/${enc(channel)}/messages`, { text, ...(replyTo ? { replyTo } : {}), ...(candidate ? { candidate } : {}) }),
   tickets: () => call<Ticket[]>('GET', '/api/tickets'),
   questions: () => call<Message[]>('GET', '/api/questions?status=open'),
   /** Stops a ticket or continues a stopped one (answering its cap card, if open); 409 when that does not fit its status. */
@@ -55,8 +56,15 @@ export const api = {
   decideApproval: (id: string, decision: 'approved' | 'denied') =>
     call<Approval>('POST', `/api/approvals/${enc(id)}`, { decision }),
   offers: () => call<OfferGroup[]>('GET', '/api/offers?status=pending'),
-  /** Hires one candidate of a group; the WS `persona` and `offer` events update state. */
-  hire: (groupId: string, draftId: string) => call<PersonaView>('POST', `/api/offers/${enc(groupId)}`, { action: 'hire', candidate: draftId }),
+  /** Opens (or returns) the recruitment interview for an offer group. */
+  startInterview: (groupId: string) => call<Recruitment>('POST', `/api/offers/${enc(groupId)}`, { action: 'interview' }),
+  /** Every recruitment interview, closed ones included. */
+  interviews: () => call<Recruitment[]>('GET', '/api/interviews'),
+  /** Rejects one candidate; the WS `interview` event updates state. 409 when it is not open or still answering. */
+  rejectCandidate: (id: string, candidate: string, reason?: string) =>
+    call<Recruitment>('POST', `/api/interviews/${enc(id)}`, { action: 'reject', candidate, ...(reason ? { reason } : {}) }),
+  /** Hires one candidate from its interview; the WS `persona`, `offer` and `interview` events update state. */
+  hireCandidate: (id: string, candidate: string) => call<PersonaView>('POST', `/api/interviews/${enc(id)}`, { action: 'hire', candidate }),
   discardOffer: (groupId: string) => call<OfferGroup>('POST', `/api/offers/${enc(groupId)}`, { action: 'discard' }),
   feedback: () => call<FeedbackSession[]>('GET', '/api/feedback'),
   /** Change cards waiting on the developer. */

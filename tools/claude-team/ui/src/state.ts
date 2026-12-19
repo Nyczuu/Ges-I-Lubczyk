@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { AieCard, Agreement, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Recruitment, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -30,6 +30,8 @@ export interface UiState {
   approvals: Record<string, Approval>;
   /** Every candidate group the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
   offers: Record<string, OfferGroup>;
+  /** Every recruitment interview (`iv-NNN`), by id, closed ones included. */
+  interviews: Record<string, Recruitment>;
   /** Every feedback session the UI has seen, by channel id (`fb-001`). */
   feedback: Record<string, FeedbackSession>;
   /** Every change card the UI has seen, by id; pending ones are listed in Needs you, decided ones keep their card's outcome. */
@@ -71,7 +73,7 @@ export type UiAction =
   | TeamEvent
   | {
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
-    tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
+    tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; interviews?: Recruitment[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
     scouting?: ScoutingSession[]; cards?: SuggestionCard[];
     aieCards?: AieCard[]; gapCards?: GapCard[]; gaps?: GapRecord[]; settings?: TeamSettings; defaults?: TeamSettings; stats?: PersonaStatsRecord[];
     /** Retired and promoted agreements (the rest of `status=all`): a merge card shows the rules it merged. */
@@ -88,13 +90,34 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, interviews: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
 
 /** Timeline shows typed messages only; transcript adds tool activity. */
 const TIMELINE: ReadonlySet<Message['kind']> = new Set(['team', 'text', 'system', 'status', 'approval']);
+
+/** A recruitment tab's thread: its candidate's messages plus recruitment-wide lines (no `candidate`). */
+export function tabMessages(list: Message[], draft: string): Message[] {
+  return list.filter((m) => m.candidate === undefined || m.candidate === draft);
+}
+
+/** The next open candidate after `after`, in tab order and wrapping around; never `after` itself. */
+export function nextOpenTab(r: Recruitment, after: string): string | undefined {
+  const i = r.candidates.findIndex((c) => c.draft === after);
+  const n = r.candidates.length;
+  for (let k = 1; k < n; k++) {
+    const c = r.candidates[(i + k + n) % n]!;
+    if (c.status === 'open' && c.draft !== after) return c.draft;
+  }
+  return undefined;
+}
+
+/** The recruitment that interviews an offer group, as its first or a later (revised) group. */
+export function recruitmentFor(s: UiState, groupId: string): Recruitment | undefined {
+  return Object.values(s.interviews).find((r) => r.groups.includes(groupId));
+}
 
 export function feedMode(s: UiState, channel: string): FeedMode {
   return s.feed[channel] ?? 'timeline';
@@ -430,6 +453,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
         agreements: { ...s.agreements, ...byId(e.inactive ?? []), ...byId(e.accepted), ...byId(e.pending) },
         approvals: withPending(s.approvals, e.approvals ?? []),
         offers: withPendingOffers(s.offers, e.offers ?? []),
+        interviews: { ...s.interviews, ...byId(e.interviews ?? []) },
         feedback: { ...s.feedback, ...byId(e.feedback ?? []) },
         proposals: withPendingProposals(s.proposals, e.proposals ?? []),
         scouting: { ...s.scouting, ...byId(e.scouting ?? []) },
@@ -496,7 +520,7 @@ export function reduce(s: UiState, e: UiAction): UiState {
     case 'aie':
       return { ...s, aieCards: { ...s.aieCards, [e.card.id]: e.card } };
     case 'interview':
-      return s;
+      return { ...s, interviews: { ...s.interviews, [e.recruitment.id]: e.recruitment } };
     case 'gap':
       return { ...s, gapCards: { ...s.gapCards, [e.card.id]: e.card } };
     // The bare `org` event only says the data changed; the fetched view (carried by the same action type) replaces it.
