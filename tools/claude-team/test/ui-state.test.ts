@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { aieItemOutcome, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { aieItemOutcome, boardPeople, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { AieCard, Agreement, Approval, GapCard, GapRecord, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 import type { OrgView } from '../src/team/gap-desk.ts';
 
@@ -842,4 +842,16 @@ test('the org chart links only reviewed gaps to HR, mutes chart-only flags and l
   assert.ok(src.includes('<span class="gapb note mono">{gap.detail}</span>'));
   assert.ok(src.includes("org.gaps.filter((g) => g.status !== 'dismissed' && g.status !== 'resolved')"));
   assert.ok(!src.includes('dangerouslySetInnerHTML'));
+});
+
+test('board people are only personas on some ticket, in persona order', () => {
+  const s: UiState = { ...initialState(), personas: [persona('ada', 'Ada'), persona('bartek', 'Bartek'), persona('hania', 'Hania'), persona('kasia', 'Kasia')],
+    tickets: { t1: ticket({ id: 't1', members: ['kasia', 'ada'] }) } };
+  assert.deepEqual(boardPeople(s).map((p) => p.id), ['ada', 'kasia']);
+});
+
+test('a persona whose only ticket is stopped still has a chip', () => {
+  const s: UiState = { ...initialState(), personas: [persona('ada', 'Ada'), persona('hania', 'Hania')],
+    tickets: { t1: ticket({ id: 't1', members: ['ada'], status: 'stopped' }) } };
+  assert.deepEqual(boardPeople(s).map((p) => p.id), ['ada']);
 });

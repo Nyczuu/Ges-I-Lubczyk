@@ -549,3 +549,9 @@ export function formatDuration(ms: number): string {
   if (m > 0) return `${m}m ${total % 60}s`;
   return `${total}s`;
 }
+
+/** Personas on at least one ticket, whatever its status, in persona order: the board's person chips. */
+export function boardPeople(s: Pick<UiState, 'personas' | 'tickets'>): PersonaView[] {
+  const on = new Set(Object.values(s.tickets).flatMap((t) => t.members));
+  return s.personas.filter((p) => on.has(p.id));
+}
