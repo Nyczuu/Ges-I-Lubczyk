@@ -133,13 +133,15 @@ key is `<PREFIX>-<NNN>`, one more than the highest number among `Docs/Specs` fol
 
 ## Board, run details and profile editing (slice 3)
 
-Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` within a second, while not typing in a field.
+Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g`, then the letter within a second, while not typing in a field.
 
 - **Board.** One column per stage: `spec`, `refine`, `plan`, `build`, `review`, `draft pr`. The stage is **derived**, not
   stored, from the first matching rule: the ticket has a PR -> `draft pr`; else, if the gate is approved: the newest
   handoff goes to QA -> `review`, the Developer has declared files -> `build`, otherwise `plan`; else, if the ticket is
   `ready-for-gate` or the newest handoff goes to the TechLead or Architect -> `refine`; else `spec`. When a persona hands
   work back in an unusual order, the card moves backwards. Card progress is the stage position out of 6, not turns used.
+  The person chips list only personas who are members of some ticket (any status), so HR and AI personas, who never
+  work tickets, get no always-empty chip; their work is in the health view.
   The `waits on me` filter shows only tickets that wait on you (an open question, gate, cap or overlap card, or a pending tool approval); stopped and held tickets are
   flagged on the card whether or not they wait.
 - **Run details.** For a ticket key, the UI lists the harness runs recorded for it: a units table and an agents table (`in` is input
@@ -363,7 +365,10 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
   similarity of 0.6 or more over the words of 3+ letters, both having at least 3 such words). Questions before the
   first compaction never count; direct-channel questions are not tracked. Per persona and channel the history keeps up
   to 50 question texts from before the last compaction and 50 since it. A `stats.json` that does not parse is moved
-  aside to `stats.json.corrupt-<ms>` and stats start empty; stats failures never stop a turn.
+  aside to `stats.json.corrupt-<ms>` and stats start empty; stats failures never stop a turn. Each persona also has
+  all-time `costed` (turns whose result reported a cost) and `costUsd` (turns and compactions), one dated row per local
+  day (kept 60 days, so 30d can compare with the 30 days before; never backfilled) with the same counters, and its last 5 re-asked ticket questions with the
+  ticket key.
 - **Compaction.** After a turn whose context reaches `compactAt` of `--context-window`, the backend sends
   `/compact Keep: <keep>. Drop: <drop>.` (the persona's `compact_focus`) into the same session, and the channel says
   `Compacted <name>'s context at <n>%.` Verified 2026-12-17: `/compact <instructions>` works under `claude -p
@@ -468,6 +473,28 @@ Switch views with `g b` (board) and `g i` (inbox): press `g`, then `b` or `i` wi
 - **Roles in the list.** The channel list shows each persona's role in small text under the name; in the team view the
   line reads `role · specialty` when a specialty is set.
 - **The backend never commits.** Commit `teams.yml` and any persona file a hire or a retrain changed.
+
+## Team health
+
+The health view (rail icon between board and team, `g h`) shows what the HR and AI side of the team needs from you and
+how well each persona is tuned. Its data comes from `GET /api/health?window=7d|30d|all` (default `7d`).
+
+- **Needs you.** Every pending AI Engineer card, suggestion card, gap card, candidate group and feedback change card,
+  newest first, with the persona it is about. The inbox still lists them too.
+- **Table.** One row per persona, grouped by team in `teams.yml` order (unknown or missing team last, as "no team"),
+  each team header with its lead and open gap kinds. Columns: model/effort, turns with a per-day sparkline, `$/turn`,
+  compactions, re-asks, cap stops (ticket cap and `turnsPerTask` together), accepted agreements and when the persona was
+  last changed. `--` means no turns in the window. `all` reads the all-time counters and shows no sparkline.
+- **Cost.** Every persona turn's cost is recorded from the CLI's result (`total_cost_usd`), failed turns included; a
+  compaction adds its cost to the turn without counting as another turn. `$/turn` divides by the turns that reported a
+  cost. Turns from before this was recorded have no cost.
+- **Flags.** A value turns red with `!` when it is at least twice the median of the personas with turns in the window
+  and, for the counts, at least 3; `$/turn` needs a median above 0. No flags while fewer than three personas have turns.
+- **Keys.** `j`/`k` move, `enter` expands a row (flagged values against the median, last re-asked questions, near-
+  duplicate agreements, last changes, cost), `1`/`2`/`3` pick 7d / 30d / all, `o` opens the card's chat scrolled to the
+  card (or the persona's chat), `p` opens the profile, `a`/`s` apply or skip an AI Engineer card that has one pending
+  item (more items: open the card), `r` sends the AI Engineer `Review @<id>: memory (agreements) and tuning (stats in
+  Team Health).` and wakes her turn.
 
 ## Limits
 

@@ -5,6 +5,8 @@ import type { CapAction } from './TeamMessage.tsx';
 
 interface Props {
   ticket: Ticket;
+  /** A persona is working in this ticket's channel. */
+  working: boolean;
   /** Every ticket, to name the one this ticket is held by. */
   tickets: Record<string, Ticket>;
   mode: FeedMode;
@@ -37,7 +39,7 @@ function PrLink({ url }: { url: string }) {
   return <a class="mono" href={url} rel="noreferrer" target="_blank">{url}</a>;
 }
 
-export function TicketHeader({ ticket, tickets, mode, onToggle, onCap, runs, onRuns }: Props) {
+export function TicketHeader({ ticket, tickets, working, mode, onToggle, onCap, runs, onRuns }: Props) {
   return (
     <header class="hd">
       <h1 class="mono key">{ticket.key.toLowerCase()}</h1>
@@ -46,7 +48,7 @@ export function TicketHeader({ ticket, tickets, mode, onToggle, onCap, runs, onR
       {ticket.gate === 'approved' ? <span class="mono">gate approved</span> : ticket.status === 'ready-for-gate' && <span class="mono">gate waiting</span>}
       {ticket.heldBy && <span class="mono">held by {tickets[ticket.heldBy]?.key ?? ticket.heldBy}</span>}
       {ticket.pr && <PrLink url={ticket.pr} />}
-      <span class="mono end">{ticket.status} · turns {ticket.turnsUsed}/{ticket.turnCap}</span>
+      <span class="mono end live">{working && <span class="st busy" aria-hidden="true" />}{working ? 'working · ' : ''}{ticket.status} · turns {ticket.turnsUsed}/{ticket.turnCap}</span>
       {runs > 0 && <button type="button" class="b sm g" onClick={onRuns}>runs {runs}</button>}
       <div class="toggle" role="group" aria-label="ticket">
         {ticket.status === 'stopped'

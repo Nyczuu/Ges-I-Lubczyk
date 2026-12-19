@@ -87,7 +87,7 @@ export function ChannelList(props: Props) {
                     aria-label={`${t.key}, ${t.title}${waits ? ', waiting on you' : ''}${isUnread ? ', unread' : ''}`}
                     onClick={() => onSelectTicket(t)}
                   >
-                    <span class={`st${waits ? ' busy' : ' none'}`} aria-hidden="true" />
+                    <span class={`st${waits ? ' wait' : ' none'}`} aria-hidden="true" />
                     <span class="mono key">{t.key.toLowerCase()}</span>
                     <span class="ttl">{t.title}</span>
                     {isUnread && <span class="u" aria-hidden="true" />}
@@ -113,7 +113,7 @@ export function ChannelList(props: Props) {
                     aria-label={`${x.key}, feedback about ${nameOf(x.persona)}, ${x.status}${isUnread ? ', unread' : ''}`}
                     onClick={() => onSelectSession(x)}
                   >
-                    <span class={`st${x.status === 'proposed' ? ' busy' : ' none'}`} aria-hidden="true" />
+                    <span class={`st${x.status === 'proposed' ? ' wait' : ' none'}`} aria-hidden="true" />
                     <span class="ttl">{x.key} · {nameOf(x.persona)}</span>
                     <span class="st-word mono">{x.status}</span>
                     {isUnread && <span class="u" aria-hidden="true" />}
@@ -140,7 +140,7 @@ export function ChannelList(props: Props) {
                     aria-label={`${x.key}, scouting for ${names}, ${x.status}${isUnread ? ', unread' : ''}`}
                     onClick={() => onSelectScouting(x)}
                   >
-                    <span class={`st${x.status === 'proposed' ? ' busy' : ' none'}`} aria-hidden="true" />
+                    <span class={`st${x.status === 'proposed' ? ' wait' : ' none'}`} aria-hidden="true" />
                     <span class="ttl">{x.key} · {names}</span>
                     <span class="st-word mono">{x.status}</span>
                     {isUnread && <span class="u" aria-hidden="true" />}
@@ -200,7 +200,7 @@ export function ChannelList(props: Props) {
                 aria-label={`${p.name}, ${p.role}${working ? ', working' : ''}${waits ? ', waiting on you' : ''}${isUnread ? ', unread' : ''}`}
                 onClick={() => onSelect(p)}
               >
-                <span class={`st${working ? ' busy' : waits ? ' wait' : ''}`} aria-hidden="true" />
+                <span class={`st${waits ? ' wait' : working ? ' busy' : ''}`} aria-hidden="true" />
                 <span class="nm">{p.name}<small class="role">{props.showSpecialty && p.specialty ? `${p.role} · ${p.specialty}` : p.role}</small></span>
                 {isUnread && <span class="u" aria-hidden="true" />}
               </button>

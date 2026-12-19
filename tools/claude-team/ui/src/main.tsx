@@ -18,6 +18,7 @@ import { Settings } from './components/Settings.tsx';
 import type { AieAction } from './components/AieCard.tsx';
 import type { ItemAction } from './components/SuggestionCard.tsx';
 import { Rail, type View } from './components/Rail.tsx';
+import { Health } from './components/Health.tsx';
 import { RunDetails } from './components/RunDetails.tsx';
 import type { CapAction, OverlapAction } from './components/TeamMessage.tsx';
 import './theme.css';
@@ -176,10 +177,10 @@ function App() {
         gAt.current = Date.now();
         return;
       }
-      if (plain && (key === 'b' || key === 'i' || key === 's') && Date.now() - gAt.current <= 1000) {
+      if (plain && (key === 'b' || key === 'h' || key === 'i' || key === 's') && Date.now() - gAt.current <= 1000) {
         gAt.current = 0;
         e.preventDefault();
-        setView(key === 'b' ? 'board' : key === 'i' ? 'inbox' : 'settings');
+        setView(key === 'b' ? 'board' : key === 'h' ? 'health' : key === 'i' ? 'inbox' : 'settings');
         return;
       }
       gAt.current = 0;
@@ -436,7 +437,7 @@ function App() {
   return (
     <div class="app">
       <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || aieCards.length > 0 || gapCards.length > 0 || s.questions.length > 0} onView={setView} />
-      {view !== 'inbox' && view !== 'board' && view !== 'runs' && view !== 'settings' && (
+      {view !== 'inbox' && view !== 'board' && view !== 'health' && view !== 'runs' && view !== 'settings' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
           showSpecialty={view === 'team'}
@@ -490,6 +491,7 @@ function App() {
         />
       )}
       {view === 'board' && <Board state={s} onOpenTicket={(id) => openChat(id)} onOpenRuns={openRuns} />}
+      {view === 'health' && <Health state={s} onOpen={openChat} onProfile={(id) => { setProfileId(id); setView('team'); }} />}
       {view === 'runs' && (runsFor
         ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => (runsFrom.current === 'board' ? setView('board') : openChat(runsFor.id))} />
         : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}

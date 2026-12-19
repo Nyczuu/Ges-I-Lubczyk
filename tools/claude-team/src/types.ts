@@ -225,7 +225,17 @@ export interface AieCard {
 export interface PersonaStatsRecord {
   persona: string; turns: number; tickets: Record<string, number>; asks: Record<string, number>;
   compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
+  /** Turns whose result reported a cost, and the cost of all runs (turns and compactions), in USD. */
+  costed: number; costUsd: number;
 }
+/** One persona's counters for one local day (`YYYY-MM-DD`); kept 30 days. */
+export interface DailyStats {
+  persona: string; day: string;
+  turns: number; costed: number; costUsd: number;
+  compactions: number; reasked: number; capStops: number; turnsPerTaskStops: number;
+}
+/** A question counted as a re-ask: its text (at most 200 characters), the ticket key and when. */
+export interface ReaskEntry { text: string; ticket: string; at: string }
 export type GapKind = 'empty-team' | 'overload' | 'escalations' | 'skills-unowned' | 'single' | 'no-lead' | 'no-team' | 'lead-outside';
 export interface DetectedGap {
   key: string; kind: GapKind; measure: number; detail: string; wakes: boolean;
@@ -257,4 +267,33 @@ export interface GapCard {
   status: 'pending' | 'recruited' | 'applied' | 'dismissed' | 'superseded';
   offerGroup?: string;              // recruit: the OfferGroup it led to
   at: string;
+}
+export type HealthWindow = '7d' | '30d' | 'all';
+export type HealthMetric = 'compactions' | 'reasked' | 'capStops' | 'perTurnUsd';
+/** One persona in the team health view; counts are `null` when it had no turns in the window. */
+export interface HealthRow {
+  persona: string; name: string; role: string; model: string; effort: Effort;
+  turns: number | null; compactions: number | null; reasked: number | null;
+  /** Cap stops and turns-per-task stops together. */
+  capStops: number | null;
+  perTurnUsd: number | null; costUsd: number | null; costed: number;
+  /** Turns per day over the window, oldest first; empty for `all`. */
+  spark: number[];
+  agreements: number; nearDuplicates: number;
+  flags: HealthMetric[];
+  tunedAt: string | null;
+  reasks: ReaskEntry[];
+  /** The last three changes, newest first. */
+  changes: Change[];
+}
+/** A team of the health view; `id: null` is "no team". */
+export interface HealthTeam { id: string | null; name: string; lead?: string; gaps: GapKind[]; rows: HealthRow[] }
+export interface HealthView {
+  window: HealthWindow;
+  teams: HealthTeam[];
+  medians: Record<HealthMetric, number | null>;
+  costUsd: number;
+  /** Cost in the same-length window before; null for `all` or when that window has no rows. */
+  prevCostUsd: number | null;
+  settings: { key: keyof TeamSettings; value: number; overridden: boolean }[];
 }

@@ -2479,6 +2479,19 @@ test('candidate turns do not touch stats', async () => {
   assert.equal(JSON.stringify(s.stats.all()), before);
 });
 
+test('candidate turns and their compaction record no cost', async () => {
+  const s = setup(() => ({ contextTokens: 190000, costUsd: 0.3 }), { personas: [...hr], compactAt: 0.5 });
+  const g = s.router.makeCandidates('hania', 'dm-hania', ivGroup());
+  assert.ok(g.ok);
+  if (!g.ok) return;
+  s.router.startInterview(g.group.id);
+  const before = JSON.stringify([s.stats.all(), s.stats.daily()]);
+  s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(JSON.stringify([s.stats.all(), s.stats.daily()]), before);
+});
+
 test('the turn cap stops a candidate at 12', () => {
   const s = interviewSetup();
   s.router.startInterview(s.g.id);
@@ -2624,4 +2637,23 @@ test('a candidate with no read-only tools cannot be interviewed', () => {
   s.router.startInterview(s.g.id);
   assert.throws(() => s.router.send('iv-001', 'hi', undefined, 'qa-two'), (e) => e instanceof Conflict && /no read-only tools/.test(e.message));
   assert.equal(s.calls.length, 0);
+});
+
+test("a turn's cost is recorded once as a costed turn, and a compaction adds cost without another costed turn", async () => {
+  const { router, stats } = setup((_o, n) => (n === 1 ? { contextTokens: 150000, costUsd: 0.3 } : { costUsd: 0.1 }));
+  router.send('dm-bartek', 'a');
+  await router.idle();
+  assert.equal(stats.get('bartek').costed, 1);
+  assert.equal(Math.round(stats.get('bartek').costUsd * 100) / 100, 0.4);
+});
+
+test('a failed turn that reports a cost still records it; one without a cost records none', async () => {
+  const { router, stats } = setup((_o, n) => (n === 1 ? { ok: false, text: 'boom', costUsd: 0.2 } : { ok: false, text: 'boom' }));
+  router.send('dm-bartek', 'a');
+  await router.idle();
+  router.send('dm-bartek', 'b');
+  await router.idle();
+  assert.equal(stats.get('bartek').turns, 2);
+  assert.equal(stats.get('bartek').costed, 1);
+  assert.equal(stats.get('bartek').costUsd, 0.2);
 });

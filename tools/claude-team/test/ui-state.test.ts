@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { nextOpenTab, recruitmentFor, tabMessages, aieItemOutcome, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
+import { nextOpenTab, recruitmentFor, tabMessages, aieItemOutcome, boardPeople, aieWhyLabel, canPromote, pendingGaps, refetchesGaps, waitingPersonas, promoteLine, asksPerTicket, profileAgreements, avgTurnsPerTicket, boardCards, cardOutcome, mergedRules, pendingAie, personaStatRows, tuningRow, itemOutcome, feedbackSessions, feedMode, formatCost, formatDuration, formatTokens, initialState, isCapCard, mirrorTicket, pendingApprovals, pendingCards, pendingOffers, pendingProposals, proposalOutcome, proposalRows, personaStats, reduce, scoutingSessions, visibleMessages, waitsOnYou, type PersonaView, type UiState } from '../ui/src/state.ts';
 import type { Recruitment, AieCard, Agreement, Approval, GapCard, GapRecord, PersonaStatsRecord, TeamSettings, ChangeProposal, FeedbackSession, Message, OfferGroup, ScoutingSession, SuggestionCard, Ticket } from '../src/types.ts';
 import type { OrgView } from '../src/team/gap-desk.ts';
 
@@ -631,7 +631,7 @@ const aieCard = (id: string, statuses: ('pending' | 'applied' | 'skipped')[], st
 });
 const SETTINGS: TeamSettings = { compactAt: 0.7, ticketTurnCap: 60, sweepHours: 0, gapTurnsPerDay: 3 };
 const record = (o: Partial<PersonaStatsRecord> = {}): PersonaStatsRecord => ({
-  persona: 'bartek', turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, ...o,
+  persona: 'bartek', turns: 0, tickets: {}, asks: {}, compactions: 0, reasked: 0, capStops: 0, turnsPerTaskStops: 0, costed: 0, costUsd: 0, ...o,
 });
 
 test('aie events upsert a card by id; settings events replace the settings and keep the defaults', () => {
@@ -882,4 +882,16 @@ test('nextOpenTab skips rejected and wraps', () => {
   assert.equal(nextOpenTab(r, 'b'), 'c');
   const only = recruitment({ candidates: [r.candidates[0]!, { ...r.candidates[2]!, status: 'withdrawn' }] });
   assert.equal(nextOpenTab(only, 'a'), undefined);
+});
+
+test('board people are only personas on some ticket, in persona order', () => {
+  const s: UiState = { ...initialState(), personas: [persona('ada', 'Ada'), persona('bartek', 'Bartek'), persona('hania', 'Hania'), persona('kasia', 'Kasia')],
+    tickets: { t1: ticket({ id: 't1', members: ['kasia', 'ada'] }) } };
+  assert.deepEqual(boardPeople(s).map((p) => p.id), ['ada', 'kasia']);
+});
+
+test('a persona whose only ticket is stopped still has a chip', () => {
+  const s: UiState = { ...initialState(), personas: [persona('ada', 'Ada'), persona('hania', 'Hania')],
+    tickets: { t1: ticket({ id: 't1', members: ['ada'], status: 'stopped' }) } };
+  assert.deepEqual(boardPeople(s).map((p) => p.id), ['ada']);
 });

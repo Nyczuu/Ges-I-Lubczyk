@@ -1586,3 +1586,29 @@ test('forward route: HR forwards from its own channel; others are refused', asyn
     assert.equal((await t.call('POST', '/internal/forward', { persona: 'hania', channel: 'dm-hania', to: 'nobody', text: 'x' })).status, 400);
   } finally { await t.close(); }
 });
+
+test('GET /api/health returns the view for 7d by default, 30d and all', async () => {
+  const t = await setupTeam();
+  try {
+    const personas = t.personas;
+    t.stats.turn('bartek');
+    const week = (await (await t.call('GET', '/api/health')).json()) as { window: string; teams: { rows: { persona: string; turns: number | null }[] }[] };
+    assert.equal(week.window, '7d');
+    const rows = week.teams.flatMap((x) => x.rows);
+    assert.deepEqual(rows.map((r) => r.persona).sort(), personas.map((p) => p.id).sort());
+    assert.equal(rows.find((r) => r.persona === 'bartek')!.turns, 1);
+    for (const w of ['30d', 'all']) {
+      const v = (await (await t.call('GET', `/api/health?window=${w}`)).json()) as { window: string };
+      assert.equal(v.window, w);
+    }
+  } finally { await t.close(); }
+});
+
+test('GET /api/health with another window is 400', async () => {
+  const t = await setup();
+  try {
+    const r = await t.call('GET', '/api/health?window=1y');
+    assert.equal(r.status, 400);
+    assert.equal(((await r.json()) as { error: string }).error, 'window must be 7d, 30d or all');
+  } finally { await t.close(); }
+});

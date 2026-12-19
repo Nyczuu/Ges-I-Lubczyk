@@ -1,4 +1,4 @@
-import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, HealthView, HealthWindow, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
 import type { OrgView } from '../../src/team/gap-desk.ts';
 import type { PersonaView } from './state.ts';
 
@@ -106,6 +106,7 @@ export const api = {
   settingsChanges: () => call<Change[]>('GET', '/api/settings/changes'),
   /** One stats record per persona. */
   stats: () => call<PersonaStatsRecord[]>('GET', '/api/stats'),
+  health: (w: HealthWindow) => call<HealthView>('GET', `/api/health?window=${w}`),
   /** Observer runs recorded for a ticket key. */
   runs: (key: string) => call<RunSummary[]>('GET', `/api/runs?ticket=${enc(key)}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${enc(id)}`),

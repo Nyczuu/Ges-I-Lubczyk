@@ -7,6 +7,8 @@
   --sub-txt: #a0a2a5;
   --txt: #d1d0c5;
   --main: #e2b714;
+  /* Lighter accent for a persona at work: it pulses, so it must not read as "waiting on you" (--main). */
+  --main-soft: #f3d97a;
   --err: #ca4754;
   --sans: 'Lexend Deca', system-ui, sans-serif;
   --mono: 'Roboto Mono', monospace;
@@ -60,10 +62,14 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 .list .c { width: 100%; padding: 5px 8px; border-radius: 6px; color: var(--sub); display: flex; align-items: center; gap: 8px; white-space: nowrap; text-align: left; }
 .list .c:hover { color: var(--txt); }
 .list .c.on { color: var(--txt); background: var(--alt); }
-.list .c .u { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--main); }
+/* Unread is white: yellow is kept for what waits on the developer, grey for idle. */
+.list .c .u { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--txt); }
 .st { width: 6px; height: 6px; border-radius: 50%; background: var(--sub); flex: none; }
-.st.busy { background: var(--main); }
-.st.wait { background: var(--err); }
+/* .wait: the channel waits on the developer. .busy: a persona is working there. */
+.st.wait { background: var(--main); }
+.st.busy { background: var(--main-soft); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.hd .live { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Conversation */
 .chat { flex: 1; min-width: 0; padding: 18px 26px; display: flex; flex-direction: column; gap: 12px; }
@@ -180,6 +186,7 @@ kbd { font-family: var(--mono); font-size: 10px; background: var(--alt); color: 
 
 @media (prefers-reduced-motion: reduce) {
   .caret { animation: none; }
+  .st.busy { animation: none; }
 }
 
 /* Board: one column per stage; a card waiting on the developer has the accent edge */
@@ -294,3 +301,23 @@ button.gapb:hover { color: var(--txt); }
 .recruitment .iv-actions .reason { flex: 1; background: var(--alt); border: 0; border-radius: 6px; padding: 5px 8px; font-size: 12px; }
 .recruitment .iv-closed { padding: 10px 0; }
 .recruitment .who { margin-bottom: 2px; }
+
+/* Team health: a queue of what waits on the developer, then one dense row per persona, grouped by team */
+.health { flex: 1; min-width: 0; padding: 18px 26px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.health .h { color: var(--sub); font-size: 11px; font-weight: 400; letter-spacing: 0.04em; margin: 0 0 6px; }
+.health .h .mono { margin-left: 8px; }
+.hl, .hrow { padding: 4px 8px; border-radius: 6px; color: var(--sub-txt); font-size: 13px; cursor: default; }
+.hl { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.hl .kind { color: var(--sub); font-size: 12px; width: 52px; flex: none; }
+.hl .who { color: var(--txt); flex: none; }
+.hl .ttl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hl .keys { margin-left: auto; flex: none; }
+.hl.cur, .hrow.cur { background: var(--alt); box-shadow: inset 2px 0 0 var(--main); }
+.hcells { display: grid; grid-template-columns: 70px 110px 240px 100px 80px 70px 80px 60px 70px; gap: 8px; align-items: baseline; white-space: nowrap; }
+.hcells > span { overflow: hidden; }
+.hcells .nm { color: var(--txt); }
+.hv { color: var(--sub-txt); }
+.hv.flag { color: var(--err); font-weight: 500; }
+.spark { color: var(--sub-txt); font-size: 9px; margin-left: 4px; letter-spacing: -0.5px; }
+.hdetail { margin: 6px 0 4px 12px; font-size: 12px; color: var(--sub-txt); display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.hfoot { margin-top: auto; padding-top: 8px; }
