@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { AieCard, Agreement, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Recruitment, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Recruitment, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket, TrainingCard, TrainingSession } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -40,6 +40,10 @@ export interface UiState {
   scouting: Record<string, ScoutingSession>;
   /** Every suggestion card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
   cards: Record<string, SuggestionCard>;
+  /** Every training session the UI has seen, by channel id (`tr-001`). */
+  training: Record<string, TrainingSession>;
+  /** Every training or recruit card, by id, decided and superseded ones included. */
+  trainingCards: Record<string, TrainingCard>;
   /** Every AI Engineer card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
   aieCards: Record<string, AieCard>;
   /** Every gap card, by id, decided and superseded ones included. */
@@ -74,7 +78,7 @@ export type UiAction =
   | {
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
     tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; interviews?: Recruitment[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
-    scouting?: ScoutingSession[]; cards?: SuggestionCard[];
+    scouting?: ScoutingSession[]; cards?: SuggestionCard[]; training?: TrainingSession[]; trainingCards?: TrainingCard[];
     aieCards?: AieCard[]; gapCards?: GapCard[]; gaps?: GapRecord[]; settings?: TeamSettings; defaults?: TeamSettings; stats?: PersonaStatsRecord[];
     /** Retired and promoted agreements (the rest of `status=all`): a merge card shows the rules it merged. */
     inactive?: Agreement[];
@@ -90,7 +94,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, interviews: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, interviews: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, training: {}, trainingCards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -335,9 +339,27 @@ export function pendingGaps(s: Pick<UiState, 'gapCards'>): GapCard[] {
   return Object.values(s.gapCards).filter((c) => c.status === 'pending').sort((a, b) => a.at.localeCompare(b.at));
 }
 
-/** Personas with a card waiting on the developer (an AI Engineer card or a gap card): their row shows the waiting dot. */
-export function waitingPersonas(s: Pick<UiState, 'aieCards' | 'gapCards'>): Set<string> {
-  return new Set([...pendingAie(s).map((c) => c.by), ...pendingGaps(s).map((c) => c.by)]);
+/** Training and recruit cards still waiting on the developer, oldest first. A superseded card, or one whose session is known to be closed, no longer waits. */
+export function pendingTraining(s: Pick<UiState, 'training' | 'trainingCards'>): TrainingCard[] {
+  return Object.values(s.trainingCards)
+    .filter((c) => c.status === 'pending' && s.training[c.session]?.status !== 'closed')
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Training sessions, newest first, for the channel list. */
+export function trainingSessions(s: Pick<UiState, 'training'>): TrainingSession[] {
+  return Object.values(s.training).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+}
+
+/**
+ * Personas with a card waiting on the developer (an AI Engineer card, a gap card, or the HR of a training session with
+ * a pending card): their row shows the waiting dot.
+ */
+export function waitingPersonas(s: Pick<UiState, 'aieCards' | 'gapCards' | 'training' | 'trainingCards'>): Set<string> {
+  return new Set([
+    ...pendingAie(s).map((c) => c.by), ...pendingGaps(s).map((c) => c.by),
+    ...pendingTraining(s).flatMap((c) => (s.training[c.session] ? [s.training[c.session]!.hr] : [])),
+  ]);
 }
 
 /**
@@ -459,6 +481,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         scouting: { ...s.scouting, ...byId(e.scouting ?? []) },
         // The fetched list is every card; one that arrived over the socket during the fetch stays.
         cards: { ...s.cards, ...byId(e.cards ?? []) },
+        training: { ...s.training, ...byId(e.training ?? []) },
+        trainingCards: { ...s.trainingCards, ...byId(e.trainingCards ?? []) },
         aieCards: { ...s.aieCards, ...byId(e.aieCards ?? []) },
         gapCards: { ...s.gapCards, ...byId(e.gapCards ?? []) },
         gaps: { ...s.gaps, ...byId(e.gaps ?? []) },
@@ -521,8 +545,12 @@ export function reduce(s: UiState, e: UiAction): UiState {
       return { ...s, aieCards: { ...s.aieCards, [e.card.id]: e.card } };
     case 'interview':
       return { ...s, interviews: { ...s.interviews, [e.recruitment.id]: e.recruitment } };
-    case 'training': // held in state by the UI task
-      return s;
+    case 'training':
+      return {
+        ...s,
+        training: { ...s.training, [e.session.id]: e.session },
+        trainingCards: e.card ? { ...s.trainingCards, [e.card.id]: e.card } : s.trainingCards,
+      };
     case 'gap':
       return { ...s, gapCards: { ...s.gapCards, [e.card.id]: e.card } };
     // The bare `org` event only says the data changed; the fetched view (carried by the same action type) replaces it.

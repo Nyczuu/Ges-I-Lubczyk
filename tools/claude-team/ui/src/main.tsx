@@ -1,8 +1,8 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import type { ChangeProposal, FeedbackSession, Message, OfferGroup, Recruitment, ScoutingSession } from '../../src/types.ts';
+import type { ChangeProposal, FeedbackSession, Message, OfferGroup, Recruitment, ScoutingSession, TrainingSession } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingGaps, pendingOffers, pendingProposals, personaStats, reduce, refetchesGaps, scoutingSessions, waitingPersonas, waitsOnYou } from './state.ts';
+import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingGaps, pendingOffers, pendingProposals, personaStats, pendingTraining, reduce, refetchesGaps, scoutingSessions, trainingSessions, waitingPersonas, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -17,6 +17,7 @@ import { Profile } from './components/Profile.tsx';
 import { Settings } from './components/Settings.tsx';
 import type { AieAction } from './components/AieCard.tsx';
 import type { ItemAction } from './components/SuggestionCard.tsx';
+import type { TrainingAction } from './components/TrainingCard.tsx';
 import { Rail, type View } from './components/Rail.tsx';
 import { Health } from './components/Health.tsx';
 import { RunDetails } from './components/RunDetails.tsx';
@@ -45,11 +46,11 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats, interviews] = await Promise.all([
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats, interviews, training, trainingCards] = await Promise.all([
         api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.cards(),
-        api.aieCards(), api.gapCards(), api.gaps(), api.settings(), api.stats(), api.interviews(),
+        api.aieCards(), api.gapCards(), api.gaps(), api.settings(), api.stats(), api.interviews(), api.trainingSessions(), api.trainingCards(),
       ]);
-      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id), ...interviews.map((r) => r.id)];
+      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id), ...training.map((x) => x.id), ...interviews.map((r) => r.id)];
       const [lists, perPersona] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
         // Every status: a merge card shows rules that are retired by now, and the profile dims retired and promoted ones.
@@ -61,7 +62,7 @@ function App() {
       dispatch({
         type: 'loaded', personas, messages, pending, accepted: everyAgreement.filter((a) => a.status === 'accepted'),
         inactive: everyAgreement.filter((a) => a.status === 'retired' || a.status === 'promoted'),
-        tickets, questions, approvals, offers, interviews, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settings, defaults, stats,
+        tickets, questions, approvals, offers, interviews, feedback, proposals, scouting, cards, training, trainingCards, aieCards, gapCards, gaps, settings, defaults, stats,
       });
       setError('');
     } catch (e) {
@@ -88,11 +89,12 @@ function App() {
   const ticket = s.tickets[channel];
   const session = ticket ? undefined : s.feedback[channel];
   const scoutingSession = ticket || session ? undefined : s.scouting[channel];
-  const recruitment = ticket || session || scoutingSession ? undefined : s.interviews[channel];
-  const chat = ticket || session || scoutingSession || recruitment ? undefined : s.personas.find((p) => p.channel === channel);
+  const trainingSession = ticket || session || scoutingSession ? undefined : s.training[channel];
+  const recruitment = ticket || session || scoutingSession || trainingSession ? undefined : s.interviews[channel];
+  const chat = ticket || session || scoutingSession || trainingSession || recruitment ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
   const runsFor = s.tickets[runsTicket];
-  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession || recruitment) ? channel : '';
+  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession || trainingSession || recruitment) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
@@ -102,7 +104,9 @@ function App() {
   const cards = useMemo(() => pendingCards(s), [s.cards, s.scouting]);
   const aieCards = useMemo(() => pendingAie(s), [s.aieCards]);
   const gapCards = useMemo(() => pendingGaps(s), [s.gapCards]);
-  const personasWaiting = useMemo(() => waitingPersonas(s), [s.aieCards, s.gapCards]);
+  const personasWaiting = useMemo(() => waitingPersonas(s), [s.aieCards, s.gapCards, s.training, s.trainingCards]);
+  const trainingWaiting = useMemo(() => pendingTraining(s), [s.training, s.trainingCards]);
+  const trainings = useMemo(() => trainingSessions(s), [s.training]);
   const aie = s.personas.find((p) => p.role === 'AI Engineer');
   const scoutings = useMemo(() => scoutingSessions(s), [s.scouting]);
   const recruitments = useMemo(() => Object.values(s.interviews).sort((a, b) => b.at.localeCompare(a.at)), [s.interviews]);
@@ -388,6 +392,34 @@ function App() {
     }
   }, [load, openChat]);
 
+  const startTraining = useCallback(async (persona: string, text: string) => {
+    try {
+      const created = await api.startTraining(persona, text);
+      setError('');
+      dispatch({ type: 'training', session: created });
+      openChat(created.id);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) void load();
+      throw e;
+    }
+  }, [load, openChat]);
+
+  const decideTraining = useCallback(async (cardId: string, action: TrainingAction) => {
+    try {
+      // The WS `training` event (and `persona` after an apply) updates state; nothing to apply here.
+      await api.decideTraining(cardId, action);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        // Decided elsewhere, its session ended or a limit is now exceeded: say why and reload.
+        setError(e.message);
+        void load();
+      } else {
+        setError(`could not ${action}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
   const send = useCallback(async (text: string, replyTo?: string) => {
     if (!openChannel) return;
     try {
@@ -430,13 +462,13 @@ function App() {
   const gate = useCallback(() => answerCard('approve', (id) => api.gate(id, 'approve')), [answerCard]);
   const overlap = useCallback((action: OverlapAction) => answerCard(action, (id) => api.overlap(id, action)), [answerCard]);
 
-  const working = ticket || session || scoutingSession
-    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id ?? scoutingSession?.id))
+  const working = ticket || session || scoutingSession || trainingSession
+    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id ?? scoutingSession?.id ?? trainingSession?.id))
     : chat !== undefined && s.status[chat.id]?.status === 'working' && s.status[chat.id]?.channel === chat.channel;
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || aieCards.length > 0 || gapCards.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || trainingWaiting.length > 0 || aieCards.length > 0 || gapCards.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && view !== 'board' && view !== 'health' && view !== 'runs' && view !== 'settings' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
@@ -455,6 +487,8 @@ function App() {
           onSelectSession={(x: FeedbackSession) => openChat(x.id)}
           scouting={view === 'chats' ? scoutings : []}
           onSelectScouting={(x: ScoutingSession) => openChat(x.id)}
+          training={view === 'chats' ? trainings : []}
+          onSelectTraining={(x: TrainingSession) => openChat(x.id)}
           recruitments={view === 'chats' ? recruitments : []}
           onSelectRecruitment={(x: Recruitment) => openChat(x.id)}
           filterRef={filterRef}
@@ -470,6 +504,9 @@ function App() {
           feedback={s.feedback}
           cards={cards}
           scouting={s.scouting}
+          trainingCards={trainingWaiting}
+          training={s.training}
+          onDecideTraining={decideTraining}
           aieCards={aieCards}
           gapCards={gapCards}
           gaps={s.gaps}
@@ -495,13 +532,14 @@ function App() {
       {view === 'runs' && (runsFor
         ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => (runsFrom.current === 'board' ? setView('board') : openChat(runsFor.id))} />
         : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}
-      {view === 'chats' && (chat || ticket || session || scoutingSession) && (
+      {view === 'chats' && (chat || ticket || session || scoutingSession || trainingSession) && (
         <Chat
           key={channel}
           persona={chat}
           ticket={ticket}
           session={session}
           scoutingSession={scoutingSession}
+          trainingSession={trainingSession}
           personas={s.personas}
           tickets={s.tickets}
           messages={s.messages[channel] ?? []}
@@ -520,6 +558,9 @@ function App() {
           gapCards={s.gapCards}
           gaps={s.gaps}
           scouting={s.scouting}
+          trainingCards={s.trainingCards}
+          training={s.training}
+          onDecideTraining={decideTraining}
           loaded={s.loaded}
           openQuestions={openQuestions}
           focusId={focusId}
@@ -580,6 +621,8 @@ function App() {
           onOpenSession={(id) => openChat(id)}
           onScout={(text, includeSkipped) => startScouting(profile.id, text, includeSkipped)}
           scoutingSession={scoutings.find((x) => x.personas.includes(profile.id) && x.status !== 'closed')}
+          onTrain={hr && hr.id !== profile.id && profile.role !== 'HR' ? (text) => startTraining(profile.id, text) : undefined}
+          trainingSession={trainings.find((x) => x.persona === profile.id && x.status !== 'closed')}
           teams={s.org?.teams ?? []}
           onEdited={(p) => dispatch({ type: 'persona', persona: { ...p, file: '' } })}
         />

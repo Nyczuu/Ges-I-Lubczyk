@@ -1,6 +1,6 @@
 import type { Ref } from 'preact';
 import { useState } from 'preact/hooks';
-import type { FeedbackSession, Recruitment, ScoutingSession, Ticket } from '../../../src/types.ts';
+import type { FeedbackSession, Recruitment, ScoutingSession, Ticket, TrainingSession } from '../../../src/types.ts';
 import type { PersonaStatus, PersonaView } from '../state.ts';
 
 interface Props {
@@ -24,6 +24,9 @@ interface Props {
   /** Scouting sessions, newest first; empty to hide the group. */
   scouting: ScoutingSession[];
   onSelectScouting: (s: ScoutingSession) => void;
+  /** Training sessions, newest first; empty or absent to hide the group. */
+  training?: TrainingSession[];
+  onSelectTraining?: (s: TrainingSession) => void;
   /** Recruitment interviews, newest first; empty to hide the group. */
   recruitments: Recruitment[];
   onSelectRecruitment: (r: Recruitment) => void;
@@ -35,7 +38,7 @@ interface Props {
 }
 
 export function ChannelList(props: Props) {
-  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, recruitments, onSelectRecruitment, waitingPersonas, orgRow, filterRef } = props;
+  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, training = [], onSelectTraining, recruitments, onSelectRecruitment, waitingPersonas, orgRow, filterRef } = props;
   const [filter, setFilter] = useState('');
   const q = filter.trim().toLowerCase();
   const shown = q ? personas.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) : personas;
@@ -47,6 +50,9 @@ export function ChannelList(props: Props) {
   const shownScouting = q
     ? scouting.filter((x) => x.key.toLowerCase().includes(q) || x.personas.some((id) => nameOf(id).toLowerCase().includes(q)))
     : scouting;
+  const shownTraining = q
+    ? training.filter((x) => x.key.toLowerCase().includes(q) || nameOf(x.persona).toLowerCase().includes(q))
+    : training;
   const shownRecruitments = q
     ? recruitments.filter((r) => r.key.toLowerCase().includes(q) || r.role.toLowerCase().includes(q) || r.candidates.some((c) => c.name.toLowerCase().includes(q)))
     : recruitments;
@@ -66,6 +72,7 @@ export function ChannelList(props: Props) {
             if (shownTickets[0]) onSelectTicket(shownTickets[0]);
             else if (shownSessions[0]) onSelectSession(shownSessions[0]);
             else if (shownScouting[0]) onSelectScouting(shownScouting[0]);
+            else if (shownTraining[0] && onSelectTraining) onSelectTraining(shownTraining[0]);
             else if (shown[0]) onSelect(shown[0]);
           }
           if (e.key === 'Escape') { setFilter(''); e.currentTarget.blur(); }
@@ -112,6 +119,32 @@ export function ChannelList(props: Props) {
                     aria-current={x.id === selected ? 'true' : undefined}
                     aria-label={`${x.key}, feedback about ${nameOf(x.persona)}, ${x.status}${isUnread ? ', unread' : ''}`}
                     onClick={() => onSelectSession(x)}
+                  >
+                    <span class={`st${x.status === 'proposed' ? ' wait' : ' none'}`} aria-hidden="true" />
+                    <span class="ttl">{x.key} · {nameOf(x.persona)}</span>
+                    <span class="st-word mono">{x.status}</span>
+                    {isUnread && <span class="u" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {shownTraining.length > 0 && onSelectTraining && (
+        <>
+          <div class="h">training</div>
+          <ul class="grp">
+            {shownTraining.map((x) => {
+              const isUnread = unread[x.id] === true;
+              return (
+                <li key={x.id}>
+                  <button
+                    type="button"
+                    class={`c${x.id === selected ? ' on' : ''}`}
+                    aria-current={x.id === selected ? 'true' : undefined}
+                    aria-label={`${x.key}, training ${nameOf(x.persona)}, ${x.status}${isUnread ? ', unread' : ''}`}
+                    onClick={() => onSelectTraining(x)}
                   >
                     <span class={`st${x.status === 'proposed' ? ' wait' : ' none'}`} aria-hidden="true" />
                     <span class="ttl">{x.key} · {nameOf(x.persona)}</span>
