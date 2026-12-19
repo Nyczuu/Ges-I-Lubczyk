@@ -126,6 +126,25 @@ export interface OfferGroup {
   hired?: string;                   // draft id of the hired candidate
   at: string;
 }
+export interface InterviewCandidate {
+  draft: string;            // draft id: the tab's identity within the recruitment
+  name: string;             // kept so a withdrawn tab still has a label once its group is gone
+  group: string;            // the OfferGroup id that last offered it
+  status: 'open' | 'rejected' | 'withdrawn' | 'hired';
+  reason?: string;          // reject: optional single line, <= 300 chars
+  turnsUsed: number;
+}
+/** A recruitment interview (`iv-NNN` channel): one tab per candidate of an offer and its revisions. */
+export interface Recruitment {
+  id: string; key: string;  // 'iv-001' / 'IV-001'
+  hr: string;               // the HR persona id
+  hrChannel: string;        // the channel the offers are posted in (dm-<hr>)
+  role: string;
+  groups: string[];         // OfferGroup ids, oldest first; the last one is current
+  candidates: InterviewCandidate[];
+  status: 'open' | 'hired' | 'closed';
+  at: string;
+}
 export interface FeedbackSession {
   id: string;            // channel id 'fb-001'
   key: string;           // 'FB-001'
