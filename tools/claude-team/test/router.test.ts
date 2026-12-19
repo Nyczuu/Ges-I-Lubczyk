@@ -2550,3 +2550,59 @@ test('a failed hire leaves the recruitment open', () => {
   assert.equal(r.status, 'open');
   assert.equal(r.candidates[0]!.status, 'open');
 });
+
+test('a same-role revision adds tabs, re-offers kept ids and withdraws the rest', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  s.router.rejectCandidate('iv-001', 'qa-two', 'too slow');
+  const r2 = s.router.makeCandidates('hania', 'dm-hania', ivGroup('qa-two', 'qa-four'));
+  assert.ok(r2.ok);
+  const r = s.router.interviewSession('iv-001')!;
+  assert.equal(r.groups.length, 2);
+  assert.equal(r.status, 'open');
+  const by = Object.fromEntries(r.candidates.map((c) => [c.draft, c]));
+  assert.deepEqual([by['qa-two']!.status, by['qa-two']!.turnsUsed, by['qa-two']!.reason], ['open', 0, undefined]);
+  assert.equal(by['qa-three']!.status, 'withdrawn');
+  assert.equal(by['qa-four']!.status, 'open');
+  const texts = s.log.list('iv-001').map((m) => m.text);
+  assert.ok(texts.includes('Hania revised the offer: Zosia, Basia.'), texts.join(' | '));
+  assert.ok(texts.includes('Zosia was re-offered by Hania.'));
+  assert.equal(s.events.filter((e) => e.type === 'interview').at(-1) && (s.events.filter((e) => e.type === 'interview').at(-1) as { recruitment: { groups: string[] } }).recruitment.groups.length, 2);
+});
+
+test('a revision keeps the candidate\'s session', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  const before = s.sessions.get('qa-two', 'iv-001').sessionId;
+  s.router.makeCandidates('hania', 'dm-hania', ivGroup('qa-two', 'qa-four'));
+  assert.equal(s.sessions.get('qa-two', 'iv-001').sessionId, before);
+});
+
+test('a group for another role closes the recruitment', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  s.router.makeCandidates('hania', 'dm-hania', ivGroup('pm-two', 'pm-three', { role: 'PM' }));
+  const r = s.router.interviewSession('iv-001')!;
+  assert.equal(r.status, 'closed');
+  assert.equal(s.log.list('iv-001').at(-1)!.text, 'Closed: Hania posted candidates for PM.');
+});
+
+test('discarding the interviewed group closes the recruitment', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  s.router.discardGroup(s.g.id);
+  assert.equal(s.router.interviewSession('iv-001')!.status, 'closed');
+  assert.equal(s.log.list('iv-001').at(-1)!.text, 'Offer discarded.');
+});
+
+test('hire after a revision uses the new group', () => {
+  const s = interviewSetup();
+  s.router.startInterview(s.g.id);
+  const r2 = s.router.makeCandidates('hania', 'dm-hania', ivGroup('qa-two', 'qa-four'));
+  assert.ok(r2.ok);
+  if (!r2.ok) return;
+  assert.throws(() => s.router.hireFromInterview('iv-001', 'qa-three'), Conflict);
+  s.router.hireFromInterview('iv-001', 'qa-four');
+  assert.equal(s.offers.get(r2.group.id)!.status, 'hired');
+  assert.equal(s.offers.get(r2.group.id)!.hired, 'qa-four');
+});

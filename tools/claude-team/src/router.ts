@@ -437,6 +437,7 @@ export class Router {
     }
     this.post({ channel, author: persona, kind: 'offer', text: `${v.candidates.length} candidates for ${v.candidates[0]!.draft.role}`, offerGroup: group.id });
     this.gapDesk.noteOffer(channel, group.id);
+    this.interviewDesk.noteGroup(group, [...before]);
     return { ok: true, group };
   }
 
@@ -538,6 +539,7 @@ export class Router {
     const decided = d.offers.decide(groupId, 'discarded');
     d.emit({ type: 'offer', group: decided });
     this.post({ channel: group.channel, author: 'system', kind: 'status', text: `Candidates for ${group.candidates[0]!.draft.role} discarded.` });
+    this.interviewDesk.noteDiscard(groupId);
     return decided;
   }
 

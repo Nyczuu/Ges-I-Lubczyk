@@ -352,6 +352,13 @@ test('request_approval surfaces a backend rejection', async () => {
   }, undefined, { error: 'tool must look like Bash or Bash(pattern)' });
 });
 
+test('make_candidates description asks to keep revised ids', async () => {
+  await withServer(200, async (client) => {
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'make_candidates')!;
+    assert.match(tool.description ?? '', /When revising a candidate the developer interviewed, keep its id, so the interview continues with it; give a new id to a new candidate\./);
+  });
+});
+
 test('make_candidates and list_skills call the backend', async () => {
   const entry = { name: 'alpha', kind: 'skill', source: 'repo', description: 'Does alpha.' };
   await withServer(200, async (client, seen) => {

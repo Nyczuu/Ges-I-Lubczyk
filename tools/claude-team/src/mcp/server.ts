@@ -244,7 +244,7 @@ const candidateShape = z.object({
 if (offered('make_candidates')) server.registerTool(
   'make_candidates',
   {
-    description: 'Post 2-3 candidate personas for one role as one card in your channel. They differ in skills and traits. The developer hires one, asks you for changes, or discards.',
+    description: 'Post 2-3 candidate personas for one role as one card in your channel. They differ in skills and traits. The developer interviews them and hires one, asks you for changes, or discards. When revising a candidate the developer interviewed, keep its id, so the interview continues with it; give a new id to a new candidate.',
     inputSchema: { candidates: z.array(candidateShape).describe('2-3 candidates, same role, different id, name and skill set.') },
   },
   async ({ candidates }) => {

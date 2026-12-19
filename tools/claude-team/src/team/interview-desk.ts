@@ -2,7 +2,7 @@ import { interviewTools } from '../claude/args.ts';
 import { draftToPersona } from '../hr/offer.ts';
 import { NotFound } from '../state/agreements.ts';
 import type { RouterDeps } from '../router.ts';
-import type { InterviewCandidate, Message, Persona, Recruitment } from '../types.ts';
+import type { InterviewCandidate, Message, OfferGroup, Persona, Recruitment } from '../types.ts';
 import { BadRequest, Conflict, type DeskHost } from './ticket-router.ts';
 
 /** Turns one candidate may take in a recruitment, counted when each run starts. */
@@ -170,5 +170,59 @@ export class InterviewDesk {
     this.line(r, `Hired ${c.name}.`, draft);
     this.emit(r);
     return persona;
+  }
+
+  /** The open recruitment whose current group is one of `groups`. */
+  private interviewing(groups: string[]): Recruitment | undefined {
+    return this.list().find((r) => r.status === 'open' && groups.includes(r.groups.at(-1)!));
+  }
+
+  /**
+   * HR posted `group`, superseding `superseded`. An open recruitment of one of those continues with it when the role
+   * is the same (a revision: kept draft ids keep their tab and session, others are withdrawn), else it closes.
+   */
+  noteGroup(group: OfferGroup, superseded: string[]): void {
+    const open = this.interviewing(superseded);
+    if (!open) return;
+    const role = group.candidates[0]!.draft.role;
+    const hr = this.hrName(open);
+    if (role !== open.role) {
+      const r = this.d.interviews.update(open.id, (x) => { x.status = 'closed'; });
+      this.line(r, `Closed: ${hr} posted candidates for ${role}.`);
+      this.emit(r);
+      return;
+    }
+    const kept = new Set(open.candidates.map((c) => c.draft));
+    const r = this.d.interviews.update(open.id, (x) => {
+      x.groups.push(group.id);
+      const offered = new Set(group.candidates.map((c) => c.draft.id));
+      for (const c of x.candidates) if (c.status === 'open' && !offered.has(c.draft)) c.status = 'withdrawn';
+      for (const { draft } of group.candidates) {
+        const c = x.candidates.find((k) => k.draft === draft.id);
+        if (!c) {
+          x.candidates.push({ draft: draft.id, name: draft.name, group: group.id, status: 'open', turnsUsed: 0 });
+          continue;
+        }
+        c.group = group.id;
+        c.name = draft.name;
+        c.status = 'open';
+        c.turnsUsed = 0;
+        delete c.reason;
+      }
+    });
+    this.line(r, `${hr} revised the offer: ${group.candidates.map((c) => c.draft.name).join(', ')}.`);
+    for (const { draft } of group.candidates) {
+      if (kept.has(draft.id)) this.line(r, `${draft.name} was re-offered by ${hr}.`, draft.id);
+    }
+    this.emit(r);
+  }
+
+  /** The current group of an open recruitment was discarded: the recruitment closes. */
+  noteDiscard(groupId: string): void {
+    const open = this.interviewing([groupId]);
+    if (!open) return;
+    const r = this.d.interviews.update(open.id, (x) => { x.status = 'closed'; });
+    this.line(r, 'Offer discarded.');
+    this.emit(r);
   }
 }
