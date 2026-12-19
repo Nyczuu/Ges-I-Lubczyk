@@ -1,7 +1,7 @@
 # Claude team: Team Health view — design
 
 **Date:** 2026-12-19
-**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-19; plan: `Docs/superpowers/plans/2026-12-19-claude-team-team-health.md`.
+**Status:** SHIPPED AS DESIGNED — see `tools/claude-team/src/team/health.ts`, `src/state/stats.ts` and `ui/src/components/Health.tsx` for current behavior; this doc will not be kept in sync with them.
 
 ## Problem
 
@@ -179,6 +179,17 @@ path, `POST /api/channels/dm-<marta>/messages` with `{ text }` (`router.send`), 
 her turn; if she is already working, the turn queues behind the current one like any message. No new route or
 tool. The AI Engineer is found by role (`AI Engineer`); if there is none, `r` does nothing and the footer says so. Her answer is MC/TC cards, which appear in NEEDS YOU. Her duties already cover
 this ("on request she reviews a persona's agreements and the team's stats"), so her persona file does not change.
+
+## Changes made while building
+
+- `$/turn` is flagged only when the team median is above 0 (a zero median would flag every costed persona).
+- The second key of a `g` chord (`g s`, `g b`, `g i`, `g h`) never acts in the health view, so `g s` cannot also
+  skip a card item.
+- A candidate-group line is keyed by its first candidate's role, not the word "offer".
+- The channel list is hidden in the health view, as on the board.
+- The profile already had a "review agreements" message to the AI Engineer; it stays, and `r` sends the memory and
+  tuning text above.
+- The view refetches when persona status, settings, agreements, AI Engineer cards or the org change in the UI state.
 
 ## Rejected alternatives
 
