@@ -1708,6 +1708,8 @@ test('hiring one candidate declines the rest and the hire can be messaged', asyn
     s.log.list('dm-hania').at(-1)!.text,
     'Hired Zosia (QA). personas/qa-two.md is written; commit it to keep Zosia. Not hired: Basia.',
   );
+  // HR hears about the hire with its next turn, as it hears about a rejection.
+  assert.deepEqual(new NoteStore(s.p.notesFile).take('hania::dm-hania'), ['[team note] The developer hired Zosia (id qa-two, QA); Zosia is on the team now. Not hired: Basia.']);
   s.router.send('dm-qa-two', 'hi');
   await s.router.idle();
   const args = s.calls[0]!.args;
@@ -2536,6 +2538,7 @@ test('hire from the interview writes the persona and carries the session', async
   assert.deepEqual(personaFiles(s.root), ['qa-two.md']);
   assert.deepEqual(s.sessions.get('qa-two', 'dm-qa-two'), { sessionId: interviewSession.sessionId, started: true });
   assert.equal(s.log.list('iv-001').at(-1)!.text, 'Hired Zosia.');
+  assert.deepEqual(new NoteStore(s.p.notesFile).take('hania::dm-hania'), ['[team note] The developer hired Zosia (id qa-two, QA); Zosia is on the team now. Not hired: Basia.']);
   s.router.send('dm-qa-two', 'x');
   await s.router.idle();
   const args = s.calls.at(-1)!.args;

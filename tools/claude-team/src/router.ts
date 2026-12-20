@@ -661,6 +661,11 @@ export class Router {
       channel: group.channel, author: 'system', kind: 'status',
       text: `Hired ${persona.name} (${persona.role}). ${shown} is written; commit it to keep ${persona.name}. Not hired: ${others}.`,
     });
+    // The status line is for the developer; HR learns of the hire with its next turn, as it learns of a rejection.
+    if (group.channel.startsWith('dm-')) {
+      this.notes.add(`${group.channel.slice(3)}::${group.channel}`,
+        `[team note] The developer hired ${persona.name} (id ${persona.id}, ${persona.role}); ${persona.name} is on the team now.${others ? ` Not hired: ${others}.` : ''}`);
+    }
     return persona;
   }
 
