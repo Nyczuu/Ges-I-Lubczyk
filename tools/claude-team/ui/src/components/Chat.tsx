@@ -324,6 +324,7 @@ export function Chat(props: Props) {
       {working && <div class="activity mono" aria-live="polite">{activity ?? 'working…'}</div>}
       <Composer
         key={channel}
+        draftKey={channel}
         placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : session ? `reply in ${session.key.toLowerCase()}` : scoutingSession ? `reply in ${scoutingSession.key.toLowerCase()}` : trainingSession ? `reply in ${trainingSession.key.toLowerCase()}` : brainstormSession ? `reply in ${brainstormSession.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
         hint={ticket ? `to ${pm} · @name to address someone` : session ? `to ${nameOf(session.hr)} · @name to address someone` : scoutingSession ? `to ${nameOf(scoutingSession.hr)}` : trainingSession ? `to ${nameOf(trainingSession.hr)} · @name to address someone` : brainstormSession ? `to ${nameOf(brainstormSession.lead)}` : undefined}
         replyingTo={replyTo ? nameOf(replyTo.author) : undefined}

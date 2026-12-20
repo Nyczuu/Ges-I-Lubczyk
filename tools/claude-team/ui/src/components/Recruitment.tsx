@@ -132,6 +132,7 @@ export function RecruitmentView({ recruitment: r, messages, hrName, working, act
       {canAct && !capped ? (
         <Composer
           key={`${r.id}:${tab?.draft ?? ''}`}
+          draftKey={`${r.id}:${tab?.draft ?? ''}`}
           placeholder={`message ${tab?.name ?? ''}`}
           hint={`to ${tab?.name ?? ''} · read-only interview`}
           onSend={(text) => onSend(text, tab!.draft)}
