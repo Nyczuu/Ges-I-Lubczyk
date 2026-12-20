@@ -19,7 +19,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie' | 'gap' | 'training';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie' | 'gap' | 'training' | 'brainstorm';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -40,6 +40,7 @@ export interface Message {
   aieCardId?: string;          // kind 'aie': AieCard id
   gapCardId?: string;          // kind 'gap': GapCard id
   trainingCardId?: string;     // kind 'training': TrainingCard id
+  brainstormCardId?: string;   // kind 'brainstorm': BrainstormCard id
   candidate?: string;          // iv- channels: the draft id of the tab it belongs to; absent means recruitment-wide
 }
 export interface Ticket {
@@ -98,6 +99,7 @@ export type TeamEvent =
   | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal }
   | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
   | { type: 'training'; session: TrainingSession; card?: TrainingCard }
+  | { type: 'brainstorm'; session?: BrainstormSession; card?: BrainstormCard; superseded?: BrainstormCard[] }
   | { type: 'aie'; card: AieCard }
   | { type: 'gap'; card: GapCard }
   | { type: 'interview'; recruitment: Recruitment }
@@ -218,6 +220,33 @@ export interface TrainingCard {
   fit?: FitRecord; extension?: string; usage?: TrainingUsage;          // kind 'training'
   reason?: string; role?: string; team?: string;                         // kind 'recruit' (specialty shared)
   status: 'pending' | 'applied' | 'dropped' | 'recruited' | 'dismissed' | 'superseded'; at: string;
+}
+
+export interface BrainstormIdea { title: string; text: string }
+/** What a brainstorm produces: a new ticket through the PM, or the answer to one open question in a ticket. */
+export type BrainstormOutcome =
+  | { kind: 'ticket' }
+  | { kind: 'answer'; ticket: string; question: string; asker: string };
+export interface BrainstormSession {
+  id: string; key: string;                         // 'bs-001' / 'BS-001'
+  topic: string; context?: string;
+  origin: 'developer' | 'question' | 'proposal'; proposedBy?: string; source?: string;  // source: the channel it came from
+  outcome: BrainstormOutcome;
+  lead: string; techLead: string; members: string[];   // members always include lead and techLead
+  suggested: string[];                                  // hint for the lead
+  phase: 'lineup' | 'ideas' | 'discussion' | 'proposed' | 'closed';
+  ideas: Record<string, BrainstormIdea[] | 'passed'>;
+  turnsUsed: number; turnCap: number; closedReason?: string; at: string;
+}
+export interface BrainstormOption { title: string; description: string; pros: string; cons: string; supporters: string[] }
+export interface BrainstormCard {
+  id: string; kind: 'proposal' | 'lineup' | 'outcome'; channel: string; session?: string;   // proposal: no session until started
+  by?: string; topic?: string; why?: string; question?: string; suggested?: string[];      // proposal
+  members?: string[];                                                                      // lineup (why shared)
+  summary?: string; options?: BrainstormOption[]; recommended?: number; recommendWhy?: string;
+  consensus?: boolean; dissent?: string; chosen?: number;                                  // outcome
+  status: 'pending' | 'started' | 'declined' | 'confirmed' | 'accepted' | 'dropped' | 'superseded';
+  at: string;
 }
 
 /** Team-wide numbers the AI Engineer may tune. */

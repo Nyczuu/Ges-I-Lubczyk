@@ -551,6 +551,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         training: { ...s.training, [e.session.id]: e.session },
         trainingCards: e.card ? { ...s.trainingCards, [e.card.id]: e.card } : s.trainingCards,
       };
+    case 'brainstorm':
+      return s; // Task 5 stores brainstorm sessions and cards.
     case 'gap':
       return { ...s, gapCards: { ...s.gapCards, [e.card.id]: e.card } };
     // The bare `org` event only says the data changed; the fetched view (carried by the same action type) replaces it.
