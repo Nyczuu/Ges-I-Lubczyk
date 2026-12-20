@@ -20,6 +20,45 @@ function day(at: string): string {
 }
 
 /** The team-wide values, their defaults and the log of changes the AI Engineer's tuning cards made. */
+/** The language personas write to the developer in; saved on enter or blur when it changed. */
+function Language() {
+  const [saved, setSaved] = useState<string | null>(null);
+  const [value, setValue] = useState('');
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    let live = true;
+    api.preferences().then((p) => { if (live) { setSaved(p.language); setValue(p.language); } }, () => { if (live) setNote('could not load'); });
+    return () => { live = false; };
+  }, []);
+  const save = async (): Promise<void> => {
+    const next = value.trim();
+    if (saved === null || next === saved) return;
+    try {
+      const p = await api.setPreferences(next);
+      setSaved(p.language);
+      setValue(p.language);
+      setNote('saved; applies from each persona\'s next turn');
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  return (
+    <section aria-label="language">
+      <h2>language</h2>
+      <label class="lang">
+        <span class="src">personas write to you in this language; the repository stays in English</span>
+        <input
+          type="text" maxLength={40} aria-label="language personas write to you in" value={value} disabled={saved === null}
+          onInput={(e) => { setValue(e.currentTarget.value); setNote(''); }}
+          onBlur={() => void save()}
+          onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
+        />
+      </label>
+      {note && <div class="mono src" role="status">{note}</div>}
+    </section>
+  );
+}
+
 export function Settings({ settings, defaults }: Props) {
   const [changes, setChanges] = useState<Change[]>([]);
   // Reload the log when a value changes, including from another tab (the WS `settings` event updates `settings`).
@@ -56,6 +95,7 @@ export function Settings({ settings, defaults }: Props) {
           </table>
         )}
       </section>
+      <Language />
       <section>
         <h2>change log · {changes.length}</h2>
         {changes.length === 0 && <p class="empty">no changes yet.</p>}

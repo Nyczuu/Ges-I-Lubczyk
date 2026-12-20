@@ -50,7 +50,7 @@ Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides 
 Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `sessions.json` (persona session ids),
 `memory/` (agreements and change logs), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
 turn), `feedback.json` (feedback sessions and their change cards), `scouting/` (`sessions.json`, `cards.json`, `skips.json`,
-`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `training/` (`sessions.json` and `cards.json`), `brainstorm/` (`sessions.json` and `cards.json`), `settings.json` (tuned team values),
+`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `training/` (`sessions.json` and `cards.json`), `brainstorm/` (`sessions.json` and `cards.json`), `settings.json` (tuned team values), `preferences.json` (your language),
 `stats.json` (persona stats), `aie-cards.json` (AI Engineer cards), `gaps.json` and `gap-cards.json` (gap review), `scout-cache/` (fetched third-party clones;
 it stays at this path when `--state` moves the rest; `--scout-cache` moves it) and `run/` (generated MCP configs and prompt
 files). Persona definitions live in the repo under `personas/`.
@@ -453,6 +453,10 @@ A brainstorm is for a topic with no obvious answer: the team thinks it through t
   pending); one that does not parse is moved aside to `settings.json.corrupt-<ms>` before the next write.
   `GET /api/settings` returns the current values plus `defaults`; the settings view (rail button, or `g s`) shows both
   and the team change log. A `--compact-at` outside 0.5-0.9 still starts, with a warning.
+- **Language** (`<state>/preferences.json`; `GET`/`PATCH /api/preferences {"language":"Polish"}`, or the settings
+  view's language field): the language personas and interview candidates write to you in, from their next turn;
+  default English. Everything they write into the repository (specs, code, comments, commit messages, docs) stays in
+  English. It is yours alone: no persona tunes it. A name of 1-40 letters, spaces or hyphens.
 - **Stats** (`<state>/stats.json`; `GET /api/stats`, `GET /api/personas/<id>/stats`, and on the profile): per persona,
   turns (per ticket too), questions to you per ticket, compactions, re-asked questions, ticket-cap stops and
   `turnsPerTask` stops. **Re-ask rule:** a re-ask is a question a persona posts in a ticket, feedback or scouting

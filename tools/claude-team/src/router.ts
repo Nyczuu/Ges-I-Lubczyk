@@ -17,6 +17,7 @@ import type { OfferStore } from './state/offers.ts';
 import type { ScoutingStore } from './state/scouting.ts';
 import type { TrainingStore } from './state/training.ts';
 import type { BrainstormStore } from './state/brainstorm.ts';
+import type { Preferences, PreferencesStore } from './state/preferences.ts';
 import type { SnapshotStore } from './state/snapshots.ts';
 import type { Runner } from './scout/run.ts';
 import type { SessionMap } from './state/sessions.ts';
@@ -69,6 +70,8 @@ export interface RouterDeps {
   training: TrainingStore;
   /** Brainstorm sessions and their proposal, line-up and outcome cards. */
   brainstorm: BrainstormStore;
+  /** The developer's own choices (the language personas write to them in). */
+  preferences: PreferencesStore;
   /** GitHub star snapshots, for growth. */
   snapshots: SnapshotStore;
   /** Runs `gh` and `git` for the scouting tools; personas never do. */
@@ -310,6 +313,19 @@ export class Router {
   /** The AI Engineer's review_tool. */
   reviewTool(persona: string, channel: string, input: unknown): TrainingSessionResult {
     return this.trainingDesk.reviewTool(persona, channel, input);
+  }
+
+  preferences(): Preferences {
+    return this.deps.preferences.get();
+  }
+
+  /** Sets the developer's preferences; throws `BadRequest` for a bad value. */
+  setPreferences(p: { language?: unknown }): Preferences {
+    try {
+      return this.deps.preferences.set(p);
+    } catch (e) {
+      throw new BadRequest(e instanceof Error ? e.message : String(e));
+    }
   }
 
   /** The developer's brainstorm: a topic, or an open question in a ticket. Throws `BadRequest`, `NotFound` or `Conflict`. */
@@ -889,8 +905,8 @@ export class Router {
       ? d.tickets.list().flatMap((t) => (t.members.includes(persona.id) && t.worktree && fs.existsSync(t.worktree) ? [t.worktree] : []))
       : [];
     fs.writeFileSync(promptFile, iv
-      ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams, ...this.interviewDesk.briefing(iv, persona.id) })
-      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, training, brainstorm, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
+      ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams, ...this.interviewDesk.briefing(iv, persona.id), language: d.preferences.get().language })
+      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, training, brainstorm, channel, language: d.preferences.get().language, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
     let mcpConfigFile: string;
     if (iv) {
       mcpConfigFile = path.join(d.runDir, `${persona.id}-${channel}.mcp.json`);

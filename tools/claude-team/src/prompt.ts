@@ -30,6 +30,11 @@ const TEAM_PROTOCOL =
   + 'If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool. '
   + 'When a question you asked the developer deserves several views, propose a brainstorm on it with propose_brainstorm and the question\'s id.';
 
+/** The developer's language for replies; the repository itself stays in English (CLAUDE.md). */
+export function languageRule(language = 'English'): string {
+  return `Write to the developer in ${language}; everything you write into the repository (specs, code, comments, commit messages, docs) stays in English.`;
+}
+
 function howYouWork(p: Persona): string {
   const t = p.traits;
   return [
@@ -193,7 +198,7 @@ function team(p: Persona, roster: Persona[], teams: Team[], group?: { key: strin
 export function buildSystemPrompt(
   p: Persona,
   accepted: Agreement[],
-  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; training?: TrainingSession; brainstorm?: BrainstormSession; channel?: string; digest: string; team?: Persona[]; teams?: Team[] },
+  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; training?: TrainingSession; brainstorm?: BrainstormSession; channel?: string; language?: string; digest: string; team?: Persona[]; teams?: Team[] },
 ): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
@@ -226,7 +231,7 @@ export function buildSystemPrompt(
     `## Team\n${team(p, roster, ctx?.teams ?? [], group)}`,
     `## Agreements in force\n${agreements}`,
     `## My other work\n${ctx?.digest ?? '- none'}`,
-    `## Team protocol\n${TEAM_PROTOCOL}`,
+    `## Team protocol\n${TEAM_PROTOCOL} ${languageRule(ctx?.language)}`,
     ...(fbText ? [`## Feedback session\n${fbText}`] : []),
     ...(scText ? [`## Skill scouting\n${scText}`] : []),
     ...(trText ? [`## Training\n${trText}`] : []),
@@ -247,6 +252,8 @@ export interface InterviewBriefing {
   rivals: { name: string; pitch: string }[];
   /** Turns a candidate may take in the interview. */
   turnCap: number;
+  /** The developer's language for replies (the Settings preference). */
+  language?: string;
 }
 
 const sentence = (s: string): string => `${s.trim().replace(/[.!?]$/, '')}.`;
@@ -272,7 +279,8 @@ export function buildInterviewPrompt(p: Persona, ctx: InterviewBriefing): string
       + 'say so and say what you would do within it.',
     'Rules: you can only read the repository; when asked for a code change, propose it as a diff in your reply. '
       + `You cannot message the team or use team tools. You have at most ${ctx.turnCap} turns in this interview. `
-      + 'If you are hired, this conversation continues in your direct channel. Answer in your own character.',
+      + 'If you are hired, this conversation continues in your direct channel. Answer in your own character. '
+      + languageRule(ctx.language),
   ].join('\n\n');
   return [
     `# You are ${p.name}, a candidate for ${ctx.role} on the developer's team`,
