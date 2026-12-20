@@ -356,6 +356,8 @@ test('make_candidates description asks to keep revised ids', async () => {
   await withServer(200, async (client) => {
     const tool = (await client.listTools()).tools.find((t) => t.name === 'make_candidates')!;
     assert.match(tool.description ?? '', /When revising a candidate the developer interviewed, keep its id, so the interview continues with it; give a new id to a new candidate\./);
+    assert.match(JSON.stringify(tool.inputSchema), /Every candidate reads it before its interview/);
+    assert.deepEqual((tool.inputSchema as { required?: string[] }).required?.sort(), ['brief', 'candidates']);
   });
 });
 
@@ -376,17 +378,22 @@ test('make_candidates and list_skills call the backend', async () => {
 
   const candidates = [{ draft: { id: 'a' }, pitch: 'p', reasons: { x: 'y' } }, { draft: { id: 'b' }, pitch: 'p', reasons: {} }];
   await withServer(201, async (client, seen) => {
-    const r: any = await client.callTool({ name: 'make_candidates', arguments: { candidates } });
+    const r: any = await client.callTool({ name: 'make_candidates', arguments: { candidates, brief: 'Gates replace review.' } });
     assert.notEqual(r.isError, true);
     assert.equal(
       r.content[0].text,
       'Posted 2 candidates (group g1); the developer will hire one, ask for changes, or discard.\nCandidate 1 (a): uses "z" is not installed; install it or drop it',
     );
     assert.equal(seen.url, '/internal/offers');
-    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', candidates });
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', candidates, brief: 'Gates replace review.' });
   }, undefined, { group: { id: 'g1', candidates: [{ draft: { id: 'a' }, warnings: ['uses "z" is not installed; install it or drop it'] }, { draft: { id: 'b' }, warnings: [] }] } });
-  await withServer(400, async (client) => {
+  await withServer(201, async (client, seen) => {
     const r: any = await client.callTool({ name: 'make_candidates', arguments: { candidates } });
+    assert.equal(r.isError, true, 'a brief is required');
+    assert.equal(seen.url, undefined);
+  }, undefined, { group: { id: 'g1' } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'make_candidates', arguments: { candidates, brief: 'b' } });
     assert.equal(r.isError, true);
     assert.equal(r.content[0].text, 'group: needs 2-3 candidates');
   }, undefined, { error: 'group: needs 2-3 candidates' });

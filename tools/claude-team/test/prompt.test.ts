@@ -32,15 +32,41 @@ function agreement(over: Partial<Agreement> = {}): Agreement {
 
 test('interview prompt names the role and the read-only rule and has no team protocol', () => {
   const candidate: Persona = { ...bartek, id: 'qa-two', name: 'Zosia', role: 'QA' };
-  const text = buildInterviewPrompt(candidate, { key: 'IV-001', role: 'QA', team: personas, teams: [] });
+  const text = buildInterviewPrompt(candidate, { key: 'IV-001', role: 'QA', team: personas, teams: [], rivals: [], turnCap: 12 });
   assert.ok(text.startsWith("# You are Zosia, a candidate for QA on the developer's team"));
   assert.ok(text.includes('## Character'));
   assert.ok(text.includes('## Duties'));
   assert.ok(text.includes('## Interview\nThis is IV-001, a recruitment interview. You are not hired yet.'));
-  assert.ok(text.includes('propose any code change as a diff in your reply'));
+  assert.ok(text.includes('when asked for a code change, propose it as a diff in your reply'));
   for (const absent of ['## Team protocol', '## Agreements in force', '## My other work', 'post_message']) {
     assert.equal(text.includes(absent), false, absent);
   }
+});
+
+test('interview prompt briefs the candidate: why the team hires, its pitch, the others and the purpose', () => {
+  const candidate: Persona = { ...bartek, id: 'qa-two', name: 'Zosia', role: 'QA', specialty: 'flaky tests' };
+  const text = buildInterviewPrompt(candidate, {
+    key: 'IV-001', role: 'QA', team: personas, teams: [], turnCap: 12,
+    brief: 'We ship plugins without reading agent code.\nGates must catch regressions.',
+    pitch: 'Depth: owns every gate', rivals: [{ name: 'Basia', pitch: 'Speed: cheap gates first.' }],
+  });
+  assert.ok(text.includes('Why the team is hiring, from HR:\nWe ship plugins without reading agent code.\nGates must catch regressions.'));
+  assert.ok(text.includes('HR offered you as: Depth: owns every gate. Your specialty: flaky tests.'));
+  assert.ok(text.includes('Other candidates for this role:\n- Basia: Speed: cheap gates first.'));
+  assert.match(text, /whether you understand the goal and how you would approach it, within your own scope/);
+  assert.match(text, /Answer at the depth the developer asks for/);
+  assert.match(text, /no file lists or full implementation plans unless asked/);
+  assert.match(text, /You have at most 12 turns in this interview/);
+  assert.match(text, /If you are hired, this conversation continues in your direct channel/);
+});
+
+test('interview prompt without a brief, pitch or rivals leaves those parts out', () => {
+  const candidate: Persona = { ...bartek, id: 'qa-two', name: 'Zosia', role: 'QA', specialty: undefined };
+  const text = buildInterviewPrompt(candidate, { key: 'IV-001', role: 'QA', team: personas, teams: [], rivals: [], turnCap: 12 });
+  for (const absent of ['Why the team is hiring', 'HR offered you as', 'Your specialty', 'Other candidates']) {
+    assert.equal(text.includes(absent), false, absent);
+  }
+  assert.match(text, /whether you understand the goal/);
 });
 
 test('includes trait lines for bartek', () => {

@@ -174,6 +174,8 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
   team's prompts, turn caps and compaction.`). Hania (HR, sonnet, read-only plus `Skill`) asks only what she cannot
   infer, researches with `list_skills`, and posts **one card of 2-3 candidates** for that role with `make_candidates`.
   The candidates share the role and differ in their skill set (no two may have the same `uses`) and in their traits.
+  With the card she writes a **brief** (required, at most 2000 characters): why the team hires the role, the problem
+  it solves and what success looks like, from the whole conversation. It shows on the card above the candidates.
 - **What a candidate shows.** Name, role, a one-line pitch (what sets it apart), character, duties, model and effort,
   traits, tools, and every `uses` entry with its reason and where it resolves (`repo`, `plugin:<key>`, or
   `not installed`), plus any warnings.
@@ -186,9 +188,12 @@ Switch views with `g b` (board), `g h` (team health) and `g i` (inbox): press `g
   only, and it answers there; a candidate runs nothing until its tab gets a message. A candidate is not a persona yet:
   its turn runs on the draft's model, effort, character, duties, `uses` and traits, with **read-only tools** (only
   `Read`, `Grep`, `Glob`, `Skill`, `WebSearch`, `WebFetch` of its draft, plus `TodoWrite`), no team tools,
-  no approvals and no stats, in the main checkout. It proposes code changes as diffs in its reply. Each candidate has
-  12 turns. Each tab has `hire` and `reject` (with an optional one-line reason); `reject` moves to the next open
-  tab, and Hania gets the verdict (name, id and reason) with her next turn. API: `GET /api/interviews`,
+  no approvals and no stats, in the main checkout. Its prompt carries Hania's brief, its own pitch and specialty, the
+  other candidates' names and pitches, and what the interview is for: whether it understands the goal and how it would
+  approach it within its scope, answered at the depth you ask, with no file lists or full plans unless asked. It
+  proposes code changes as diffs in its reply when asked. Each candidate has 12 turns. Each tab has `hire` and
+  `reject` (with an optional one-line reason); `reject` moves to the next open tab, and Hania gets the verdict (name,
+  id and reason) with her next turn. API: `GET /api/interviews`,
   `POST /api/channels/iv-<NNN>/messages {"text":"...","candidate":"<draft id>"}`,
   `POST /api/interviews/iv-<NNN> {"action":"hire"|"reject","candidate":"<draft id>","reason":"..."}`.
 - **Revisions.** When Hania posts a revised card for the same role, it joins the open recruitment: new candidates

@@ -480,7 +480,7 @@ export function createServer(deps: ServerDeps): http.Server {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
         if (!persona) throw new HttpError(400, 'unknown persona');
-        const r = deps.router.makeCandidates(persona.id, typeof b.channel === 'string' ? b.channel : '', { candidates: b.candidates });
+        const r = deps.router.makeCandidates(persona.id, typeof b.channel === 'string' ? b.channel : '', { candidates: b.candidates, ...(b.brief !== undefined ? { brief: b.brief } : {}) });
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 201, { group: r.group });
       }
