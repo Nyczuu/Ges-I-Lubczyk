@@ -2677,3 +2677,33 @@ test('a training channel turn carries the training protocol; developer messages 
   assert.ok(s.router.canRead('hania', 'tr-001'));
   assert.ok(!s.router.canRead('ola', 'tr-001'));
 });
+
+// ---- team brainstorm ----
+
+test('a brainstorm turn carries the brainstorm protocol; developer messages reach the lead', async () => {
+  const s = setup(() => ({}));
+  const session = s.router.startBrainstorm({ topic: 'Should we cache prices?' });
+  await s.router.idle();
+  assert.equal(session.id, 'bs-001');
+  assert.ok(promptOf(s.calls[0]!).includes('## Brainstorm\n'));
+  assert.ok(!promptOf(s.calls[0]!).includes('## Ticket protocol'));
+  assert.equal(s.router.send('bs-001', 'Keep it small.').to, 'ola');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(s.router.brainstormSession('bs-001')!.turnsUsed, 2);
+  assert.ok(s.router.canRead('ola', 'bs-001'));
+  assert.ok(!s.router.canRead('kasia', 'bs-001'));
+});
+
+test('answering a bound question in its ticket closes the brainstorm', async () => {
+  const s = setup(() => ({}));
+  const ticket = s.tickets.open({ key: 'GIL-012', title: 'Price cache', openedBy: 'piotr', turnCap: 60 });
+  s.tickets.addMember(ticket.id, 'bartek');
+  const q = s.log.append({ channel: ticket.id, author: 'bartek', kind: 'team', type: 'question', to: 'you', blocking: true, text: 'Cache?' });
+  s.router.startBrainstorm({ topic: 'Cache?', question: { ticket: ticket.id, message: q.id } });
+  await s.router.idle();
+  s.router.send(ticket.id, 'Yes, per store.', q.id);
+  await s.router.idle();
+  const after = s.router.brainstormSession('bs-001')!;
+  assert.deepEqual([after.phase, after.closedReason], ['closed', 'No outcome: the question was answered by hand']);
+});

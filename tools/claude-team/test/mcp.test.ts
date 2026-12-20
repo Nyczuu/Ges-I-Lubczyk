@@ -73,9 +73,9 @@ test('config points at server with env', () => {
 });
 
 const ALL_TOOLS = [
-  'close_feedback', 'close_gap', 'close_scouting', 'close_training', 'declare_files', 'fetch_source', 'forward_message', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
-  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_gap', 'propose_memory', 'propose_skills', 'propose_training', 'propose_tuning', 'read_channel', 'read_directory', 'read_profile', 'read_stats',
-  'recommend_recruit', 'record_fit', 'record_review', 'request_approval', 'retitle_ticket', 'review_tool', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting', 'start_training',
+  'close_brainstorm', 'close_feedback', 'close_gap', 'close_scouting', 'close_training', 'declare_files', 'fetch_source', 'forward_message', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
+  'open_ticket', 'post_message', 'propose_agreement', 'propose_brainstorm', 'propose_change', 'propose_gap', 'propose_memory', 'propose_outcome', 'propose_skills', 'propose_training', 'propose_tuning', 'read_channel', 'read_directory', 'read_profile', 'read_stats',
+  'recommend_recruit', 'record_fit', 'record_review', 'request_approval', 'retitle_ticket', 'review_tool', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'set_lineup', 'start_scouting', 'start_training', 'submit_ideas',
 ];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
@@ -655,5 +655,56 @@ test('training tools call the backend', async () => {
     assert.equal(r.content[0].text, 'Recorded ok for Bash(npm test:*).');
     assert.equal(seen.url, '/internal/training/tool-review');
     assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(npm test:*)', verdict: 'ok', notes: 'runs tests' });
+  });
+});
+
+test('propose_brainstorm and submit_ideas are offered to every persona; the lead tools to the PO only', () => {
+  const all = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+  const names = (id: string) => teamTools(all.find((p) => p.id === id)!).map((t) => t.replace('mcp__team__', ''));
+  for (const id of ['bartek', 'tomek', 'ola', 'hania']) {
+    assert.ok(names(id).includes('propose_brainstorm'), id);
+    assert.ok(names(id).includes('submit_ideas'), id);
+  }
+  for (const t of ['set_lineup', 'propose_outcome', 'close_brainstorm']) {
+    assert.ok(names('ola').includes(t), t);
+    assert.ok(!names('bartek').includes(t), t);
+  }
+});
+
+test('brainstorm tools call the backend', async () => {
+  const proposal = { topic: 'Cache prices?', why: 'several views', question: 'm-1', members: ['kasia'] };
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_brainstorm', arguments: proposal });
+    assert.equal(r.content[0].text, 'Posted the brainstorm proposal.');
+    assert.equal(seen.url, '/internal/brainstorm/propose');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', input: proposal });
+  }, undefined, { card: { id: 'c1' } });
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'set_lineup', arguments: { members: ['kasia'], why: 'QA risk' } });
+    assert.equal(r.content[0].text, 'Posted the line-up.');
+    assert.equal(seen.url, '/internal/brainstorm/lineup');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', input: { members: ['kasia'], why: 'QA risk' } });
+  }, undefined, { card: { id: 'c2' } });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'submit_ideas', arguments: { ideas: [{ title: 'Inbox', text: 'One per team.' }] } });
+    assert.equal(r.content[0].text, 'Your ideas are in.');
+    assert.equal(seen.url, '/internal/brainstorm/ideas');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', input: { ideas: [{ title: 'Inbox', text: 'One per team.' }] } });
+  });
+  const outcome = {
+    summary: 's', options: [{ title: 'A', description: 'a', pros: 'p', cons: 'c', supporters: ['ola'] }, { title: 'B', description: 'b', pros: 'p', cons: 'c', supporters: [] }],
+    recommended: 0, why: 'w', consensus: true,
+  };
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_outcome', arguments: outcome });
+    assert.equal(r.content[0].text, 'Posted the outcome card.');
+    assert.equal(seen.url, '/internal/brainstorm/outcome');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', input: outcome });
+  }, undefined, { card: { id: 'c3' } });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'close_brainstorm', arguments: { reason: 'nothing useful' } });
+    assert.equal(r.content[0].text, 'Closed without an outcome.');
+    assert.equal(seen.url, '/internal/brainstorm/close');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', reason: 'nothing useful' });
   });
 });
