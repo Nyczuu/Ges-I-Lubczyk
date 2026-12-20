@@ -2707,3 +2707,17 @@ test('answering a bound question in its ticket closes the brainstorm', async () 
   const after = s.router.brainstormSession('bs-001')!;
   assert.deepEqual([after.phase, after.closedReason], ['closed', 'No outcome: the question was answered by hand']);
 });
+
+test('an ideas turn that fails before it runs still counts as a pass', async () => {
+  const s = setup(() => ({}));
+  s.router.startBrainstorm({ topic: 'Cache?' });
+  await s.router.idle();
+  assert.equal(s.router.setLineup('ola', 'bs-001', { members: [], why: 'small' }).ok, true);
+  // Every ideas turn now fails while the router prepares it, before the run starts.
+  (s.router as unknown as { deps: { mcpConfig: () => string } }).deps.mcpConfig = () => { throw new Error('no config'); };
+  s.router.decideBrainstorm(s.router.pendingBrainstormCards()[0]!.id, 'confirm');
+  await s.router.idle();
+  const after = s.router.brainstormSession('bs-001')!;
+  assert.deepEqual(after.ideas, { ola: 'passed', tomek: 'passed' });
+  assert.equal(after.phase, 'discussion');
+});

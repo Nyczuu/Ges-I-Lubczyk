@@ -822,6 +822,10 @@ export class Router {
         this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
       } catch { /* never let logging break the chain */ }
     }).finally(() => {
+      // Here, not in turn(): a turn that fails while it is prepared, before its run, must still end an ideas turn.
+      if (channel.startsWith('bs-')) {
+        try { this.brainstormDesk.turnEnded(persona.id, channel); } catch { /* never let it break the chain */ }
+      }
       this.inFlight.set(channel, (this.inFlight.get(channel) ?? 1) - 1);
       this.personaInFlight.set(persona.id, (this.personaInFlight.get(persona.id) ?? 1) - 1);
     });
@@ -975,7 +979,6 @@ export class Router {
       author('system', `${persona.name} could not finish: ${errText(e)}`, 'system');
     } finally {
       if (ticket) this.signalIdle(persona, ticket, logStart);
-      if (brainstorm) this.brainstormDesk.turnEnded(persona.id, channel);
       d.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
     }
   }

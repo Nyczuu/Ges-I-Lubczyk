@@ -262,9 +262,10 @@ export class BrainstormDesk {
     return after;
   }
 
-  /** Developer message: always to the lead. */
+  /** Developer message: always to the lead; refused in the ideas round, where the lead may get no turn to read it. */
   developerMessage(session: BrainstormSession, text: string, replyTo?: string): Message {
     if (!isLiveBrainstorm(session)) throw new Conflict(`${session.key} is closed`);
+    if (session.phase === 'ideas') throw new Conflict(`${session.key} is in its ideas round; write to ${this.name(session.lead)} when the discussion starts`);
     const lead = this.persona(session.lead);
     if (!lead) throw new Error(`unknown persona: ${session.lead}`);
     const log = this.d.log.list(session.id);
@@ -406,9 +407,11 @@ export class BrainstormDesk {
   /** Confirms the line-up (the developer's members replace the lead's when given) and starts the ideas round. */
   private confirm(card: BrainstormCard, session: BrainstormSession, extra?: string[]): BrainstormCard {
     if (session.phase !== 'lineup') throw new Conflict(`${session.key} is past its line-up`);
-    const members = extra === undefined
+    // A member who left the team since the line-up would never submit or pass: the round would wait forever.
+    const members = (extra === undefined
       ? card.members ?? [session.lead, session.techLead]
-      : validateLineup({ members: extra, why: card.why ?? 'line-up' }, { lead: session.lead, techLead: session.techLead, known: (id) => this.persona(id) !== undefined }).members;
+      : validateLineup({ members: extra, why: card.why ?? 'line-up' }, { lead: session.lead, techLead: session.techLead, known: (id) => this.persona(id) !== undefined }).members)
+      .filter((id) => this.persona(id) !== undefined);
     const done = this.settle(card.id, 'confirmed');
     this.d.brainstorm.setMembers(session.id, members);
     const after = this.d.brainstorm.setPhase(session.id, 'ideas');
@@ -479,6 +482,12 @@ export class BrainstormDesk {
     const s = this.existing(id);
     const drop = (why: string): false => {
       this.host.post({ channel: id, author: 'system', kind: 'system', text: `Dropped a turn for ${persona.name}: ${why}` });
+      // A member refused in the ideas round gets no other turn there: it passes, so the round can still complete.
+      const now = this.d.brainstorm.get(id);
+      if (now && now.phase === 'ideas' && this.inSession(now, persona.id) && now.ideas[persona.id] === undefined) {
+        this.d.brainstorm.setIdeas(id, persona.id, 'passed');
+        this.ideasIn(id);
+      }
       return false;
     };
     if (!isLiveBrainstorm(s)) return drop(`${s.key} is closed.`);

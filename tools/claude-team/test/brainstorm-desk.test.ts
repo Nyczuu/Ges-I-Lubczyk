@@ -319,3 +319,42 @@ test('admit follows the phase: line-up lead only, ideas only members without ide
   assert.equal(s.desk.canRead('tomek', session.id), true);
   assert.equal(s.desk.canRead('kasia', session.id), false);
 });
+
+// ---- final review fixes ----
+
+test('confirm leaves out a member who is no longer hired, so the ideas round can complete', () => {
+  const s = setup();
+  const session = s.desk.start({ topic: 'T' });
+  s.desk.setLineup('ola', session.id, { members: ['kasia'], why: 'QA risk' });
+  s.personas.splice(s.personas.findIndex((p) => p.id === 'kasia'), 1);
+  s.desk.decide(pending(s, 'lineup').id, 'confirm');
+  assert.deepEqual(s.brainstorm.get(session.id)!.members, ['ola', 'tomek']);
+  for (const m of ['ola', 'tomek']) {
+    s.desk.admit(persona(s, m), session.id);
+    s.desk.submitIdeas(m, session.id, { ideas: [] });
+  }
+  assert.equal(s.brainstorm.get(session.id)!.phase, 'discussion');
+});
+
+test('a member refused in the ideas round passes, so the round still completes', () => {
+  const s = setup();
+  const session = s.desk.start({ topic: 'T' });
+  s.desk.setLineup('ola', session.id, { members: [], why: 'small' });
+  s.desk.decide(pending(s, 'lineup').id, 'confirm'); // cap 12
+  for (let i = 0; i < 11; i++) s.desk.countTurn(session.id);
+  s.desk.admit(persona(s, 'ola'), session.id);
+  s.desk.submitIdeas('ola', session.id, { ideas: [{ title: 'Inbox', text: 'One per team.' }] });
+  assert.equal(s.desk.admit(persona(s, 'tomek'), session.id), false); // the last turn is the lead's
+  const after = s.brainstorm.get(session.id)!;
+  assert.equal(after.ideas.tomek, 'passed');
+  assert.equal(after.phase, 'discussion');
+});
+
+test('a developer message during the ideas round is refused instead of lost', () => {
+  const s = setup();
+  const session = s.desk.start({ topic: 'T' });
+  s.desk.setLineup('ola', session.id, { members: [], why: 'small' });
+  s.desk.decide(pending(s, 'lineup').id, 'confirm');
+  assert.throws(() => s.desk.developerMessage(s.brainstorm.get(session.id)!, 'one more thing'),
+    (e) => e instanceof Conflict && e.message === 'BS-001 is in its ideas round; write to Ola when the discussion starts');
+});
