@@ -1,7 +1,7 @@
 # Claude team: team brainstorm — design
 
 **Date:** 2026-12-20
-**Status:** PROPOSED — written after the brainstorming conversation with the developer; not yet approved.
+**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-20; plan in `Docs/superpowers/plans/2026-12-20-claude-team-brainstorm.md`.
 
 ## Problem
 
