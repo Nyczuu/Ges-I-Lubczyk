@@ -139,6 +139,9 @@ function installFor(u: string, market: MarketplacePlugin[]): { install: string }
   return { install: marketplaceInstall(entries[0]!.name, entries[0]!.marketplace) };
 }
 
+/** Characters in HR's brief for an offer. */
+export const MAX_BRIEF = 2000;
+
 export function validateCandidates(
   input: unknown,
   ctx: { existingIds: string[]; repoRoot: string; catalog: SkillEntry[]; teams: Team[]; marketplace?: MarketplacePlugin[] },
@@ -147,6 +150,11 @@ export function validateCandidates(
   const items = isObj(input) && Array.isArray(input.candidates) ? input.candidates : null;
   if (!items) return { ok: false, errors: ['group: expected { candidates: [...] }'] };
   if (items.length < 2 || items.length > 3) errors.push('group: needs 2-3 candidates');
+  // Optional here: a hire revalidates a stored group, and groups made before briefs existed have none.
+  if (isObj(input) && input.brief !== undefined) {
+    const problem = text(input.brief, MAX_BRIEF, false);
+    if (problem) errors.push(`group: brief ${problem}`);
+  }
 
   const out: Candidate[] = [];
   items.forEach((item, i) => {

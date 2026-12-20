@@ -245,10 +245,13 @@ if (offered('make_candidates')) server.registerTool(
   'make_candidates',
   {
     description: 'Post 2-3 candidate personas for one role as one card in your channel. They differ in skills and traits. The developer interviews them and hires one, asks you for changes, or discards. When revising a candidate the developer interviewed, keep its id, so the interview continues with it; give a new id to a new candidate.',
-    inputSchema: { candidates: z.array(candidateShape).describe('2-3 candidates, same role, different id, name and skill set.') },
+    inputSchema: {
+      candidates: z.array(candidateShape).describe('2-3 candidates, same role, different id, name and skill set.'),
+      brief: z.string().min(1).max(2000).describe('Why the team is hiring this role: the problem it solves, what success looks like and the facts the developer gave you, from the whole conversation, not only the last message. Every candidate reads it before its interview.'),
+    },
   },
-  async ({ candidates }) => {
-    const r = await callBackend('/internal/offers', { method: 'POST', body: { persona, channel, candidates } });
+  async ({ candidates, brief }) => {
+    const r = await callBackend('/internal/offers', { method: 'POST', body: { persona, channel, candidates, brief } });
     if (!r.ok) return r.result;
     const group = r.json?.group;
     const lines = [`Posted ${candidates.length} candidates (group ${String(group?.id ?? '')}); the developer will hire one, ask for changes, or discard.`];

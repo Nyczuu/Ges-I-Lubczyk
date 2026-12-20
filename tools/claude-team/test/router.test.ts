@@ -2464,6 +2464,41 @@ test('a candidate answers in its tab with read-only tools and no team tools', as
   assert.equal(s.router.interviewSession('iv-001')!.candidates[0]!.turnsUsed, 1);
 });
 
+test('an offer keeps HR\'s brief, and a brief must be 1 to 2000 characters', () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  for (const brief of ['', '   ', 'x'.repeat(2001), 42]) {
+    const bad = s.router.makeCandidates('hania', 'dm-hania', { ...group(), brief });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) assert.match(bad.error, /^group: brief /);
+  }
+  const r = s.router.makeCandidates('hania', 'dm-hania', { ...group(), brief: '  Gates replace review.\nThey run in a loop.  ' });
+  assert.ok(r.ok);
+  if (r.ok) assert.equal(r.group.brief, 'Gates replace review.\nThey run in a loop.');
+  const none = s.router.makeCandidates('hania', 'dm-hania', group('qa-four', 'qa-five'));
+  assert.ok(none.ok);
+  if (none.ok) assert.equal('brief' in none.group, false);
+});
+
+test('a candidate\'s prompt carries the brief, its pitch and the other candidates', async () => {
+  const s = setup(() => ({}), { personas: [...hr] });
+  const g = ivGroup();
+  g.candidates[0]!.pitch = 'Depth: owns every gate.';
+  g.candidates[1]!.pitch = 'Speed: cheap gates first.';
+  const r = s.router.makeCandidates('hania', 'dm-hania', { ...g, brief: 'Gates replace review.' });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  s.router.startInterview(r.group.id);
+  s.router.send('iv-001', 'hi', undefined, 'qa-two');
+  await s.router.idle();
+  const args = s.calls[0]!.args;
+  const prompt = fs.readFileSync(args[args.indexOf('--append-system-prompt-file') + 1]!, 'utf8');
+  assert.ok(prompt.includes('Why the team is hiring, from HR:\nGates replace review.'));
+  assert.ok(prompt.includes('HR offered you as: Depth: owns every gate.'));
+  assert.ok(prompt.includes('Other candidates for this role:\n- Basia: Speed: cheap gates first.'));
+  assert.equal(prompt.includes('- Zosia:'), false);
+  assert.match(prompt, /at most 12 turns/);
+});
+
 test('interview messages need a known open candidate', () => {
   const s = interviewSetup();
   s.router.startInterview(s.g.id);

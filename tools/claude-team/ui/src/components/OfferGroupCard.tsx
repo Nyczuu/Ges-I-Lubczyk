@@ -64,6 +64,7 @@ export function OfferGroupCard({ group, loaded, interview, onInterview, onDiscar
   return (
     <div class="card offer" aria-label={group.status === 'pending' ? 'candidates waiting on you' : 'candidates'}>
       <div class="why">candidates for: {group.request}</div>
+      {group.brief && <p class="brief"><span class="mono">brief</span> {group.brief}</p>}
       <ul class="cands">
         {group.candidates.map((c) => (
           <Column key={c.draft.id} c={c} hired={group.status === 'hired' && c.draft.id === group.hired} />

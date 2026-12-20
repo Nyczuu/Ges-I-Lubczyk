@@ -879,6 +879,27 @@ function offerMaker(t: Awaited<ReturnType<typeof setupTeam>>) {
   };
 }
 
+test('internal offers keep HR\'s brief', async () => {
+  const t = await setupTeam();
+  try {
+    const traits = { plan: 'none', selfReview: 'checklist', tests: 'edge-cases', asksWhen: 'blocked', turnsPerTask: 30, maxActiveTickets: 5 };
+    const cand = (id: string, name: string, use: string) => ({
+      draft: {
+        id, name, role: 'QA', model: 'sonnet', effort: 'medium', team: 'qa', tools: ['Read'], uses: [use], traits,
+        compactFocus: { keep: ['a'], drop: ['b'] }, character: 'c', duties: 'Reviews. Handoff contract: to PM, verdict.',
+      },
+      pitch: 'p', reasons: { [use]: 'needed' },
+    });
+    const r = await t.call('POST', '/internal/offers', {
+      persona: 'hania', channel: 'dm-hania', brief: 'Gates replace review.', candidates: [cand('qa-two', 'Zosia', 'u-one'), cand('qa-three', 'Basia', 'u-two')],
+    });
+    assert.equal(r.status, 201);
+    assert.equal(((await r.json()) as { group: { brief?: string } }).group.brief, 'Gates replace review.');
+  } finally {
+    await t.close();
+  }
+});
+
 test('internal offers are HR-only and post one card', async () => {
   const t = await setupTeam();
   try {
