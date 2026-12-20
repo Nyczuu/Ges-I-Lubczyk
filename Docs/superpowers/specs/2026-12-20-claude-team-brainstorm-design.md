@@ -1,7 +1,9 @@
 # Claude team: team brainstorm — design
 
 **Date:** 2026-12-20
-**Status:** APPROVED, NOT YET IMPLEMENTED — approved by the developer on 2026-12-20; plan in `Docs/superpowers/plans/2026-12-20-claude-team-brainstorm.md`.
+**Status:** SHIPPED AS DESIGNED — see `tools/claude-team/src/team/brainstorm-desk.ts`, `src/brainstorm/`, `src/state/brainstorm.ts`
+and `ui/src/components/BrainstormCard.tsx` for current behavior; this doc will not be kept in sync with them. Plan in
+`Docs/superpowers/plans/2026-12-20-claude-team-brainstorm.md`.
 
 ## Problem
 
@@ -198,6 +200,16 @@ These refine the sections above; where they differ, this list wins.
 6. **Where each card lives.** A proposal card lives in its source channel (the ticket or DM it was proposed from)
    and puts the waiting dot on the proposer's row; line-up and outcome cards live in the session's `bs-` channel and
    put it on the lead's row.
+
+## Changes made while building
+
+- The lead may post in the line-up phase (to ask the developer about an unclear topic); other members may not.
+- A member passes only when an ideas-round turn ends without ideas: a turn that started in the line-up and ends after
+  the developer confirmed does not count. This is tracked in memory, so after a backend restart a member whose turn was
+  running never passes; the developer closes the session.
+- The `propose_brainstorm` line is in every persona's Team protocol rather than in a Harness section.
+- The ideas reveal is plain text (`Name: title — text`), since system messages are not rendered as markdown.
+- The question's `brainstorm` button asks for the topic in a prefilled browser prompt.
 
 ## Rejected alternatives
 
