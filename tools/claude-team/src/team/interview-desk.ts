@@ -87,6 +87,19 @@ export class InterviewDesk {
     return { ...draftToPersona(offered.draft, ''), tools: interviewTools(offered.draft.tools) };
   }
 
+  /** What the candidate is told about its offer: HR's brief, its pitch, the other candidates and the turn cap. */
+  briefing(r: Recruitment, draft: string): { brief?: string; pitch?: string; rivals: { name: string; pitch: string }[]; turnCap: number } {
+    const c = r.candidates.find((x) => x.draft === draft);
+    const group = c && this.d.offers.get(c.group);
+    const own = group?.candidates.find((x) => x.draft.id === draft);
+    return {
+      ...(group?.brief ? { brief: group.brief } : {}),
+      ...(own ? { pitch: own.pitch } : {}),
+      rivals: (group?.candidates ?? []).filter((x) => x.draft.id !== draft).map((x) => ({ name: x.draft.name, pitch: x.pitch })),
+      turnCap: INTERVIEW_TURN_CAP,
+    };
+  }
+
   /** Why the candidate cannot take a message or a turn now, or undefined when it can. */
   private refusal(r: Recruitment, draft: string): string | undefined {
     if (r.status !== 'open') return `${r.key} is ${r.status}`;

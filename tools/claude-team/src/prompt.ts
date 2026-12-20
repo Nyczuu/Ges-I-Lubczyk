@@ -213,15 +213,44 @@ export function buildSystemPrompt(
   ].join('\n\n');
 }
 
+/** What a candidate is told about its recruitment: HR's brief, how HR offered it, and who else is interviewed. */
+export interface InterviewBriefing {
+  key: string; role: string; team: Persona[]; teams: Team[];
+  /** HR's brief for the offer: why the team hires this role. Absent on offers made before briefs existed. */
+  brief?: string;
+  /** HR's pitch for this candidate. */
+  pitch?: string;
+  /** The other candidates of the same offer. */
+  rivals: { name: string; pitch: string }[];
+  /** Turns a candidate may take in the interview. */
+  turnCap: number;
+}
+
+const sentence = (s: string): string => `${s.trim().replace(/[.!?]$/, '')}.`;
+
 /**
- * A candidate's prompt in a recruitment interview: who it would be, read-only, with no team protocol, agreements or
- * other work, since it is not on the team yet.
+ * A candidate's prompt in a recruitment interview: who it would be, why the team hires, what the developer wants to
+ * learn, read-only, with no team protocol, agreements or other work, since it is not on the team yet.
  */
-export function buildInterviewPrompt(p: Persona, ctx: { key: string; role: string; team: Persona[]; teams: Team[] }): string {
+export function buildInterviewPrompt(p: Persona, ctx: InterviewBriefing): string {
   const harness = [...p.uses.map((u) => `- ${u}`), 'These are pointers; read them, do not restate them.'].join('\n');
-  const interview = `This is ${ctx.key}, a recruitment interview. You are not hired yet. The developer tests you with tasks `
-    + 'and asks your opinions. You can only read the repository: propose any code change as a diff in your reply. '
-    + 'You cannot message the team or use team tools. Answer in your own character.';
+  const offered = [
+    ...(ctx.pitch ? [`HR offered you as: ${sentence(ctx.pitch)}`] : []),
+    ...(p.specialty ? [`Your specialty: ${sentence(p.specialty)}`] : []),
+  ].join(' ');
+  const interview = [
+    `This is ${ctx.key}, a recruitment interview. You are not hired yet.`,
+    ...(ctx.brief ? [`Why the team is hiring, from HR:\n${ctx.brief.trim()}`] : []),
+    ...(offered ? [offered] : []),
+    ...(ctx.rivals.length > 0 ? [`Other candidates for this role:\n${ctx.rivals.map((r) => `- ${r.name}: ${r.pitch}`).join('\n')}`] : []),
+    'What the developer wants to learn: whether you understand the goal and how you would approach it, within your own '
+      + 'scope. Answer at the depth the developer asks for: a short question gets a short answer. Do not do the work '
+      + 'itself: no file lists or full implementation plans unless asked. When a question reaches outside your scope, '
+      + 'say so and say what you would do within it.',
+    'Rules: you can only read the repository; when asked for a code change, propose it as a diff in your reply. '
+      + `You cannot message the team or use team tools. You have at most ${ctx.turnCap} turns in this interview. `
+      + 'If you are hired, this conversation continues in your direct channel. Answer in your own character.',
+  ].join('\n\n');
   return [
     `# You are ${p.name}, a candidate for ${ctx.role} on the developer's team`,
     `## Character\n${p.character}`,

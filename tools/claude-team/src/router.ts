@@ -510,7 +510,9 @@ export class Router {
     if (!v.ok) return { ok: false, status: 400, error: v.errors.join('; ') };
     const request = [...d.log.list(channel)].reverse().find((m) => m.author === 'you')?.text.slice(0, 300) ?? '';
     const before = new Set(d.offers.pending().filter((g) => g.by === persona && g.channel === channel).map((g) => g.id));
-    const group = d.offers.create({ by: persona, channel, request, candidates: v.candidates });
+    const raw = (input as { brief?: unknown } | null)?.brief;
+    const brief = typeof raw === 'string' ? raw.trim() : undefined;
+    const group = d.offers.create({ by: persona, channel, request, ...(brief ? { brief } : {}), candidates: v.candidates });
     // Groups first, so the card never arrives before the group it shows.
     d.emit({ type: 'offer', group });
     for (const id of before) {
@@ -796,7 +798,7 @@ export class Router {
       ? d.tickets.list().flatMap((t) => (t.members.includes(persona.id) && t.worktree && fs.existsSync(t.worktree) ? [t.worktree] : []))
       : [];
     fs.writeFileSync(promptFile, iv
-      ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams })
+      ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams, ...this.interviewDesk.briefing(iv, persona.id) })
       : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, training, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
     let mcpConfigFile: string;
     if (iv) {

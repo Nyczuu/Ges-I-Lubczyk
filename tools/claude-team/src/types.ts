@@ -125,6 +125,7 @@ export interface Candidate {
 }
 export interface OfferGroup {
   id: string; by: string; channel: string; request: string;  // request: the developer message it answers (<= 300 chars)
+  brief?: string;                   // HR's brief: why the team hires this role; every candidate reads it in its interview
   candidates: Candidate[];          // 2..3
   status: 'pending' | 'hired' | 'discarded' | 'superseded';
   hired?: string;                   // draft id of the hired candidate
