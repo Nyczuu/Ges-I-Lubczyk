@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { Agreement, Change, PersonaStatsRecord, Effort, FeedbackSession, PersonaEdit, ScoutingSession, Traits } from '../../../src/types.ts';
+import type { Agreement, Change, PersonaStatsRecord, Effort, FeedbackSession, PersonaEdit, ScoutingSession, Traits, TrainingSession } from '../../../src/types.ts';
 import { api } from '../api.ts';
 import type { PersonaStats, PersonaView } from '../state.ts';
 import { canPromote, personaStatRows } from '../state.ts';
@@ -34,6 +34,10 @@ interface Props {
   onScout?: (text: string, includeSkipped: boolean) => Promise<void>;
   /** This persona's open scouting session, if any; the field is replaced by a link to it. */
   scoutingSession?: ScoutingSession;
+  /** Starts a training session for this persona and opens it; rejects with the server's reason. Undefined for HR or with no HR persona. */
+  onTrain?: (text: string) => Promise<void>;
+  /** This persona's live training session, if any; the field is replaced by a link to it. */
+  trainingSession?: TrainingSession;
 }
 
 type EnumTrait = 'plan' | 'selfReview' | 'tests' | 'asksWhen';
@@ -81,7 +85,7 @@ function Promote({ files, onPromote }: { files: string[]; onPromote: (file: stri
   );
 }
 
-export function Profile({ persona, agreements, stats, record, onPromote, onReview, aieName, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession, teams }: Props) {
+export function Profile({ persona, agreements, stats, record, onPromote, onReview, aieName, onMessage, onClone, onEdited, onFeedback, session, onOpenSession, onScout, scoutingSession, onTrain, trainingSession, teams }: Props) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -89,6 +93,9 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
   const [scoutSkipped, setScoutSkipped] = useState(false);
   const [scoutError, setScoutError] = useState('');
   const [scoutBusy, setScoutBusy] = useState(false);
+  const [trainText, setTrainText] = useState('');
+  const [trainError, setTrainError] = useState('');
+  const [trainBusy, setTrainBusy] = useState(false);
   const [changes, setChanges] = useState<Change[]>([]);
   const [files, setFiles] = useState<string[]>([]);
   const [filesFailed, setFilesFailed] = useState(false);
@@ -117,6 +124,8 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
     setScoutText('');
     setScoutSkipped(false);
     setScoutError('');
+    setTrainText('');
+    setTrainError('');
   }, [persona.id]);
 
   // The files a rule may be promoted into; a failed fetch just hides the controls.
@@ -182,6 +191,21 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
       if (shown.current === id) setScoutError((err as Error).message);
     } finally {
       setScoutBusy(false);
+    }
+  };
+
+  const startTraining = async (): Promise<void> => {
+    const id = persona.id;
+    const text = trainText.trim();
+    if (!onTrain || !text || trainBusy) return;
+    setTrainBusy(true);
+    try {
+      await onTrain(text);
+      if (shown.current === id) { setTrainText(''); setTrainError(''); }
+    } catch (err) {
+      if (shown.current === id) setTrainError((err as Error).message);
+    } finally {
+      setTrainBusy(false);
     }
   };
 
@@ -263,6 +287,28 @@ export function Profile({ persona, agreements, stats, record, onPromote, onRevie
                 {scoutError && <p class="err" role="alert">{scoutError}</p>}
                 <div class="btns">
                   <button type="button" class="b" disabled={scoutBusy || scoutText.trim() === ''} onClick={() => void startScouting()}>start scouting</button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {onTrain && (
+          <>
+            <h2>train</h2>
+            {trainingSession ? (
+              <p>
+                <button type="button" class="link" onClick={() => onOpenSession(trainingSession.id)}>{trainingSession.key} is {trainingSession.status} · open the session</button>
+              </p>
+            ) : (
+              <>
+                <label class="k" for="pf-train">what should {persona.name} learn to do?</label>
+                <textarea
+                  id="pf-train" rows={3} maxLength={1000} value={trainText} placeholder="the new function: what they should do, and when"
+                  onInput={(e) => { setTrainText(e.currentTarget.value); setTrainError(''); }}
+                />
+                {trainError && <p class="err" role="alert">{trainError}</p>}
+                <div class="btns">
+                  <button type="button" class="b" disabled={trainBusy || trainText.trim() === ''} onClick={() => void startTraining()}>start training</button>
                 </div>
               </>
             )}

@@ -895,3 +895,39 @@ test('a persona whose only ticket is stopped still has a chip', () => {
     tickets: { t1: ticket({ id: 't1', members: ['ada'], status: 'stopped' }) } };
   assert.deepEqual(boardPeople(s).map((p) => p.id), ['ada']);
 });
+
+// ---- persona training ----
+
+const trSession = (id: string, status: 'open' | 'proposed' | 'closed', h = 1) => ({
+  id, key: id.toUpperCase(), persona: 'bartek', request: 'r', origin: 'developer' as const, hr: 'hania', rnd: 'rafal', aie: 'marta',
+  toolReviews: [], status, turnsUsed: 1, at: `2026-12-19T0${h}:00:00.000Z`,
+});
+const trCard = (id: string, session: string, status: 'pending' | 'superseded' | 'applied', h = 2, kind: 'training' | 'recruit' = 'training') => ({
+  id, session, persona: 'bartek', kind, duties: 'Reviews pull requests.', extension: 'e', status, at: `2026-12-19T0${h}:00:00.000Z`,
+});
+
+test('the reducer merges training events and the initial load', async () => {
+  const { trainingSessions } = await import('../ui/src/state.ts');
+  let s = reduce(initialState(), { type: 'training', session: trSession('tr-001', 'open') });
+  assert.equal(s.training['tr-001']!.status, 'open');
+  s = reduce(s, { type: 'training', session: trSession('tr-001', 'proposed'), card: trCard('c1', 'tr-001', 'pending') });
+  assert.equal(s.training['tr-001']!.status, 'proposed');
+  assert.equal(s.trainingCards.c1!.status, 'pending');
+  s = reduce(s, { type: 'loaded', personas: [], messages: {}, pending: [], accepted: [], tickets: [], questions: [], training: [trSession('tr-002', 'open', 3)], trainingCards: [trCard('c2', 'tr-002', 'pending', 4)] });
+  assert.deepEqual(Object.keys(s.trainingCards).sort(), ['c1', 'c2']);
+  assert.deepEqual(trainingSessions(s).map((x) => x.id), ['tr-002', 'tr-001']);
+});
+
+test('pendingTraining skips superseded cards and closed sessions; HR waits while one is pending', async () => {
+  const { pendingTraining } = await import('../ui/src/state.ts');
+  let s = initialState();
+  s = reduce(s, { type: 'training', session: trSession('tr-001', 'proposed'), card: trCard('old', 'tr-001', 'superseded', 2) });
+  s = reduce(s, { type: 'training', session: trSession('tr-001', 'proposed'), card: trCard('new', 'tr-001', 'pending', 3) });
+  s = reduce(s, { type: 'training', session: trSession('tr-002', 'closed'), card: trCard('gone', 'tr-002', 'pending', 1) });
+  assert.deepEqual(pendingTraining(s).map((c) => c.id), ['new']);
+  assert.deepEqual([...waitingPersonas(s)], ['hania']);
+  s = reduce(s, { type: 'training', session: trSession('tr-001', 'closed'), card: trCard('new', 'tr-001', 'applied', 3) });
+  assert.deepEqual([...waitingPersonas(s)], []);
+  const inbox = fs.readFileSync(new URL('../ui/src/components/Inbox.tsx', import.meta.url), 'utf8');
+  assert.ok(inbox.includes('<TrainingCard'));
+});

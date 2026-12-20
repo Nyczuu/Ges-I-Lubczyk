@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, ScoutingSession, SuggestionCard as Card, Ticket } from '../../../src/types.ts';
+import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, ScoutingSession, SuggestionCard as Card, Ticket, TrainingCard as TrainingCardData, TrainingSession } from '../../../src/types.ts';
 import { cardOutcome, mirrorTicket, proposalOutcome, recruitmentFor, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
@@ -9,6 +9,7 @@ import { OfferGroupCard } from './OfferGroupCard.tsx';
 import { AieCard, type AieAction } from './AieCard.tsx';
 import { GapCard, type GapAction } from './GapCard.tsx';
 import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
+import { TrainingCard, type TrainingAction } from './TrainingCard.tsx';
 import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
 import { Mentions } from './Mentions.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
@@ -22,6 +23,8 @@ interface Props {
   session?: FeedbackSession;
   /** The session of a scouting channel (`sc-NNN`). */
   scoutingSession?: ScoutingSession;
+  /** The session of a training channel (`tr-NNN`). */
+  trainingSession?: TrainingSession;
   personas: PersonaView[];
   tickets: Record<string, Ticket>;
   messages: Message[];
@@ -41,6 +44,9 @@ interface Props {
   gapCards: Record<string, GapCardData>;
   gaps: Record<string, GapRecord>;
   scouting: Record<string, ScoutingSession>;
+  trainingCards?: Record<string, TrainingCardData>;
+  training?: Record<string, TrainingSession>;
+  onDecideTraining?: (cardId: string, action: TrainingAction) => void | Promise<void>;
   loaded: boolean;
   /** Ids of the open questions to the developer. */
   openQuestions: ReadonlySet<string>;
@@ -111,6 +117,8 @@ interface ItemProps {
   gapCards: Record<string, GapCardData>;
   gaps: Record<string, GapRecord>;
   scouting: Record<string, ScoutingSession>;
+  trainingCards: Record<string, TrainingCardData>;
+  onDecideTraining: NonNullable<Props['onDecideTraining']>;
   loaded: boolean;
   onDecideAie: Props['onDecideAie'];
   onDecideGap: Props['onDecideGap'];
@@ -126,7 +134,7 @@ interface ItemProps {
   onOpenPersona: Props['onOpenPersona'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, interviews, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, loaded, onDecide, onDecideApproval, onInterview, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, interviews, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, trainingCards, onDecideTraining, loaded, onDecide, onDecideApproval, onInterview, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -153,6 +161,14 @@ function Item({ m, personas, tickets, agreements, approvals, offers, interviews,
         <FeedbackCard m={m} personas={personas} proposals={proposals} feedback={feedback} loaded={loaded} onDecide={onDecideProposal} onEdit={onEdit} />
       ) : m.kind === 'scouting' ? (
         <ScoutingCard m={m} personas={personas} cards={cards} scouting={scouting} loaded={loaded} onDecide={onDecideItem} />
+      ) : m.kind === 'training' ? (
+        <TrainingCard
+          card={m.trainingCardId ? trainingCards[m.trainingCardId] : undefined}
+          loaded={loaded}
+          subject={personas.find((p) => p.id === trainingCards[m.trainingCardId ?? '']?.persona)?.name ?? ''}
+          nameOf={(id) => personas.find((p) => p.id === id)?.name ?? id}
+          onDecide={onDecideTraining}
+        />
       ) : m.kind === 'aie' ? (
         <AieCard card={m.aieCardId ? aieCards[m.aieCardId] : undefined} loaded={loaded} personas={personas} agreements={agreements} onDecide={onDecideAie} />
       ) : m.kind === 'gap' ? (
@@ -175,11 +191,11 @@ function Live({ working, idle }: { working: boolean; idle: string }) {
 }
 
 export function Chat(props: Props) {
-  const { persona, ticket, session, scoutingSession, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
+  const { persona, ticket, session, scoutingSession, trainingSession, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
   const feed = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const channel = ticket?.id ?? session?.id ?? scoutingSession?.id ?? persona?.channel ?? '';
+  const channel = ticket?.id ?? session?.id ?? scoutingSession?.id ?? trainingSession?.id ?? persona?.channel ?? '';
   const shown = ticket ? visibleMessages(messages, mode) : messages;
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
 
@@ -209,7 +225,7 @@ export function Chat(props: Props) {
   const pm = ticket ? nameOf(ticket.members[0] ?? '') : '';
   const subjectName = session ? nameOf(session.persona) : '';
   const scoutNames = scoutingSession ? scoutingSession.personas.map(nameOf).join(', ') : '';
-  const label = ticket ? `ticket ${ticket.key}` : session ? `feedback ${session.key}` : scoutingSession ? `scouting ${scoutingSession.key}` : `chat with ${persona?.name ?? ''}`;
+  const label = ticket ? `ticket ${ticket.key}` : session ? `feedback ${session.key}` : scoutingSession ? `scouting ${scoutingSession.key}` : trainingSession ? `training ${trainingSession.key}` : `chat with ${persona?.name ?? ''}`;
 
   return (
     <main class="chat" aria-label={label} ref={root}>
@@ -226,6 +242,12 @@ export function Chat(props: Props) {
           <h1>{scoutingSession.key} · {scoutNames}</h1>
           <span class="sub">skill scouting with {nameOf(scoutingSession.hr)}</span>
           <Live working={working} idle={scoutingSession.status} />
+        </header>
+      ) : trainingSession ? (
+        <header class="hd">
+          <h1>{trainingSession.key} · {nameOf(trainingSession.persona)}</h1>
+          <span class="sub">training with {nameOf(trainingSession.hr)}</span>
+          <Live working={working} idle={trainingSession.status} />
         </header>
       ) : (
         <header class="hd">
@@ -251,18 +273,18 @@ export function Chat(props: Props) {
               onOpenPersona={props.onOpenPersona}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} interviews={props.interviews} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onInterview={props.onInterview} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} interviews={props.interviews} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} trainingCards={props.trainingCards ?? {}} onDecideTraining={props.onDecideTraining ?? (() => {})} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onInterview={props.onInterview} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
           ))}
         </ol>
         {shown.length === 0 && (
-          <p class="empty">{ticket || session || scoutingSession ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
+          <p class="empty">{ticket || session || scoutingSession || trainingSession ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
         )}
       </div>
       {working && <div class="activity mono" aria-live="polite">{activity ?? 'working…'}</div>}
       <Composer
         key={channel}
-        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : session ? `reply in ${session.key.toLowerCase()}` : scoutingSession ? `reply in ${scoutingSession.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
-        hint={ticket ? `to ${pm} · @name to address someone` : session ? `to ${nameOf(session.hr)} · @name to address someone` : scoutingSession ? `to ${nameOf(scoutingSession.hr)}` : undefined}
+        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : session ? `reply in ${session.key.toLowerCase()}` : scoutingSession ? `reply in ${scoutingSession.key.toLowerCase()}` : trainingSession ? `reply in ${trainingSession.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
+        hint={ticket ? `to ${pm} · @name to address someone` : session ? `to ${nameOf(session.hr)} · @name to address someone` : scoutingSession ? `to ${nameOf(scoutingSession.hr)}` : trainingSession ? `to ${nameOf(trainingSession.hr)} · @name to address someone` : undefined}
         replyingTo={replyTo ? nameOf(replyTo.author) : undefined}
         onCancelReply={() => setReplyTo(null)}
         onSend={send}

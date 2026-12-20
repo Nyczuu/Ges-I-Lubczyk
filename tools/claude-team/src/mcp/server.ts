@@ -420,6 +420,102 @@ if (offered('start_scouting')) server.registerTool(
   },
 );
 
+// ---- persona training ----
+
+/** The defined keys of `o` only, so the backend sees exactly what the caller gave. */
+const defined = (o: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+if (offered('start_training')) server.registerTool(
+  'start_training',
+  {
+    description: 'Open a training session for one persona, from your own channel: what it should learn to do. HR cannot be trained.',
+    inputSchema: { persona: short.describe('The persona id.'), request: z.string().min(1).max(1000).describe('The function the persona should gain.') },
+  },
+  async ({ persona: subject, request }) => {
+    const r = await callBackend('/internal/training/start', { method: 'POST', body: { persona, channel, subject, request } });
+    if (!r.ok) return r.result;
+    return text(`Opened ${r.json?.key} (channel ${r.json?.id}).`);
+  },
+);
+
+if (offered('propose_training')) server.registerTool(
+  'propose_training',
+  {
+    description: 'Post the training card for this session\'s persona: the Duties addition, skills, tools (each reviewed ok by the AI Engineer), and why it is still an extension, not a new role. A refusal that says "recruit instead" means call recommend_recruit.',
+    inputSchema: {
+      duties: z.string().min(1).max(400).describe('Sentences added to the persona\'s Duties as their own paragraph.'),
+      skills: z.array(z.object({}).passthrough()).describe('Scouting items { uses, adds, why, overlap, plugin?, marketplace?, repo? }.').optional(),
+      tools: z.array(z.object({ tool: short, why: field })).describe('At most 3 new tools, each with why the function needs it.').optional(),
+      specialty: z.string().max(120).describe('Only without a team lead; with one, the lead\'s sharpen sets it.').optional(),
+      extension: field.describe('One line: why this is still an extension of the role, not a new role.'),
+    },
+  },
+  async ({ duties, skills, tools, specialty, extension }) => {
+    const r = await callBackend('/internal/training/card', { method: 'POST', body: { persona, channel, card: defined({ duties, skills, tools, specialty, extension }) } });
+    if (!r.ok) return r.result;
+    return text('Posted the training card.');
+  },
+);
+
+if (offered('recommend_recruit')) server.registerTool(
+  'recommend_recruit',
+  {
+    description: 'Post a recruit card instead of training: the team lead judged the function outside the specialty, or a limit said recruit instead.',
+    inputSchema: {
+      reason: field, role: z.string().min(1).max(40).describe('The role to recruit.'), team: short.describe('A team id.'),
+      specialty: z.string().max(120).optional(),
+    },
+  },
+  async ({ reason, role, team, specialty }) => {
+    const r = await callBackend('/internal/training/recruit', { method: 'POST', body: { persona, channel, card: defined({ reason, role, team, specialty }) } });
+    if (!r.ok) return r.result;
+    return text('Posted the recruit card.');
+  },
+);
+
+if (offered('close_training')) server.registerTool(
+  'close_training',
+  {
+    description: 'End a training session without a card, when nothing should change. Say why in one line; the developer sees it.',
+    inputSchema: { reason: field },
+  },
+  async ({ reason }) => {
+    const r = await callBackend('/internal/training/close', { method: 'POST', body: { persona, channel, reason } });
+    if (!r.ok) return r.result;
+    return text('Closed without a change.');
+  },
+);
+
+if (offered('record_fit')) server.registerTool(
+  'record_fit',
+  {
+    description: 'As the trained persona\'s team lead: judge the new function against its specialty. fits; sharpen with the restated specialty; or outside (recruit instead).',
+    inputSchema: {
+      verdict: z.enum(['fits', 'sharpen', 'outside']),
+      specialty: z.string().max(120).describe('Only with sharpen: the restated specialty, one line.').optional(),
+      reason: field,
+    },
+  },
+  async ({ verdict, specialty, reason }) => {
+    const r = await callBackend('/internal/training/fit', { method: 'POST', body: defined({ persona, channel, verdict, specialty, reason }) });
+    if (!r.ok) return r.result;
+    return text(`Recorded your fit verdict: ${verdict}.`);
+  },
+);
+
+if (offered('review_tool')) server.registerTool(
+  'review_tool',
+  {
+    description: 'Review one tool a training card would add, by its exact string (a changed pattern needs a new review): ok or reject, with why.',
+    inputSchema: { tool: short, verdict: z.enum(['ok', 'reject']), notes: z.string().min(1).max(600).describe('What the tool can do here and why the verdict.') },
+  },
+  async ({ tool, verdict, notes }) => {
+    const r = await callBackend('/internal/training/tool-review', { method: 'POST', body: { persona, channel, tool, verdict, notes } });
+    if (!r.ok) return r.result;
+    return text(`Recorded ${verdict} for ${tool}.`);
+  },
+);
+
 // ---- skill scouting: R&D ----
 
 if (offered('search_marketplaces')) server.registerTool(

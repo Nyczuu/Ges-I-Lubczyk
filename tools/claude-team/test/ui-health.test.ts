@@ -110,3 +110,19 @@ test('the cursor follows its item when the list shifts, and stays in range when 
   assert.equal(cursorIndex(['r:ada'], 'q:a1', 5), 0);
   assert.equal(cursorIndex([], 'q:a1', 2), 0);
 });
+
+test('the health queue lists pending training and recruit cards; a, s and r do nothing on them', () => {
+  const session = (id: string) => ({ id, key: id.toUpperCase(), persona: 'bartek', request: 'r', origin: 'developer' as const, hr: 'hania', rnd: 'rafal', aie: 'marta', toolReviews: [], status: 'proposed' as const, turnsUsed: 1, at: at(1) });
+  const q = healthQueue(state({
+    training: { 'tr-001': session('tr-001'), 'tr-002': session('tr-002') },
+    trainingCards: {
+      t1: { id: 't1', session: 'tr-001', persona: 'bartek', kind: 'training', duties: 'Reviews pull requests from the other developers and keeps notes on what they found.', extension: 'e', status: 'pending', at: at(2) },
+      t2: { id: 't2', session: 'tr-002', persona: 'bartek', kind: 'recruit', reason: 'a reviewer role', role: 'Reviewer', team: 'engineering', status: 'pending', at: at(3) },
+    },
+  }));
+  assert.deepEqual(q.map((l) => [l.kind, l.key, l.persona, l.channel]), [['training', 'TR-002', 'bartek', 'tr-002'], ['training', 'TR-001', 'bartek', 'tr-001']]);
+  assert.equal(q[0]!.text, 'recruit instead: a reviewer role');
+  assert.equal(q[1]!.text, `training: ${'Reviews pull requests from the other developers and keeps notes on what they found.'.slice(0, 80)}`);
+  for (const key of ['a', 's', 'r']) assert.equal(healthKey({ key, typing: false, ctrl: false }, ctx({ onQueue: q[1]! })), null, key);
+  assert.deepEqual(healthKey({ key: 'o', typing: false, ctrl: false }, ctx({ onQueue: q[1]! })), { type: 'open', channel: 'tr-001' });
+});

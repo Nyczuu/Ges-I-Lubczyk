@@ -15,6 +15,7 @@ import { OfferStore } from '../src/state/offers.ts';
 import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
+import { TrainingStore } from '../src/state/training.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
@@ -35,6 +36,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
 const scoutingDeps = (root: string) => ({
+  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }),
   scouting: new ScoutingStore({
     sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
     fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),
@@ -2656,4 +2658,21 @@ test('a failed turn that reports a cost still records it; one without a cost rec
   assert.equal(stats.get('bartek').turns, 2);
   assert.equal(stats.get('bartek').costed, 1);
   assert.equal(stats.get('bartek').costUsd, 0.2);
+});
+
+// ---- persona training ----
+
+test('a training channel turn carries the training protocol; developer messages reach HR', async () => {
+  const s = setup(() => ({}));
+  const session = s.router.startTraining({ persona: 'bartek', request: 'Bartek should review pull requests.' });
+  await s.router.idle();
+  assert.equal(session.id, 'tr-001');
+  assert.ok(promptOf(s.calls[0]!).includes('## Training\n'));
+  assert.ok(!promptOf(s.calls[0]!).includes('## Ticket protocol'));
+  assert.equal(s.router.send('tr-001', 'Keep it small.').to, 'hania');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(s.router.trainingSession('tr-001')!.turnsUsed, 2);
+  assert.ok(s.router.canRead('hania', 'tr-001'));
+  assert.ok(!s.router.canRead('ola', 'tr-001'));
 });

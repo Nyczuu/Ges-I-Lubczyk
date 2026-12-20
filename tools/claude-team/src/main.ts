@@ -22,6 +22,7 @@ import { GapCardStore } from './state/gap-cards.ts';
 import { GapStore } from './state/gaps.ts';
 import { OfferStore } from './state/offers.ts';
 import { ScoutingStore } from './state/scouting.ts';
+import { TrainingStore } from './state/training.ts';
 import { SnapshotStore } from './state/snapshots.ts';
 import { SettingsStore, overrideNotes, watchSettings } from './state/settings.ts';
 import { StatsStore } from './state/stats.ts';
@@ -121,6 +122,8 @@ const scouting = new ScoutingStore({
   sessions: path.join(scoutingDir, 'sessions.json'), cards: path.join(scoutingDir, 'cards.json'), skips: path.join(scoutingDir, 'skips.json'),
   fetches: path.join(scoutingDir, 'fetches.json'), reviews: path.join(scoutingDir, 'reviews.json'),
 });
+const trainingDir = path.join(stateRoot, 'training');
+const training = new TrainingStore({ sessions: path.join(trainingDir, 'sessions.json'), cards: path.join(trainingDir, 'cards.json') });
 const snapshots = new SnapshotStore(path.join(scoutingDir, 'snapshots.json'));
 // Fetched third-party sources never land inside the repo, where a persona's tools or a commit could pick them up.
 const scoutCache = values['scout-cache'] ? path.resolve(values['scout-cache']) : path.join(os.homedir(), '.claude-team', repoId(repoRoot), 'scout-cache');
@@ -157,7 +160,7 @@ const aieCards = new AieCardStore(path.join(stateRoot, 'aie-cards.json'));
 const gaps = new GapStore(path.join(stateRoot, 'gaps.json'));
 const gapCards = new GapCardStore(path.join(stateRoot, 'gap-cards.json'));
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, interviews, changes, scouting, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, interviews, changes, scouting, training, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

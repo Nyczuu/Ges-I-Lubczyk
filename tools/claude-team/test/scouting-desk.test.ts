@@ -14,6 +14,7 @@ import { FeedbackStore } from '../src/state/feedback.ts';
 import { ChangeLog } from '../src/state/changes.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
+import { TrainingStore } from '../src/state/training.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
 import { AieCardStore } from '../src/state/aie-cards.ts';
@@ -59,7 +60,8 @@ function setup(o: { runner?: Runner; roles?: string[]; scoutMaxKb?: number } = {
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements: new AgreementStore(p.memoryDir), approvals: new ApprovalStore(p.approvalsFile),
     tickets: new TicketStore(p.ticketsFile), offers: new OfferStore(p.offersFile), feedback, changes,
-    scouting, snapshots: new SnapshotStore(path.join(root, 'sc', 'snapshots.json')),
+    scouting, training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }),
+    snapshots: new SnapshotStore(path.join(root, 'sc', 'snapshots.json')),
     runner: o.runner ?? (() => Promise.reject(new ScoutError('not used'))), scoutCache: path.join(root, 'cache'),
     ...(o.scoutMaxKb !== undefined ? { scoutMaxKb: o.scoutMaxKb } : {}),
     git: { create: () => { throw new Error('not used'); }, openDraftPr: () => Promise.reject(new Error('not used')), knownKeys: () => [] },

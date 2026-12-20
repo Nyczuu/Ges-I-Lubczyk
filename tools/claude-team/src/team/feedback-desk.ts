@@ -69,6 +69,9 @@ export class FeedbackDesk {
     const hr = this.d.personas.find((p) => p.role === 'HR');
     if (!hr) throw new Conflict('hire an HR persona first');
     if (hr.id === subject.id) throw new Conflict(`${hr.name} runs the feedback sessions and cannot be their subject`);
+    // A feedback card replaces Duties text, so it could erase a training addition written meanwhile.
+    const training = this.d.training.all().find((s) => s.persona === subject.id && (s.status === 'open' || s.status === 'proposed'));
+    if (training) throw new Conflict(`${subject.name} has training session ${training.key} live`);
     const session = this.d.feedback.open({ persona: subject.id, hr: hr.id, feedback: text });
     this.emit(session);
     this.host.post({ channel: session.id, author: 'you', kind: 'text', text, to: hr.id });

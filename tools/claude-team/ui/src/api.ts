@@ -1,4 +1,4 @@
-import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, HealthView, HealthWindow, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, HealthView, HealthWindow, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket, TrainingCard, TrainingSession } from '../../src/types.ts';
 import type { OrgView } from '../../src/team/gap-desk.ts';
 import type { PersonaView } from './state.ts';
 
@@ -79,6 +79,14 @@ export const api = {
   /** Starts a scouting session for the given personas; rejects with the server's reason (409 when HR, R&D or the AI Engineer is missing, 404 for an unknown persona). */
   startScouting: (personas: string[], request: string, includeSkipped?: boolean) =>
     call<ScoutingSession>('POST', '/api/scouting', includeSkipped ? { personas, request, includeSkipped } : { personas, request }),
+  trainingSessions: () => call<TrainingSession[]>('GET', '/api/training'),
+  /** Every training and recruit card, decided and superseded ones included. */
+  trainingCards: () => call<TrainingCard[]>('GET', '/api/training/cards'),
+  /** Starts a training session for one persona; rejects with the server's reason (409 when one is live or HR, R&D or the AI Engineer is missing). */
+  startTraining: (persona: string, request: string) => call<TrainingSession>('POST', '/api/training', { persona, request }),
+  /** Decides a training or recruit card; the WS `training` event (and `persona` after an apply) updates state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
+  decideTraining: (card: string, action: 'apply' | 'drop' | 'recruit' | 'dismiss') =>
+    call<TrainingCard>('POST', `/api/training/cards/${enc(card)}`, { action }),
   /** Adds or skips one suggested skill; the WS `scouting` event (and `persona` after an add) updates state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
   decideItem: (card: string, item: string, action: 'add' | 'skip') =>
     call<SuggestionCard>('POST', `/api/scouting/cards/${enc(card)}/items/${enc(item)}`, { action }),

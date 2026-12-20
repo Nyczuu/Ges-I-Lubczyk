@@ -119,3 +119,8 @@ export function SuggestionCard({ card, loaded, subject, outcome, source, onDecid
     </div>
   );
 }
+
+/** One skill row without decision buttons, for a card decided as a whole (training). */
+export function SkillRow({ item }: { item: SkillSuggestion }) {
+  return <Row item={item} live={false} busy={false} onDecide={() => {}} />;
+}

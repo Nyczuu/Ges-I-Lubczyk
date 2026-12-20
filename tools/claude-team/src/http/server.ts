@@ -109,6 +109,7 @@ export function createServer(deps: ServerDeps): http.Server {
     if (channel.startsWith('dm-')) return personaById(channel.slice(3)) !== undefined;
     if (channel.startsWith('fb-')) return deps.router.feedbackSession(channel) !== undefined;
     if (channel.startsWith('sc-')) return deps.router.scoutingSession(channel) !== undefined;
+    if (channel.startsWith('tr-')) return deps.router.trainingSession(channel) !== undefined;
     if (channel.startsWith('iv-')) return deps.router.interviewSession(channel) !== undefined;
     return ticketOf(channel) !== undefined;
   };
@@ -255,7 +256,7 @@ export function createServer(deps: ServerDeps): http.Server {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
         if (!persona) throw new HttpError(400, 'unknown persona');
-        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel) && !deps.router.scoutingSession(b.channel))) {
+        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel) && !deps.router.scoutingSession(b.channel) && !deps.router.trainingSession(b.channel))) {
           throw new HttpError(400, 'unknown channel');
         }
         const r = deps.router.postTeam(persona.id, b.channel, b.message);
@@ -288,6 +289,42 @@ export function createServer(deps: ServerDeps): http.Server {
         const r = deps.router.closeFeedback(persona.id, typeof b.channel === 'string' ? b.channel : '', b.reason);
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 200, { session: r.session });
+      }
+      if (method === 'POST' && seg.length === 3 && seg[1] === 'training') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const channel = typeof b.channel === 'string' ? b.channel : '';
+        const r = deps.router;
+        // Each tool checks the caller's role and membership itself; the MCP offer list is not a permission.
+        switch (seg[2]) {
+          case 'start': {
+            const x = r.startTrainingFrom(persona.id, channel, { persona: b.subject, request: b.request });
+            return x.ok ? send(res, 201, x.session) : send(res, x.status, { error: x.error });
+          }
+          case 'card': {
+            const x = r.proposeTraining(persona.id, channel, b.card);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'recruit': {
+            const x = r.recommendRecruit(persona.id, channel, b.card);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'close': {
+            const x = r.closeTraining(persona.id, channel, b.reason);
+            return x.ok ? send(res, 200, { session: x.session }) : send(res, x.status, { error: x.error });
+          }
+          case 'fit': {
+            const x = r.recordFit(persona.id, channel, { verdict: b.verdict, specialty: b.specialty, reason: b.reason });
+            return x.ok ? send(res, 200, { session: x.session }) : send(res, x.status, { error: x.error });
+          }
+          case 'tool-review': {
+            const x = r.reviewTool(persona.id, channel, { tool: b.tool, verdict: b.verdict, notes: b.notes });
+            return x.ok ? send(res, 200, { session: x.session }) : send(res, x.status, { error: x.error });
+          }
+          default:
+            return send(res, 404, { error: 'not found' });
+        }
       }
       if (method === 'POST' && seg.length === 3 && seg[1] === 'scouting') {
         const b = object(await readBody(req));
@@ -552,6 +589,31 @@ export function createServer(deps: ServerDeps): http.Server {
         throw e;
       }
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'training') return send(res, 200, deps.router.trainingSessions());
+    if (method === 'POST' && seg.length === 2 && seg[1] === 'training') {
+      const b = object(await readBody(req));
+      if (typeof b.persona !== 'string') throw new HttpError(400, 'persona must be a persona id');
+      if (!personaById(b.persona)) return send(res, 404, { error: 'unknown persona' });
+      if (typeof b.request !== 'string') throw new HttpError(400, 'request must be a string');
+      return send(res, 201, deps.router.startTraining({ persona: b.persona, request: b.request }));
+    }
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'training' && seg[2] === 'cards') {
+      // No status: every card, decided and superseded ones included, so a reload can still show them.
+      const status = url.searchParams.get('status');
+      if (status === null) return send(res, 200, deps.router.trainingCards());
+      if (status !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.router.pendingTrainingCards());
+    }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'training' && seg[2] === 'cards') {
+      const action = object(await readBody(req)).action;
+      if (action !== 'apply' && action !== 'drop' && action !== 'recruit' && action !== 'dismiss') throw new HttpError(400, 'action must be apply, drop, recruit or dismiss');
+      try {
+        return send(res, 200, deps.router.decideTraining(seg[3]!, action));
+      } catch (e) {
+        if (e instanceof UnsupportedLayout) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     if (method === 'GET' && seg.length === 3 && seg[1] === 'aie' && seg[2] === 'cards') {
       // No status: every card, decided and superseded ones included, so a reload can still show them.
       const status = url.searchParams.get('status');
@@ -612,7 +674,7 @@ export function createServer(deps: ServerDeps): http.Server {
         const log = deps.log.list(t.id);
         open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
       }
-      for (const s of [...deps.router.feedbackSessions(), ...deps.router.scoutingSessions()]) {
+      for (const s of [...deps.router.feedbackSessions(), ...deps.router.scoutingSessions(), ...deps.router.trainingSessions()]) {
         if (s.status !== 'open' && s.status !== 'proposed') continue;
         const log = deps.log.list(s.id);
         open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));

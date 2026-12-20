@@ -218,6 +218,17 @@ export class ScoutingDesk {
     return s && s[role] === author && this.persona(author)?.role === want && isLive(s) ? s : undefined;
   }
 
+  /**
+   * Whether `author` holds `role` (R&D or AI Engineer) in the live scouting or training session `channel`: their tools
+   * serve both kinds of session.
+   */
+  private researcher(author: string, channel: string, role: 'rnd' | 'aie'): boolean {
+    if (this.member(author, channel, role)) return true;
+    const t = this.d.training.get(channel);
+    const want = { rnd: 'R&D', aie: 'AI Engineer' }[role];
+    return t !== undefined && t[role] === author && this.persona(author)?.role === want && (t.status === 'open' || t.status === 'proposed');
+  }
+
   /** HR's propose_skills: one card for one of the session's personas, every item validated for trust. */
   proposeCard(author: string, channel: string, input: unknown): CardResult {
     const session = this.member(author, channel, 'hr');
@@ -263,7 +274,7 @@ export class ScoutingDesk {
 
   /** R&D's search_github: repositories by topic or query, with star growth from the snapshots. */
   async searchGithub(author: string, channel: string, q: { topic?: unknown; query?: unknown }): Promise<GithubResult> {
-    if (!this.member(author, channel, 'rnd')) return { ok: false, status: 403, error: 'only R&D can search GitHub, in its open scouting session' };
+    if (!this.researcher(author, channel, 'rnd')) return { ok: false, status: 403, error: 'only R&D can search GitHub, in its open scouting or training session' };
     const topic = typeof q.topic === 'string' ? q.topic : undefined;
     const query = typeof q.query === 'string' ? q.query : undefined;
     try {
@@ -275,7 +286,7 @@ export class ScoutingDesk {
 
   /** R&D's search_marketplace_repos: repositories that carry a plugin marketplace. */
   async searchMarketplaceRepos(author: string, channel: string, query: unknown): Promise<RepoListResult> {
-    if (!this.member(author, channel, 'rnd')) return { ok: false, status: 403, error: 'only R&D can search GitHub, in its open scouting session' };
+    if (!this.researcher(author, channel, 'rnd')) return { ok: false, status: 403, error: 'only R&D can search GitHub, in its open scouting or training session' };
     try {
       return { ok: true, repos: await searchMarketplaceRepos(this.d.runner, typeof query === 'string' && query !== '' ? query : undefined) };
     } catch (e) {
@@ -285,7 +296,7 @@ export class ScoutingDesk {
 
   /** R&D's search_marketplaces: the plugins of every locally known marketplace. */
   searchMarketplaces(author: string, channel: string, query: unknown): MarketplaceResult {
-    if (!this.member(author, channel, 'rnd')) return { ok: false, status: 403, error: 'only R&D can search the marketplaces, in its open scouting session' };
+    if (!this.researcher(author, channel, 'rnd')) return { ok: false, status: 403, error: 'only R&D can search the marketplaces, in its open scouting or training session' };
     const q = query === undefined ? '' : query;
     if (typeof q !== 'string' || q.length > MAX_QUERY) return { ok: false, status: 400, error: `query must be at most ${MAX_QUERY} characters` };
     return { ok: true, plugins: searchMarketplaces(buildMarketplaceCatalog(this.d.pluginsDir), q) };
@@ -293,8 +304,7 @@ export class ScoutingDesk {
 
   /** The AI Engineer's fetch_source: a shallow clone into the cache, scanned, noted as the repo's latest fetch. */
   async fetchSource(author: string, channel: string, repo: unknown): Promise<FetchResult> {
-    const session = this.member(author, channel, 'aie');
-    if (!session) return { ok: false, status: 403, error: 'only the AI Engineer can fetch a source, in its open scouting session' };
+    if (!this.researcher(author, channel, 'aie')) return { ok: false, status: 403, error: 'only the AI Engineer can fetch a source, in its open scouting or training session' };
     let f: SourceFetch;
     try {
       f = await fetchSource({
@@ -311,8 +321,7 @@ export class ScoutingDesk {
 
   /** The AI Engineer's record_review: a verdict on exactly the latest fetched sha. */
   recordReview(author: string, channel: string, input: unknown): ReviewResult {
-    const session = this.member(author, channel, 'aie');
-    if (!session) return { ok: false, status: 403, error: 'only the AI Engineer can record a review, in its open scouting session' };
+    if (!this.researcher(author, channel, 'aie')) return { ok: false, status: 403, error: 'only the AI Engineer can record a review, in its open scouting or training session' };
     const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     if (typeof o.repo !== 'string' || !isSafeRepo(o.repo)) return { ok: false, status: 400, error: 'repo must be owner/name' };
     if (o.verdict !== 'ok' && o.verdict !== 'reject') return { ok: false, status: 400, error: 'verdict must be ok or reject' };

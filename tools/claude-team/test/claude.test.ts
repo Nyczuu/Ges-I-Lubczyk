@@ -61,7 +61,7 @@ test('first turn uses session-id, later resume', () => {
   const i = first.indexOf('--allowedTools');
   assert.deepEqual(first.slice(i + 1), [
     'Read', 'Grep', 'Bash(dotnet build:*)',
-    'mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval',
+    'mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval', 'mcp__team__record_fit',
     'mcp__team__note_direct_task',
   ]);
   // --tools limits the built-in tools to the persona's own (patterns stripped, de-duplicated) plus TodoWrite.
@@ -200,7 +200,7 @@ test('a throwing onEvent consumer does not crash the runner', async () => {
 });
 
 test('PM gets open_ticket, others do not', () => {
-  const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval'];
+  const common = ['mcp__team__propose_agreement', 'mcp__team__post_message', 'mcp__team__read_channel', 'mcp__team__request_approval', 'mcp__team__record_fit'];
   assert.deepEqual(teamTools({ ...persona, role: 'PM' }), [...common, 'mcp__team__open_ticket', 'mcp__team__retitle_ticket', 'mcp__team__open_draft_pr']);
   assert.deepEqual(teamTools({ ...persona, role: 'PO' }), [...common, 'mcp__team__note_direct_task']);
   assert.deepEqual(teamTools(persona), [...common, 'mcp__team__note_direct_task']);

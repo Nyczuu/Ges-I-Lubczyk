@@ -73,9 +73,9 @@ test('config points at server with env', () => {
 });
 
 const ALL_TOOLS = [
-  'close_feedback', 'close_gap', 'close_scouting', 'declare_files', 'fetch_source', 'forward_message', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
-  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_gap', 'propose_memory', 'propose_skills', 'propose_tuning', 'read_channel', 'read_directory', 'read_profile', 'read_stats',
-  'record_review', 'request_approval', 'retitle_ticket', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting',
+  'close_feedback', 'close_gap', 'close_scouting', 'close_training', 'declare_files', 'fetch_source', 'forward_message', 'list_agreements', 'list_skills', 'make_candidates', 'note_direct_task', 'open_draft_pr',
+  'open_ticket', 'post_message', 'propose_agreement', 'propose_change', 'propose_gap', 'propose_memory', 'propose_skills', 'propose_training', 'propose_tuning', 'read_channel', 'read_directory', 'read_profile', 'read_stats',
+  'recommend_recruit', 'record_fit', 'record_review', 'request_approval', 'retitle_ticket', 'review_tool', 'search_github', 'search_marketplace_repos', 'search_marketplaces', 'start_scouting', 'start_training',
 ];
 
 test('the server offers only the tools in TEAM_TOOLS', async () => {
@@ -599,4 +599,61 @@ test('HR gap tools call the backend and state their limits', async () => {
     assert.equal(seen.url, '/internal/gaps/close');
     assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', gap: 'G-002', reason: 'Covered by the globs' });
   }, undefined, { ok: true });
+});
+
+test('record_fit is offered to every persona; review_tool to the AI Engineer only; training tools to HR', () => {
+  const all = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+  const names = (id: string) => teamTools(all.find((p) => p.id === id)!).map((t) => t.replace('mcp__team__', ''));
+  for (const id of ['bartek', 'tomek', 'hania', 'marta', 'rafal']) assert.ok(names(id).includes('record_fit'), id);
+  assert.ok(names('marta').includes('review_tool'));
+  assert.ok(!names('bartek').includes('review_tool'));
+  for (const t of ['start_training', 'propose_training', 'recommend_recruit', 'close_training']) {
+    assert.ok(names('hania').includes(t), t);
+    assert.ok(!names('tomek').includes(t), t);
+  }
+});
+
+test('training tools call the backend', async () => {
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'start_training', arguments: { persona: 'kasia', request: 'Write e2e tests.' } });
+    assert.equal(r.content[0].text, 'Opened TR-002 (channel tr-002).');
+    assert.equal(seen.url, '/internal/training/start');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', subject: 'kasia', request: 'Write e2e tests.' });
+  }, undefined, { id: 'tr-002', key: 'TR-002' });
+  const card = { duties: 'Also reviews.', extension: 'still a developer', tools: [{ tool: 'Bash(npm test:*)', why: 'tests' }] };
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'propose_training', arguments: card });
+    assert.equal(r.content[0].text, 'Posted the training card.');
+    assert.equal(seen.url, '/internal/training/card');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', card });
+  }, undefined, { card: { id: 'c1' } });
+  await withServer(400, async (client) => {
+    const r: any = await client.callTool({ name: 'propose_training', arguments: card });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'uses would be 11 of 10; recruit instead');
+  }, undefined, { error: 'uses would be 11 of 10; recruit instead' });
+  await withServer(201, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'recommend_recruit', arguments: { reason: 'r', role: 'Reviewer', team: 'engineering' } });
+    assert.equal(r.content[0].text, 'Posted the recruit card.');
+    assert.equal(seen.url, '/internal/training/recruit');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', card: { reason: 'r', role: 'Reviewer', team: 'engineering' } });
+  }, undefined, { card: { id: 'c2' } });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'close_training', arguments: { reason: 'nothing to add' } });
+    assert.equal(r.content[0].text, 'Closed without a change.');
+    assert.equal(seen.url, '/internal/training/close');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', reason: 'nothing to add' });
+  });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'record_fit', arguments: { verdict: 'sharpen', specialty: 'backend and reviews', reason: 'close' } });
+    assert.equal(r.content[0].text, 'Recorded your fit verdict: sharpen.');
+    assert.equal(seen.url, '/internal/training/fit');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', verdict: 'sharpen', specialty: 'backend and reviews', reason: 'close' });
+  });
+  await withServer(200, async (client, seen) => {
+    const r: any = await client.callTool({ name: 'review_tool', arguments: { tool: 'Bash(npm test:*)', verdict: 'ok', notes: 'runs tests' } });
+    assert.equal(r.content[0].text, 'Recorded ok for Bash(npm test:*).');
+    assert.equal(seen.url, '/internal/training/tool-review');
+    assert.deepEqual(seen.body, { persona: 'bartek', channel: 'dm-bartek', tool: 'Bash(npm test:*)', verdict: 'ok', notes: 'runs tests' });
+  });
 });

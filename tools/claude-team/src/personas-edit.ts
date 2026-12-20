@@ -3,6 +3,7 @@ import path from 'node:path';
 import { writeTextAtomic } from './state/atomic.ts';
 import { ASKS_WHEN, EFFORTS, parsePersona, PLAN, SELF_REVIEW, TESTS } from './personas.ts';
 import { SPECIALTY_MAX } from './teams.ts';
+import { dutiesWithAddition } from './training/limits.ts';
 import type { Change, Persona, PersonaEdit, Team, Traits } from './types.ts';
 
 export const MODELS = ['haiku', 'sonnet', 'opus'];
@@ -307,4 +308,62 @@ export const personaEvent = (p: Persona): Persona => personaView(p) as unknown a
 export function repoRelative(repoRoot: string, full: string): string {
   const rel = path.relative(repoRoot, full);
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : full;
+}
+
+/** A tool in a `tools: [...]` flow line: a bare word plain, anything else double-quoted (hiring's layout). */
+export const flowTool = (s: string): string => (/^[A-Za-z]+$/.test(s) ? s : `"${s.replace(/[\\"]/g, '\\$&')}"`);
+
+/**
+ * Inserts `addition` into `## Duties` as its own paragraph (before the first `Handoff contract:` paragraph,
+ * else at the end); the rest of the file stays as it is. One Change with field `duties`.
+ */
+export function appendPersonaDuties(file: string, p: Persona, addition: string, by: string): Change[] {
+  // The file is the truth: Duties edited by hand since the persona was loaded must survive.
+  let current: Persona;
+  try {
+    current = parsePersona(fs.readFileSync(file, 'utf8'), path.basename(file));
+  } catch {
+    throw new UnsupportedLayout('cannot edit duties: the persona file uses a layout this editor does not support');
+  }
+  p.duties = current.duties;
+  return applyPersonaSections(file, p, { duties: dutiesWithAddition(current.duties, addition) }, by);
+}
+
+/**
+ * Rewrites the single `tools: [...]` flow line with `tools` appended (a tool already held is skipped); every
+ * other line and the file's line ending stay as they are. Any other layout is an UnsupportedLayout.
+ */
+export function appendPersonaTools(file: string, p: Persona, tools: string[], by: string): Change[] {
+  const text = fs.readFileSync(file, 'utf8');
+  const name = path.basename(file);
+  const unsupported = () => new UnsupportedLayout('cannot edit tools: the persona file uses a layout this editor does not support');
+  const m = /^---(\r?\n)([\s\S]*?)(\r?\n)---/.exec(text);
+  if (!m) throw new UnsupportedLayout(`${name}: missing YAML frontmatter`);
+  const eol = m[1]!;
+  const lines = m[2]!.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^tools:[ \t]*\[.*\][ \t]*(#.*)?$/.test(l));
+  if (at < 0) throw unsupported();
+  let current: Persona;
+  try {
+    current = parsePersona(text, name);
+  } catch {
+    throw unsupported();
+  }
+  const fresh = [...new Set(tools)].filter((t) => !current.tools.includes(t));
+  if (fresh.length === 0) return [];
+  const all = [...current.tools, ...fresh];
+  const comment = /\][ \t]*(#.*)$/.exec(lines[at]!)?.[1];
+  lines[at] = `tools: [${all.map(flowTool).join(', ')}]${comment ? ` ${comment}` : ''}`;
+  const next = `---${eol}${lines.join(eol)}${m[3]}---${text.slice(m[0].length)}`;
+  let parsed: Persona;
+  try {
+    parsed = parsePersona(next, name);
+  } catch {
+    throw unsupported();
+  }
+  if (parsed.tools.length !== all.length || parsed.tools.some((t, i) => t !== all[i])) throw unsupported();
+  writeFileAtomic(file, next);
+  const change: Change = { persona: p.id, field: 'tools', from: current.tools.join(', '), to: all.join(', '), by, at: new Date().toISOString() };
+  p.tools = parsed.tools;
+  return [change];
 }

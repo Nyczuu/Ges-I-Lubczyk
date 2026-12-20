@@ -19,7 +19,7 @@ export interface Persona {
 export type TeamMessageType = 'question' | 'answer' | 'handoff' | 'proposal' | 'decision' | 'status';
 export interface Message {
   id: string; channel: string; author: string; // 'you' | persona id | 'system'
-  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie' | 'gap';
+  kind: 'text' | 'system' | 'status' | 'agreement' | 'team' | 'activity' | 'approval' | 'offer' | 'feedback' | 'scouting' | 'aie' | 'gap' | 'training';
   text: string; at: string; agreementId?: string;
   type?: TeamMessageType;      // kind 'team' only
   to?: string;                 // persona id or 'you' (question, handoff, optionally proposal/decision; answers: the asker)
@@ -39,6 +39,7 @@ export interface Message {
   cardId?: string;             // kind 'scouting': SuggestionCard id
   aieCardId?: string;          // kind 'aie': AieCard id
   gapCardId?: string;          // kind 'gap': GapCard id
+  trainingCardId?: string;     // kind 'training': TrainingCard id
   candidate?: string;          // iv- channels: the draft id of the tab it belongs to; absent means recruitment-wide
 }
 export interface Ticket {
@@ -96,6 +97,7 @@ export type TeamEvent =
   | { type: 'offer'; group: OfferGroup }
   | { type: 'feedback'; session: FeedbackSession; proposal?: ChangeProposal }
   | { type: 'scouting'; session: ScoutingSession; card?: SuggestionCard }
+  | { type: 'training'; session: TrainingSession; card?: TrainingCard }
   | { type: 'aie'; card: AieCard }
   | { type: 'gap'; card: GapCard }
   | { type: 'interview'; recruitment: Recruitment }
@@ -199,6 +201,24 @@ export interface SuggestionCard {
   status: 'pending' | 'decided' | 'superseded'; at: string;
 }
 export interface SkipRecord { persona: string; uses: string; at: string }
+export interface TrainingUsage { duties: number; uses: number; tools: number; toolsAdded: number }
+export interface FitRecord { verdict: 'fits' | 'sharpen' | 'outside'; specialty?: string; reason: string; by: string; at: string }
+export interface ToolReview { tool: string; verdict: 'ok' | 'reject'; notes: string; by: string; at: string }
+export interface TrainingSession {
+  id: string; key: string;                 // 'tr-001' / 'TR-001'
+  persona: string; request: string; origin: 'developer' | 'hr';
+  hr: string; rnd?: string; aie: string; lead?: string;  // no rnd: the subject is the only R&D; no lead: the developer judges fit
+  fit?: FitRecord; toolReviews: ToolReview[];
+  status: 'open' | 'proposed' | 'closed'; turnsUsed: number; at: string;
+}
+export interface TrainingTool { tool: string; why: string; review: string }   // review: the AI Engineer's notes
+export interface TrainingCard {
+  id: string; session: string; persona: string; kind: 'training' | 'recruit';
+  duties?: string; skills?: SkillSuggestion[]; tools?: TrainingTool[]; specialty?: string;
+  fit?: FitRecord; extension?: string; usage?: TrainingUsage;          // kind 'training'
+  reason?: string; role?: string; team?: string;                         // kind 'recruit' (specialty shared)
+  status: 'pending' | 'applied' | 'dropped' | 'recruited' | 'dismissed' | 'superseded'; at: string;
+}
 
 /** Team-wide numbers the AI Engineer may tune. */
 export interface TeamSettings { compactAt: number; ticketTurnCap: number; sweepHours: number; gapTurnsPerDay: number }

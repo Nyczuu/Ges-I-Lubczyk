@@ -4,7 +4,7 @@ import { stringify } from 'yaml';
 import { validateToolRequest } from '../state/approvals.ts';
 import { ASKS_WHEN, EFFORTS, isWebTool, mixesWebTools, PLAN, SELF_REVIEW, TESTS, WEB_ONLY_MESSAGE, WEB_TOOLS_MESSAGE, WEB_TOOLS_ROLE } from '../personas.ts';
 import type { Candidate, MarketplacePlugin, Persona, PersonaDraft, SkillEntry, Team } from '../types.ts';
-import { yamlText } from '../personas-edit.ts';
+import { flowTool, yamlText } from '../personas-edit.ts';
 import { SPECIALTY_MAX } from '../teams.ts';
 import { marketplaceInstall } from './marketplaces.ts';
 
@@ -231,8 +231,6 @@ export function validateCandidates(
 }
 
 const dump = (o: object): string => stringify(o, { lineWidth: 0 });
-const bare = /^[A-Za-z]+$/;
-const quote = (s: string): string => (bare.test(s) ? s : `"${s.replace(/[\\"]/g, '\\$&')}"`);
 
 /** The persona file for a draft, in the layout of the existing `personas/*.md`. */
 export function renderPersonaFile(d: PersonaDraft): string {
@@ -240,7 +238,7 @@ export function renderPersonaFile(d: PersonaDraft): string {
   const head = dump({ id: d.id, name: d.name, role: d.role })
     + `team: ${yamlText(d.team)}\n` + (d.specialty !== undefined ? `specialty: ${yamlText(d.specialty)}\n` : '')
     + dump({ model: d.model, effort: d.effort });
-  const tools = `tools: [${d.tools.map(quote).join(', ')}]\n`;
+  const tools = `tools: [${d.tools.map(flowTool).join(', ')}]\n`;
   const traits = dump({
     traits: {
       plan: d.traits.plan, selfReview: d.traits.selfReview, tests: d.traits.tests, asksWhen: d.traits.asksWhen,
