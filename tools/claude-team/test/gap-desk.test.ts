@@ -18,6 +18,7 @@ import { InterviewStore } from '../src/state/interviews.ts';
 import { OfferStore } from '../src/state/offers.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { TrainingStore } from '../src/state/training.ts';
+import { BrainstormStore } from '../src/state/brainstorm.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { StatsStore } from '../src/state/stats.ts';
@@ -62,7 +63,7 @@ function setup(o: { turnsPerDay?: number; personas?: Persona[] } = {}) {
   const router = new Router({
     personas, log, sessions: new SessionMap(p.sessionsFile), agreements: new AgreementStore(p.memoryDir), approvals: new ApprovalStore(p.approvalsFile),
     tickets, offers: new OfferStore(p.offersFile), feedback: new FeedbackStore(p.feedbackFile), changes: new ChangeLog(p.memoryDir),
-    training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }),
+    training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }), brainstorm: new BrainstormStore({ sessions: path.join(root, 'bs', 'sessions.json'), cards: path.join(root, 'bs', 'cards.json') }),
     scouting: new ScoutingStore({
       sessions: path.join(root, 'sc', 'sessions.json'), cards: path.join(root, 'sc', 'cards.json'), skips: path.join(root, 'sc', 'skips.json'),
       fetches: path.join(root, 'sc', 'fetches.json'), reviews: path.join(root, 'sc', 'reviews.json'),

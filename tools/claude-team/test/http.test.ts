@@ -22,6 +22,7 @@ import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { TrainingStore } from '../src/state/training.ts';
+import { BrainstormStore } from '../src/state/brainstorm.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
@@ -49,7 +50,7 @@ const teamDeps = (root: string) => ({
 
 /** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
 const scoutingDeps = (root: string) => ({
-  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }),
+  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }), brainstorm: new BrainstormStore({ sessions: path.join(root, 'bs', 'sessions.json'), cards: path.join(root, 'bs', 'cards.json') }),
   scouting: new ScoutingStore({
     sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
     fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),

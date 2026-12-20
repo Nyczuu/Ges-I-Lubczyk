@@ -16,6 +16,7 @@ import { NoteStore } from './state/notes.ts';
 import type { OfferStore } from './state/offers.ts';
 import type { ScoutingStore } from './state/scouting.ts';
 import type { TrainingStore } from './state/training.ts';
+import type { BrainstormStore } from './state/brainstorm.ts';
 import type { SnapshotStore } from './state/snapshots.ts';
 import type { Runner } from './scout/run.ts';
 import type { SessionMap } from './state/sessions.ts';
@@ -65,6 +66,8 @@ export interface RouterDeps {
   scouting: ScoutingStore;
   /** Persona-training sessions and their training or recruit cards. */
   training: TrainingStore;
+  /** Brainstorm sessions and their proposal, line-up and outcome cards. */
+  brainstorm: BrainstormStore;
   /** GitHub star snapshots, for growth. */
   snapshots: SnapshotStore;
   /** Runs `gh` and `git` for the scouting tools; personas never do. */
