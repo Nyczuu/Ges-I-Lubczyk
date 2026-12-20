@@ -1,5 +1,5 @@
 import { TRAINING_LIMITS } from './training/limits.ts';
-import type { Agreement, FeedbackSession, Persona, ScoutingSession, Team, Ticket, Traits, TrainingSession } from './types.ts';
+import type { Agreement, BrainstormSession, FeedbackSession, Persona, ScoutingSession, Team, Ticket, Traits, TrainingSession } from './types.ts';
 
 const PLAN_LINES: Record<Traits['plan'], string | undefined> = {
   'per-unit': 'Before changing code, post a short plan naming the files you will change.',
@@ -27,7 +27,8 @@ const TEAM_PROTOCOL =
   + 'When you and the developer settle how something should be done from now on, call the propose_agreement tool '
   + 'with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. '
   + 'Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. '
-  + 'If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool.';
+  + 'If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool. '
+  + 'When a question you asked the developer deserves several views, propose a brainstorm on it with propose_brainstorm and the question\'s id.';
 
 function howYouWork(p: Persona): string {
   const t = p.traits;
@@ -149,6 +150,24 @@ function trainingProtocol(p: Persona, s: TrainingSession, roster: Persona[]): st
   return parts.length > 0 ? parts.join(' ') + SCOUTING_NO_TOOLS : undefined;
 }
 
+function brainstormProtocol(p: Persona, s: BrainstormSession, roster: Persona[]): string | undefined {
+  const nameOf = (id: string) => roster.find((x) => x.id === id)?.name ?? id;
+  if (p.id === s.lead) {
+    return `You lead brainstorm ${s.key} on this topic: ${s.topic} Only you talk to the developer; the others talk to you. `
+      + `First call set_lineup with up to 4 members besides you and ${nameOf(s.techLead)} (the TechLead is always in): the people whose view this topic needs, and why in one line. The developer confirms it. `
+      + 'Then everyone, you included, submits their own ideas with submit_ideas before seeing anyone else\'s; the system reveals them all at once. '
+      + 'In the discussion, ask the members what you need to weigh the ideas, then call propose_outcome once: a summary, 2 to 4 options with pros, cons and the members who support each, '
+      + 'your recommendation and why, and consensus true or false with the dissent; say honestly when there is no consensus. '
+      + `Call close_brainstorm when nothing useful came out. Every turn counts against a shared pool of ${s.turnCap}.` + SCOUTING_NO_TOOLS;
+  }
+  if (s.members.includes(p.id)) {
+    return `You take part in brainstorm ${s.key}, led by ${nameOf(s.lead)}, on this topic: ${s.topic} `
+      + 'In the ideas round, submit your own ideas with submit_ideas (0 to 5) before anything else and do not ask the others for theirs. '
+      + `In the discussion, answer ${nameOf(s.lead)} and address ${nameOf(s.lead)}, not the developer.` + SCOUTING_NO_TOOLS;
+  }
+  return undefined;
+}
+
 const AI_ENGINEER_PROTOCOL =
   'On request you review a persona\'s agreements or the team\'s settings. '
   + 'For agreements: call list_agreements, then propose_memory with items that merge agreements saying the same thing, retire ones that no longer apply, or promote one that is really a team rule into the knowledge-base file it belongs to. '
@@ -174,7 +193,7 @@ function team(p: Persona, roster: Persona[], teams: Team[], group?: { key: strin
 export function buildSystemPrompt(
   p: Persona,
   accepted: Agreement[],
-  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; training?: TrainingSession; channel?: string; digest: string; team?: Persona[]; teams?: Team[] },
+  ctx?: { ticket?: Ticket; feedback?: FeedbackSession; scouting?: ScoutingSession; training?: TrainingSession; brainstorm?: BrainstormSession; channel?: string; digest: string; team?: Persona[]; teams?: Team[] },
 ): string {
   const harness = [
     ...p.uses.map((u) => `- ${u}`),
@@ -186,13 +205,16 @@ export function buildSystemPrompt(
   const fb = ctx?.feedback;
   const sc = ctx?.scouting;
   const tr = ctx?.training;
+  const bs = ctx?.brainstorm;
   const group = fb ? { key: fb.key, members: [fb.hr, fb.persona] }
     : sc ? { key: sc.key, members: [sc.hr, sc.rnd, sc.aie] }
     : tr ? { key: tr.key, members: [...new Set([tr.hr, ...(tr.rnd ? [tr.rnd] : []), tr.aie, ...(tr.lead ? [tr.lead] : [])])] }
+    : bs ? { key: bs.key, members: bs.members }
     : ctx?.ticket;
   const fbText = fb ? feedbackProtocol(p, fb, roster) : undefined;
   const scText = sc ? scoutingProtocol(p, sc, roster) : undefined;
   const trText = tr ? trainingProtocol(p, tr, roster) : undefined;
+  const bsText = bs ? brainstormProtocol(p, bs, roster) : undefined;
   const aieText = p.role === 'AI Engineer' && ctx?.channel === `dm-${p.id}` ? AI_ENGINEER_PROTOCOL : undefined;
 
   return [
@@ -208,8 +230,9 @@ export function buildSystemPrompt(
     ...(fbText ? [`## Feedback session\n${fbText}`] : []),
     ...(scText ? [`## Skill scouting\n${scText}`] : []),
     ...(trText ? [`## Training\n${trText}`] : []),
+    ...(bsText ? [`## Brainstorm\n${bsText}`] : []),
     ...(aieText ? [`## AI Engineer protocol\n${aieText}`] : []),
-    ...(ctx?.ticket && !fb && !sc && !tr ? [`## Ticket protocol\n${ticketProtocol(ctx.ticket)}`] : []),
+    ...(ctx?.ticket && !fb && !sc && !tr && !bs ? [`## Ticket protocol\n${ticketProtocol(ctx.ticket)}`] : []),
   ].join('\n\n');
 }
 

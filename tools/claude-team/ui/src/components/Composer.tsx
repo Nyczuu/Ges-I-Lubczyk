@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { browserStore, loadDraft, saveDraft } from '../drafts.ts';
 import { Icon } from './icons.tsx';
 
 interface Props {
@@ -9,10 +10,16 @@ interface Props {
   replyingTo?: string;
   onCancelReply?: () => void;
   onSend: (text: string) => Promise<void>;
+  /** Where the unsent text is kept (a channel, or a channel and a candidate tab), so switching away does not lose it. */
+  draftKey?: string;
 }
 
-export function Composer({ placeholder, hint, replyingTo, onCancelReply, onSend }: Props) {
-  const [text, setText] = useState('');
+export function Composer({ placeholder, hint, replyingTo, onCancelReply, onSend, draftKey }: Props) {
+  const [text, setTextState] = useState(() => loadDraft(browserStore(), draftKey));
+  const setText = (v: string): void => {
+    setTextState(v);
+    saveDraft(browserStore(), draftKey, v);
+  };
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
 

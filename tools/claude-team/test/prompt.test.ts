@@ -147,7 +147,7 @@ test('renders identity, character, duties and harness pointers in order', () => 
 test('team protocol text is exact', () => {
   const prompt = buildSystemPrompt(persona('kasia'), []);
   assert.ok(prompt.endsWith(
-    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool.',
+    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool. When a question you asked the developer deserves several views, propose a brainstorm on it with propose_brainstorm and the question\'s id.',
   ));
 });
 
@@ -347,4 +347,29 @@ test('HR gets the training protocol with the limits; R&D and the AI Engineer get
 test('with no lead, HR is told the developer judges fit', () => {
   const hr = buildSystemPrompt(persona('hania'), [], { ...trCtx, training: { ...trCtx.training, persona: 'tomek', lead: undefined } });
   assert.ok(hr.includes('the developer judges'));
+});
+
+const bsSession = {
+  id: 'bs-001', key: 'BS-001', topic: 'Should we cache prices?', origin: 'developer' as const, outcome: { kind: 'ticket' as const },
+  lead: 'ola', techLead: 'tomek', members: ['ola', 'tomek', 'kasia'], suggested: [], phase: 'lineup' as const, ideas: {},
+  turnsUsed: 0, turnCap: 18, at: '2026-12-20T10:00:00.000Z',
+};
+
+test('the lead gets the brainstorm protocol with set_lineup and the outcome card', () => {
+  const prompt = buildSystemPrompt(persona('ola'), [], { brainstorm: bsSession, digest: '- none', team: personas });
+  assert.ok(prompt.includes('## Brainstorm\n'));
+  for (const s of ['set_lineup', 'propose_outcome', 'close_brainstorm', 'Should we cache prices?', 'Tomek']) assert.ok(prompt.includes(s), s);
+  assert.ok(prompt.includes('Members of BS-001: ola, tomek, kasia'));
+  assert.ok(!prompt.includes('## Ticket protocol'));
+});
+
+test('a member gets submit_ideas in the ideas round and answers the lead in the discussion', () => {
+  const ideas = buildSystemPrompt(persona('tomek'), [], { brainstorm: { ...bsSession, phase: 'ideas' }, digest: '- none', team: personas });
+  assert.ok(ideas.includes('submit_ideas'));
+  assert.ok(!ideas.includes('set_lineup'));
+  assert.ok(!buildSystemPrompt(persona('bartek'), [], { brainstorm: bsSession, digest: '- none', team: personas }).includes('## Brainstorm'));
+});
+
+test('every persona is told about propose_brainstorm', () => {
+  for (const id of ['bartek', 'hania', 'ola']) assert.ok(buildSystemPrompt(persona(id), [], { digest: '- none', team: personas }).includes('propose_brainstorm'), id);
 });

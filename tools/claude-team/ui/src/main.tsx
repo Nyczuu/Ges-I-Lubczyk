@@ -1,8 +1,8 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import type { ChangeProposal, FeedbackSession, Message, OfferGroup, Recruitment, ScoutingSession, TrainingSession } from '../../src/types.ts';
+import type { BrainstormSession, ChangeProposal, FeedbackSession, Message, OfferGroup, Recruitment, ScoutingSession, TrainingSession } from '../../src/types.ts';
 import { api, ApiError, connect, setUnauthorizedHandler } from './api.ts';
-import { profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingGaps, pendingOffers, pendingProposals, personaStats, pendingTraining, reduce, refetchesGaps, scoutingSessions, trainingSessions, waitingPersonas, waitsOnYou } from './state.ts';
+import { brainstormSessions, pendingBrainstorm, profileAgreements, feedMode, feedbackSessions, initialState, pendingAie, pendingApprovals, pendingCards, pendingGaps, pendingOffers, pendingProposals, personaStats, pendingTraining, reduce, refetchesGaps, scoutingSessions, trainingSessions, waitingPersonas, waitsOnYou } from './state.ts';
 import type { Decision } from './components/AgreementCard.tsx';
 import type { ApprovalDecision } from './components/ApprovalCard.tsx';
 import { ChannelList } from './components/ChannelList.tsx';
@@ -18,6 +18,7 @@ import { Settings } from './components/Settings.tsx';
 import type { AieAction } from './components/AieCard.tsx';
 import type { ItemAction } from './components/SuggestionCard.tsx';
 import type { TrainingAction } from './components/TrainingCard.tsx';
+import type { BrainstormAction } from './components/BrainstormCard.tsx';
 import { Rail, type View } from './components/Rail.tsx';
 import { Health } from './components/Health.tsx';
 import { RunDetails } from './components/RunDetails.tsx';
@@ -46,11 +47,12 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats, interviews, training, trainingCards] = await Promise.all([
+      const [personas, tickets, questions, pending, approvals, offers, feedback, proposals, scouting, cards, aieCards, gapCards, gaps, settingsNow, stats, interviews, training, trainingCards, brainstorms, brainstormCards] = await Promise.all([
         api.personas(), api.tickets(), api.questions(), api.pending(), api.approvals(), api.offers(), api.feedback(), api.proposals(), api.scoutingSessions(), api.cards(),
         api.aieCards(), api.gapCards(), api.gaps(), api.settings(), api.stats(), api.interviews(), api.trainingSessions(), api.trainingCards(),
+        api.brainstormSessions(), api.brainstormCards(),
       ]);
-      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id), ...training.map((x) => x.id), ...interviews.map((r) => r.id)];
+      const channels = [...personas.map((p) => p.channel), ...tickets.map((t) => t.id), ...feedback.map((f) => f.id), ...scouting.map((x) => x.id), ...training.map((x) => x.id), ...brainstorms.map((x) => x.id), ...interviews.map((r) => r.id)];
       const [lists, perPersona] = await Promise.all([
         Promise.all(channels.map((c) => api.messages(c))),
         // Every status: a merge card shows rules that are retired by now, and the profile dims retired and promoted ones.
@@ -62,7 +64,7 @@ function App() {
       dispatch({
         type: 'loaded', personas, messages, pending, accepted: everyAgreement.filter((a) => a.status === 'accepted'),
         inactive: everyAgreement.filter((a) => a.status === 'retired' || a.status === 'promoted'),
-        tickets, questions, approvals, offers, interviews, feedback, proposals, scouting, cards, training, trainingCards, aieCards, gapCards, gaps, settings, defaults, stats,
+        tickets, questions, approvals, offers, interviews, feedback, proposals, scouting, cards, training, trainingCards, brainstorms, brainstormCards, aieCards, gapCards, gaps, settings, defaults, stats,
       });
       setError('');
     } catch (e) {
@@ -90,11 +92,12 @@ function App() {
   const session = ticket ? undefined : s.feedback[channel];
   const scoutingSession = ticket || session ? undefined : s.scouting[channel];
   const trainingSession = ticket || session || scoutingSession ? undefined : s.training[channel];
-  const recruitment = ticket || session || scoutingSession || trainingSession ? undefined : s.interviews[channel];
-  const chat = ticket || session || scoutingSession || trainingSession || recruitment ? undefined : s.personas.find((p) => p.channel === channel);
+  const brainstormSession = ticket || session || scoutingSession || trainingSession ? undefined : s.brainstorms[channel];
+  const recruitment = ticket || session || scoutingSession || trainingSession || brainstormSession ? undefined : s.interviews[channel];
+  const chat = ticket || session || scoutingSession || trainingSession || brainstormSession || recruitment ? undefined : s.personas.find((p) => p.channel === channel);
   const profile = s.personas.find((p) => p.id === profileId);
   const runsFor = s.tickets[runsTicket];
-  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession || trainingSession || recruitment) ? channel : '';
+  const openChannel = view === 'chats' && (chat || ticket || session || scoutingSession || trainingSession || brainstormSession || recruitment) ? channel : '';
   const tickets = useMemo(() => Object.values(s.tickets).sort((a, b) => a.at.localeCompare(b.at)), [s.tickets]);
   const waiting = useMemo(() => new Set(tickets.filter((t) => waitsOnYou(s, t.id)).map((t) => t.id)), [tickets, s]);
   const approvals = useMemo(() => pendingApprovals(s), [s.approvals]);
@@ -104,9 +107,11 @@ function App() {
   const cards = useMemo(() => pendingCards(s), [s.cards, s.scouting]);
   const aieCards = useMemo(() => pendingAie(s), [s.aieCards]);
   const gapCards = useMemo(() => pendingGaps(s), [s.gapCards]);
-  const personasWaiting = useMemo(() => waitingPersonas(s), [s.aieCards, s.gapCards, s.training, s.trainingCards]);
+  const personasWaiting = useMemo(() => waitingPersonas(s), [s.aieCards, s.gapCards, s.training, s.trainingCards, s.brainstorms, s.brainstormCards]);
   const trainingWaiting = useMemo(() => pendingTraining(s), [s.training, s.trainingCards]);
   const trainings = useMemo(() => trainingSessions(s), [s.training]);
+  const brainstormWaiting = useMemo(() => pendingBrainstorm(s), [s.brainstorms, s.brainstormCards]);
+  const brainstormList = useMemo(() => brainstormSessions(s), [s.brainstorms]);
   const aie = s.personas.find((p) => p.role === 'AI Engineer');
   const scoutings = useMemo(() => scoutingSessions(s), [s.scouting]);
   const recruitments = useMemo(() => Object.values(s.interviews).sort((a, b) => b.at.localeCompare(a.at)), [s.interviews]);
@@ -404,6 +409,54 @@ function App() {
     }
   }, [load, openChat]);
 
+  const startBrainstorm = useCallback(async (o: { topic: string; context?: string; question?: { ticket: string; message: string } }) => {
+    try {
+      const created = await api.startBrainstorm(o);
+      setError('');
+      dispatch({ type: 'brainstorm', session: created });
+      openChat(created.id);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) void load();
+      throw e;
+    }
+  }, [load, openChat]);
+
+  /** The question's brainstorm: the topic starts as the question, one line, and may be edited first. */
+  const brainstormQuestion = useCallback(async (m: Message) => {
+    const topic = window.prompt('brainstorm topic', m.text.replace(/\s+/g, ' ').trim().slice(0, 300));
+    if (topic === null || topic.trim() === '') return;
+    try {
+      await startBrainstorm({ topic: topic.trim(), question: { ticket: m.channel, message: m.id } });
+    } catch (e) {
+      setError(`could not start the brainstorm: ${(e as Error).message}`);
+    }
+  }, [startBrainstorm]);
+
+  const decideBrainstorm = useCallback(async (cardId: string, action: BrainstormAction, o?: { members?: string[]; option?: number }) => {
+    try {
+      // The WS `brainstorm` event updates state; nothing to apply here.
+      await api.decideBrainstorm(cardId, action, o);
+      setError('');
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+        setError(e.message);
+        void load();
+      } else {
+        setError(`could not ${action}: ${(e as Error).message}`);
+      }
+    }
+  }, [load]);
+
+  const closeBrainstorm = useCallback(async (id: string) => {
+    try {
+      await api.closeBrainstorm(id);
+      setError('');
+    } catch (e) {
+      setError(`could not close: ${(e as Error).message}`);
+      if (e instanceof ApiError && e.status === 409) void load();
+    }
+  }, [load]);
+
   const decideTraining = useCallback(async (cardId: string, action: TrainingAction) => {
     try {
       // The WS `training` event (and `persona` after an apply) updates state; nothing to apply here.
@@ -462,13 +515,13 @@ function App() {
   const gate = useCallback(() => answerCard('approve', (id) => api.gate(id, 'approve')), [answerCard]);
   const overlap = useCallback((action: OverlapAction) => answerCard(action, (id) => api.overlap(id, action)), [answerCard]);
 
-  const working = ticket || session || scoutingSession || trainingSession
-    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id ?? scoutingSession?.id ?? trainingSession?.id))
+  const working = ticket || session || scoutingSession || trainingSession || brainstormSession
+    ? Object.values(s.status).some((st) => st.status === 'working' && st.channel === (ticket?.id ?? session?.id ?? scoutingSession?.id ?? trainingSession?.id ?? brainstormSession?.id))
     : chat !== undefined && s.status[chat.id]?.status === 'working' && s.status[chat.id]?.channel === chat.channel;
 
   return (
     <div class="app">
-      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || trainingWaiting.length > 0 || aieCards.length > 0 || gapCards.length > 0 || s.questions.length > 0} onView={setView} />
+      <Rail view={view} waiting={s.pending.length > 0 || approvals.length > 0 || offers.length > 0 || proposals.length > 0 || cards.length > 0 || trainingWaiting.length > 0 || brainstormWaiting.length > 0 || aieCards.length > 0 || gapCards.length > 0 || s.questions.length > 0} onView={setView} />
       {view !== 'inbox' && view !== 'board' && view !== 'health' && view !== 'runs' && view !== 'settings' && (
         <ChannelList
           heading={view === 'team' ? 'team' : 'people'}
@@ -489,6 +542,9 @@ function App() {
           onSelectScouting={(x: ScoutingSession) => openChat(x.id)}
           training={view === 'chats' ? trainings : []}
           onSelectTraining={(x: TrainingSession) => openChat(x.id)}
+          brainstorms={view === 'chats' ? brainstormList : []}
+          onSelectBrainstorm={(x: BrainstormSession) => openChat(x.id)}
+          onNewBrainstorm={view === 'chats' ? (topic: string, context: string) => startBrainstorm({ topic, ...(context ? { context } : {}) }) : undefined}
           recruitments={view === 'chats' ? recruitments : []}
           onSelectRecruitment={(x: Recruitment) => openChat(x.id)}
           filterRef={filterRef}
@@ -507,6 +563,9 @@ function App() {
           trainingCards={trainingWaiting}
           training={s.training}
           onDecideTraining={decideTraining}
+          brainstormCards={brainstormWaiting}
+          brainstorms={s.brainstorms}
+          onDecideBrainstorm={decideBrainstorm}
           aieCards={aieCards}
           gapCards={gapCards}
           gaps={s.gaps}
@@ -532,7 +591,7 @@ function App() {
       {view === 'runs' && (runsFor
         ? <RunDetails key={runsFor.id} ticketKey={runsFor.key} onBack={() => (runsFrom.current === 'board' ? setView('board') : openChat(runsFor.id))} />
         : <main class="runs-view" aria-label="runs"><button type="button" class="b sm g" onClick={() => setView('board')}>back</button></main>)}
-      {view === 'chats' && (chat || ticket || session || scoutingSession || trainingSession) && (
+      {view === 'chats' && (chat || ticket || session || scoutingSession || trainingSession || brainstormSession) && (
         <Chat
           key={channel}
           persona={chat}
@@ -540,6 +599,7 @@ function App() {
           session={session}
           scoutingSession={scoutingSession}
           trainingSession={trainingSession}
+          brainstormSession={brainstormSession}
           personas={s.personas}
           tickets={s.tickets}
           messages={s.messages[channel] ?? []}
@@ -561,6 +621,12 @@ function App() {
           trainingCards={s.trainingCards}
           training={s.training}
           onDecideTraining={decideTraining}
+          brainstormCards={s.brainstormCards}
+          brainstorms={s.brainstorms}
+          onDecideBrainstorm={decideBrainstorm}
+          onCloseBrainstorm={closeBrainstorm}
+          onBrainstormQuestion={brainstormQuestion}
+          onOpenChannel={(id: string) => openChat(id)}
           loaded={s.loaded}
           openQuestions={openQuestions}
           focusId={focusId}

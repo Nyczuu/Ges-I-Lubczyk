@@ -519,6 +519,89 @@ if (offered('review_tool')) server.registerTool(
   },
 );
 
+// ---- team brainstorm ----
+
+const idea = z.object({ title: z.string().min(1).max(80), text: z.string().min(1).max(600) });
+const option = z.object({
+  title: z.string().min(1).max(80), description: z.string().min(1).max(1000), pros: z.string().min(1).max(400), cons: z.string().min(1).max(400),
+  supporters: z.array(short).describe('Member ids who support this option.'),
+});
+
+if (offered('propose_brainstorm')) server.registerTool(
+  'propose_brainstorm',
+  {
+    description: 'Propose a team brainstorm to the developer. From a ticket, first ask the developer the question, then pass its id: the brainstorm answers it. From your own channel, the result becomes a new ticket.',
+    inputSchema: {
+      topic: field.describe('What the team should think through, one line.'),
+      why: z.string().min(1).max(500).describe('Why this needs several views, one line.'),
+      question: short.describe('From a ticket: the id of your own open question to the developer.').optional(),
+      members: z.array(short).describe('Persona ids you suggest; the lead decides the line-up.').optional(),
+    },
+  },
+  async ({ topic, why, question, members }) => {
+    const r = await callBackend('/internal/brainstorm/propose', { method: 'POST', body: { persona, channel, input: defined({ topic, why, question, members }) } });
+    if (!r.ok) return r.result;
+    return text('Posted the brainstorm proposal.');
+  },
+);
+
+if (offered('set_lineup')) server.registerTool(
+  'set_lineup',
+  {
+    description: 'As the brainstorm lead: the members besides you and the TechLead (at most 4), and why, for the developer to confirm.',
+    inputSchema: { members: z.array(short).max(4), why: field },
+  },
+  async ({ members, why }) => {
+    const r = await callBackend('/internal/brainstorm/lineup', { method: 'POST', body: { persona, channel, input: { members, why } } });
+    if (!r.ok) return r.result;
+    return text('Posted the line-up.');
+  },
+);
+
+if (offered('submit_ideas')) server.registerTool(
+  'submit_ideas',
+  {
+    description: 'In a brainstorm\'s ideas round: your own ideas (0 to 5; an empty list passes). Nobody sees them until every member is in.',
+    inputSchema: { ideas: z.array(idea).max(5) },
+  },
+  async ({ ideas }) => {
+    const r = await callBackend('/internal/brainstorm/ideas', { method: 'POST', body: { persona, channel, input: { ideas } } });
+    if (!r.ok) return r.result;
+    return text('Your ideas are in.');
+  },
+);
+
+if (offered('propose_outcome')) server.registerTool(
+  'propose_outcome',
+  {
+    description: 'As the brainstorm lead: the outcome card. 2 to 4 options with pros, cons and supporters, your recommendation (an option index) and why, and consensus; without consensus, the dissent.',
+    inputSchema: {
+      summary: z.string().min(1).max(600), options: z.array(option).min(2).max(4), recommended: z.number().int().min(0).max(3),
+      why: z.string().min(1).max(400), consensus: z.boolean(), dissent: z.string().min(1).max(400).optional(),
+    },
+  },
+  async ({ summary, options, recommended, why, consensus, dissent }) => {
+    const r = await callBackend('/internal/brainstorm/outcome', {
+      method: 'POST', body: { persona, channel, input: defined({ summary, options, recommended, why, consensus, dissent }) },
+    });
+    if (!r.ok) return r.result;
+    return text('Posted the outcome card.');
+  },
+);
+
+if (offered('close_brainstorm')) server.registerTool(
+  'close_brainstorm',
+  {
+    description: 'As the brainstorm lead: end the session without an outcome, when nothing useful came out. Say why in one line.',
+    inputSchema: { reason: field },
+  },
+  async ({ reason }) => {
+    const r = await callBackend('/internal/brainstorm/close', { method: 'POST', body: { persona, channel, reason } });
+    if (!r.ok) return r.result;
+    return text('Closed without an outcome.');
+  },
+);
+
 // ---- skill scouting: R&D ----
 
 if (offered('search_marketplaces')) server.registerTool(

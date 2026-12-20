@@ -20,6 +20,11 @@ interface Props {
   onOverlap: (action: OverlapAction) => void;
   /** Opens a persona's direct chat, from an `@id` in the message. */
   onOpenPersona: (id: string) => void;
+  /** A live brainstorm bound to this question, shown instead of the brainstorm button. */
+  bound?: { id: string; key: string };
+  /** Starts a brainstorm on this question; absent outside ticket channels. */
+  onBrainstorm?: (m: Message) => void;
+  onOpenChannel?: (id: string) => void;
 }
 
 const TYPE_ICON: Record<TeamMessageType, IconName> = {
@@ -37,7 +42,7 @@ function Field({ label, value, mono }: { label: string; value: string | undefine
 }
 
 /** A typed team message (`kind: 'team'`). Every persona-written value is rendered as a text node. */
-export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onCap, onGate, onOverlap, onOpenPersona }: Props) {
+export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onCap, onGate, onOverlap, onOpenPersona, bound, onBrainstorm, onOpenChannel }: Props) {
   const nameOf = (id: string): string => (id === 'you' ? 'you' : personas.find((p) => p.id === id)?.name ?? id);
   const author = personas.find((p) => p.id === m.author);
   const type: TeamMessageType = m.type ?? 'status';
@@ -98,6 +103,12 @@ export function TeamMessage({ m, personas, open, focused, onAnswer, onReply, onC
                   </button>
                 ))}
                 <button type="button" class="b g" onClick={() => onReply(m)}><Icon name="reply" />reply</button>
+                {author && bound && (
+                  <button type="button" class="b g" aria-label={`open ${bound.key}, the brainstorm on this question`} onClick={() => onOpenChannel?.(bound.id)}>in {bound.key}</button>
+                )}
+                {author && !bound && onBrainstorm && (
+                  <button type="button" class="b g" onClick={() => onBrainstorm(m)}><Icon name="proposal" />brainstorm</button>
+                )}
               </>
             )}
           </div>

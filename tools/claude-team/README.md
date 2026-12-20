@@ -50,7 +50,7 @@ Environment: `CLAUDE_BIN` overrides the `claude` executable; `GH_BIN` overrides 
 Outside the repo, in `~/.claude-team/<repo-id>/`: `channels/` (message logs), `sessions.json` (persona session ids),
 `memory/` (agreements and change logs), `notes.json` (queued one-line notes about decided agreements, delivered with the persona's next
 turn), `feedback.json` (feedback sessions and their change cards), `scouting/` (`sessions.json`, `cards.json`, `skips.json`,
-`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `training/` (`sessions.json` and `cards.json`), `settings.json` (tuned team values),
+`fetches.json`, `reviews.json` and the star snapshots `snapshots.json`), `training/` (`sessions.json` and `cards.json`), `brainstorm/` (`sessions.json` and `cards.json`), `settings.json` (tuned team values),
 `stats.json` (persona stats), `aie-cards.json` (AI Engineer cards), `gaps.json` and `gap-cards.json` (gap review), `scout-cache/` (fetched third-party clones;
 it stays at this path when `--state` moves the rest; `--scout-cache` moves it) and `run/` (generated MCP configs and prompt
 files). Persona definitions live in the repo under `personas/`.
@@ -368,6 +368,47 @@ function needs, under hard limits. Past the limits, or outside the persona's spe
   `POST /api/training/cards/<id> {"action":"apply"|"drop"|"recruit"|"dismiss"}`. Pending cards show in Needs you and
   in Team Health, and put the waiting dot on Hania's row.
 
+## Team brainstorm
+
+A brainstorm is for a topic with no obvious answer: the team thinks it through together and you decide the outcome.
+
+- **Who takes part.** Ola (the PO) leads: she proposes the line-up, leads the discussion and writes the outcome. Tomek
+  (the TechLead) is always a member. Up to 4 more personas join, proposed by Ola and confirmed by you. Only Ola talks
+  to you; your messages in the session go to her. A session needs a PO and a TechLead persona.
+- **Start one.** Three ways, each needing your yes:
+  - the `new` button in the channel list's brainstorms group (a topic up to 300 characters, optional context up to
+    2000), or `POST /api/brainstorms {"topic","context?"}`: the outcome becomes a new ticket, so a PM persona is needed;
+  - the `brainstorm` button on an open persona question to you in a ticket (`question: {"ticket","message"}` in the
+    API): the outcome answers that question. While the session is live the question shows `in BS-<NNN>` instead;
+  - a persona's `propose_brainstorm`: a proposal card in the ticket or direct channel it came from, with the topic, why
+    and suggested members; `start` or `decline`. From a ticket the persona must first ask you the question and
+    propose with its id, so the result comes back there; from its own channel the outcome is a new ticket.
+  It opens `bs-<NNN>` (key `BS-<NNN>`). One live session per question.
+- **Phases.** `lineup` (Ola calls `set_lineup`; you confirm the line-up card, or tick other members in it),
+  `ideas`, `discussion`, `proposed` (an outcome card waits on you), `closed`.
+- **The ideas round is hidden.** Every member, Ola included, submits 0 to 5 ideas with `submit_ideas` before seeing
+  anyone else's: they go to the store, not the channel, and posting in the session is refused until the round ends.
+  A member whose ideas turn ends without ideas has passed. When everyone is in, all ideas are posted at once and Ola
+  starts the discussion.
+- **Turns.** One shared pool: 6 while the line-up is open, then 6 per member. The last turn is Ola's, so she can
+  always post a card. At the cap with no card waiting, the session closes (`No outcome: turn cap reached`).
+- **The outcome card.** A summary, 2 to 4 options with pros, cons and the members who support each, Ola's
+  recommendation and why, and consensus, or no consensus with the dissent. Pick an option (the recommendation is
+  preselected):
+  - `accept` writes the note and then, for a ticket outcome, asks Piotr (the PM) in `dm-piotr` to open a ticket for
+    the chosen option, or, for a question, answers it in its ticket as your reply (`Answer from BS-<NNN> (...)`),
+    which wakes the persona that asked;
+  - `drop` writes the note with the decision dropped and closes the session;
+  - to change the card, reply to Ola; her revised card supersedes it.
+- **The note.** `Docs/Brainstorms/BS-<NNN>-<slug>.md`: topic, origin, members, every idea, the options, the
+  recommendation and your decision. The channel says `<path> written; commit it.`; **commit the note**.
+- **Closing.** Ola closes a session that produced nothing useful (`No outcome: <reason>`), never with a card waiting.
+  You can close any live session from its header. Answering a bound question by hand closes its session.
+- **API.** `GET /api/brainstorms`, `POST /api/brainstorms/<id>/close`, `GET /api/brainstorms/cards` (every card)
+  or `?status=pending`, `POST /api/brainstorms/cards/<id> {"action":"start"|"decline"|"confirm"|"accept"|"drop",
+  "members?":[...],"option?":n}`. Pending cards show in Needs you and in Team Health, and put the waiting dot on the
+  proposer's row (proposals) or Ola's (line-up and outcome).
+
 ## AI Engineer: memory and tuning (slice 5)
 
 - **Ask Marta.** In `dm-marta` (the AI Engineer's own direct channel; the tools below work nowhere else), ask
@@ -595,7 +636,8 @@ compact_focus:
 `Bash(git diff:*)` narrows what runs without asking), and the entries' names with the pattern stripped, plus
 `TodoWrite`, form `--tools`: the only built-in tools the run can see. Give `Agent` to a persona that should dispatch
 subagents. `WebSearch` and `WebFetch` are for the R&D role only, and a persona that holds either holds no other
-built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`, `record_fit`; `open_ticket`
+built-in tool. The team MCP tools (`post_message`, `read_channel`, `propose_agreement`, `request_approval`, `record_fit`, `propose_brainstorm`,
+`submit_ideas`; `set_lineup`, `propose_outcome` and `close_brainstorm` for the PO; `open_ticket`
 and `open_draft_pr` for the PM, `note_direct_task` for everyone else, `declare_files` for the Developer, `list_skills`,
 `make_candidates`, `propose_change`, `close_feedback`, `start_scouting`, `propose_skills`, `close_scouting`, `propose_gap`,
 `close_gap`, `start_training`, `propose_training`, `recommend_recruit`, `close_training`, `read_directory`, `read_profile`

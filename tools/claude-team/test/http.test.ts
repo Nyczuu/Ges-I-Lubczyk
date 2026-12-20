@@ -22,6 +22,7 @@ import { SessionMap } from '../src/state/sessions.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { TrainingStore } from '../src/state/training.ts';
+import { BrainstormStore } from '../src/state/brainstorm.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
@@ -49,7 +50,7 @@ const teamDeps = (root: string) => ({
 
 /** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
 const scoutingDeps = (root: string) => ({
-  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }),
+  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }), brainstorm: new BrainstormStore({ sessions: path.join(root, 'bs', 'sessions.json'), cards: path.join(root, 'bs', 'cards.json') }),
   scouting: new ScoutingStore({
     sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
     fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),
@@ -1687,5 +1688,44 @@ test('internal training start is HR-only from its own channel', async () => {
     assert.equal(ok.status, 201);
     assert.equal(((await ok.json()) as { key: string }).key, 'TR-001');
     assert.equal((await t.call('POST', '/internal/training/recruit', { persona: 'hania', channel: 'tr-001', card: { reason: 'r', role: 'R', team: 'nope' } })).status, 400);
+  } finally { await t.close(); }
+});
+
+// ---- team brainstorm ----
+
+test('brainstorm API starts, lists, decides and closes', async () => {
+  const t = await setupTeam();
+  try {
+    assert.deepEqual(await (await t.call('GET', '/api/brainstorms')).json(), []);
+    for (const body of [{ topic: '' }, { topic: 'x'.repeat(301) }, {}, { topic: 'T', context: 'x'.repeat(2001) }]) {
+      assert.equal((await t.call('POST', '/api/brainstorms', body)).status, 400, JSON.stringify(body).slice(0, 60));
+    }
+    const ok = await t.call('POST', '/api/brainstorms', { topic: 'Should we cache prices?' });
+    assert.equal(ok.status, 201);
+    assert.equal(((await ok.json()) as { id: string }).id, 'bs-001');
+    assert.deepEqual(((await (await t.call('GET', '/api/brainstorms')).json()) as { id: string }[]).map((x) => x.id), ['bs-001']);
+    assert.equal((await t.call('POST', '/api/channels/bs-001/messages', { text: 'small please' })).status, 202);
+    assert.equal((await t.call('GET', '/api/channels/bs-999/messages')).status, 404);
+    assert.equal((await t.call('GET', '/api/brainstorms/cards?status=all')).status, 400);
+
+    const post = (persona: string, route: string, body: Record<string, unknown> = {}) => t.call('POST', `/internal/brainstorm/${route}`, { persona, channel: 'bs-001', ...body });
+    assert.equal((await post('tomek', 'lineup', { input: { members: ['kasia'], why: 'QA risk' } })).status, 403);
+    assert.equal((await post('ola', 'lineup', { input: { members: ['kasia'], why: 'QA risk' } })).status, 201);
+    const cards = (await (await t.call('GET', '/api/brainstorms/cards?status=pending')).json()) as { id: string; kind: string }[];
+    assert.deepEqual(cards.map((c) => c.kind), ['lineup']);
+    assert.equal((await t.call('POST', `/api/brainstorms/cards/${cards[0]!.id}`, { action: 'nope' })).status, 400);
+    assert.equal((await t.call('POST', `/api/brainstorms/cards/${cards[0]!.id}`, { action: 'accept' })).status, 409);
+    assert.equal((await t.call('POST', '/api/brainstorms/cards/unknown', { action: 'confirm' })).status, 404);
+    const confirmed = await t.call('POST', `/api/brainstorms/cards/${cards[0]!.id}`, { action: 'confirm', members: ['kasia', 'ada'] });
+    assert.equal(confirmed.status, 200);
+    assert.equal(((await confirmed.json()) as { status: string }).status, 'confirmed');
+    await t.router.idle();
+    // The fake runner ends every ideas turn without submit_ideas: each member passes and the discussion starts.
+    assert.equal(((await (await t.call('GET', '/api/brainstorms')).json()) as { phase: string }[])[0]!.phase, 'discussion');
+    assert.equal((await post('ola', 'ideas', { input: { ideas: [] } })).status, 403);
+    assert.equal((await post('bartek', 'ideas', { input: { ideas: [] } })).status, 403);
+    assert.equal((await t.call('POST', '/api/brainstorms/bs-001/close')).status, 200);
+    assert.equal((await t.call('POST', '/api/brainstorms/bs-001/close')).status, 409);
+    assert.equal((await t.call('POST', '/api/brainstorms/bs-999/close')).status, 404);
   } finally { await t.close(); }
 });

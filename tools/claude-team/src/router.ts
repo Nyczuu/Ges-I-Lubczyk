@@ -16,6 +16,7 @@ import { NoteStore } from './state/notes.ts';
 import type { OfferStore } from './state/offers.ts';
 import type { ScoutingStore } from './state/scouting.ts';
 import type { TrainingStore } from './state/training.ts';
+import type { BrainstormStore } from './state/brainstorm.ts';
 import type { SnapshotStore } from './state/snapshots.ts';
 import type { Runner } from './scout/run.ts';
 import type { SessionMap } from './state/sessions.ts';
@@ -42,9 +43,10 @@ import {
   type ScoutingCloseResult, type StartScoutingResult,
 } from './team/scouting-desk.ts';
 import { TrainingDesk, type StartTrainingResult, type TrainingCardResult, type TrainingSessionResult } from './team/training-desk.ts';
+import { BrainstormDesk, type BrainstormCardResult, type BrainstormSessionResult } from './team/brainstorm-desk.ts';
 import { BadRequest, Conflict, Forbidden, TicketDesk, type DeclareFilesResult, type OpenPrResult, type PostTeamResult } from './team/ticket-router.ts';
 import type {
-  AieCard, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, Recruitment, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket, TrainingCard, TrainingSession,
+  AieCard, Agreement, Approval, BrainstormCard, BrainstormSession, ChangeProposal, FeedbackSession, GapCard, GapRecord, Message, OfferGroup, Persona, Recruitment, ScoutingSession, SkillEntry, SuggestionCard, TeamEvent, Ticket, TrainingCard, TrainingSession,
 } from './types.ts';
 
 export { Conflict, Forbidden, type PostTeamResult } from './team/ticket-router.ts';
@@ -65,6 +67,8 @@ export interface RouterDeps {
   scouting: ScoutingStore;
   /** Persona-training sessions and their training or recruit cards. */
   training: TrainingStore;
+  /** Brainstorm sessions and their proposal, line-up and outcome cards. */
+  brainstorm: BrainstormStore;
   /** GitHub star snapshots, for growth. */
   snapshots: SnapshotStore;
   /** Runs `gh` and `git` for the scouting tools; personas never do. */
@@ -119,6 +123,7 @@ export class Router {
   private feedbackDesk: FeedbackDesk;
   private scoutingDesk: ScoutingDesk;
   private trainingDesk: TrainingDesk;
+  private brainstormDesk: BrainstormDesk;
   private aieDesk: AieDesk;
   private gapDesk: GapDesk;
   private interviewDesk: InterviewDesk;
@@ -136,6 +141,14 @@ export class Router {
     this.feedbackDesk = new FeedbackDesk(host);
     this.scoutingDesk = new ScoutingDesk(host);
     this.trainingDesk = new TrainingDesk(host);
+    // An accepted answer goes through the ticket's own path, so it closes the question like a typed answer.
+    this.brainstormDesk = new BrainstormDesk(host, {
+      answer: (id, text, replyTo) => {
+        const ticket = this.deps.tickets.get(id);
+        if (!ticket) throw new Error(`unknown channel: ${id}`);
+        return this.desk.developerMessage(ticket, text, replyTo);
+      },
+    });
     this.aieDesk = new AieDesk(host);
     this.interviewDesk = new InterviewDesk(host, {
       busy: (draft) => (this.personaInFlight.get(draft) ?? 0) > 0,
@@ -168,10 +181,18 @@ export class Router {
       if (!session) throw new Error(`unknown channel: ${channel}`);
       return this.trainingDesk.developerMessage(session, text, replyTo);
     }
+    if (channel.startsWith('bs-')) {
+      const session = this.brainstormDesk.session(channel);
+      if (!session) throw new Error(`unknown channel: ${channel}`);
+      return this.brainstormDesk.developerMessage(session, text, replyTo);
+    }
     if (!channel.startsWith('dm-')) {
       const ticket = this.deps.tickets.get(channel);
       if (!ticket) throw new Error(`unknown channel: ${channel}`);
-      return this.desk.developerMessage(ticket, text, replyTo);
+      const message = this.desk.developerMessage(ticket, text, replyTo);
+      // A question answered by hand needs no brainstorm any more.
+      if (replyTo) this.brainstormDesk.questionAnswered(ticket.id, replyTo);
+      return message;
     }
     const persona = this.resolve(channel);
     const message = this.post({ channel, author: 'you', kind: 'text', text });
@@ -184,6 +205,7 @@ export class Router {
     if (channel.startsWith('fb-')) return this.feedbackDesk.postFeedback(author, channel, input);
     if (channel.startsWith('sc-')) return this.scoutingDesk.postTeam(author, channel, input);
     if (channel.startsWith('tr-')) return this.trainingDesk.postTeam(author, channel, input);
+    if (channel.startsWith('bs-')) return this.brainstormDesk.postTeam(author, channel, input);
     return this.desk.postTeam(author, channel, input);
   }
 
@@ -229,7 +251,8 @@ export class Router {
   canRead(persona: string, channel: string): boolean {
     if (channel === `dm-${persona}`) return true;
     if (this.deps.tickets.get(channel)?.members.includes(persona)) return true;
-    return this.feedbackDesk.canRead(persona, channel) || this.scoutingDesk.canRead(persona, channel) || this.trainingDesk.canRead(persona, channel);
+    return this.feedbackDesk.canRead(persona, channel) || this.scoutingDesk.canRead(persona, channel) || this.trainingDesk.canRead(persona, channel)
+      || this.brainstormDesk.canRead(persona, channel);
   }
 
   /** The developer's training for one persona. Throws `BadRequest`, `NotFound` or `Conflict`. */
@@ -287,6 +310,63 @@ export class Router {
   /** The AI Engineer's review_tool. */
   reviewTool(persona: string, channel: string, input: unknown): TrainingSessionResult {
     return this.trainingDesk.reviewTool(persona, channel, input);
+  }
+
+  /** The developer's brainstorm: a topic, or an open question in a ticket. Throws `BadRequest`, `NotFound` or `Conflict`. */
+  startBrainstorm(o: { topic: string; context?: string; question?: { ticket: string; message: string } }): BrainstormSession {
+    return this.brainstormDesk.start(o);
+  }
+
+  /** A persona's propose_brainstorm. */
+  proposeBrainstorm(persona: string, channel: string, input: unknown): BrainstormCardResult {
+    return this.brainstormDesk.propose(persona, channel, input);
+  }
+
+  /** The lead's set_lineup. */
+  setLineup(persona: string, channel: string, input: unknown): BrainstormCardResult {
+    return this.brainstormDesk.setLineup(persona, channel, input);
+  }
+
+  /** A member's submit_ideas. */
+  submitIdeas(persona: string, channel: string, input: unknown): BrainstormSessionResult {
+    return this.brainstormDesk.submitIdeas(persona, channel, input);
+  }
+
+  /** The lead's propose_outcome. */
+  proposeOutcome(persona: string, channel: string, input: unknown): BrainstormCardResult {
+    return this.brainstormDesk.proposeOutcome(persona, channel, input);
+  }
+
+  /** The lead's close_brainstorm. */
+  closeBrainstorm(persona: string, channel: string, reason: unknown): BrainstormSessionResult {
+    return this.brainstormDesk.close(persona, channel, reason);
+  }
+
+  /** The developer closes a live brainstorm. Throws `NotFound` or `Conflict`. */
+  closeBrainstormByDeveloper(id: string): BrainstormSession {
+    return this.brainstormDesk.closeByDeveloper(id);
+  }
+
+  brainstormSessions(): BrainstormSession[] {
+    return this.brainstormDesk.sessions();
+  }
+
+  brainstormSession(id: string): BrainstormSession | undefined {
+    return this.brainstormDesk.session(id);
+  }
+
+  /** Every brainstorm card, decided and superseded ones included. */
+  brainstormCards(): BrainstormCard[] {
+    return this.brainstormDesk.cards();
+  }
+
+  pendingBrainstormCards(): BrainstormCard[] {
+    return this.brainstormDesk.pendingCards();
+  }
+
+  /** The developer's choice on a brainstorm card; throws `NotFound`, `BadRequest` or `Conflict`. */
+  decideBrainstorm(cardId: string, action: 'start' | 'decline' | 'confirm' | 'accept' | 'drop', o?: { members?: string[]; option?: number }): BrainstormCard {
+    return this.brainstormDesk.decide(cardId, action, o);
   }
 
   /** The developer's skill scouting for 1-6 personas. Throws `BadRequest`, `NotFound` or `Conflict` (HR, R&D or AI Engineer missing). */
@@ -583,6 +663,11 @@ export class Router {
       channel: group.channel, author: 'system', kind: 'status',
       text: `Hired ${persona.name} (${persona.role}). ${shown} is written; commit it to keep ${persona.name}. Not hired: ${others}.`,
     });
+    // The status line is for the developer; HR learns of the hire with its next turn, as it learns of a rejection.
+    if (group.channel.startsWith('dm-')) {
+      this.notes.add(`${group.channel.slice(3)}::${group.channel}`,
+        `[team note] The developer hired ${persona.name} (id ${persona.id}, ${persona.role}); ${persona.name} is on the team now.${others ? ` Not hired: ${others}.` : ''}`);
+    }
     return persona;
   }
 
@@ -744,6 +829,10 @@ export class Router {
         this.deps.emit({ type: 'status', persona: persona.id, channel, status: 'idle' });
       } catch { /* never let logging break the chain */ }
     }).finally(() => {
+      // Here, not in turn(): a turn that fails while it is prepared, before its run, must still end an ideas turn.
+      if (channel.startsWith('bs-')) {
+        try { this.brainstormDesk.turnEnded(persona.id, channel); } catch { /* never let it break the chain */ }
+      }
       this.inFlight.set(channel, (this.inFlight.get(channel) ?? 1) - 1);
       this.personaInFlight.set(persona.id, (this.personaInFlight.get(persona.id) ?? 1) - 1);
     });
@@ -769,6 +858,7 @@ export class Router {
     const session = channel.startsWith('fb-') ? this.feedbackDesk.session(channel) : undefined;
     const scouting = channel.startsWith('sc-') ? this.scoutingDesk.session(channel) : undefined;
     const training = channel.startsWith('tr-') ? this.trainingDesk.session(channel) : undefined;
+    const brainstorm = channel.startsWith('bs-') ? this.brainstormDesk.session(channel) : undefined;
     // A recruitment candidate: not a persona yet, so no team tools, stats, agreements or digest.
     const iv = channel.startsWith('iv-') ? this.interviewDesk.session(channel) : undefined;
     if (iv && !this.interviewDesk.admit(iv.id, persona.id)) return;
@@ -776,8 +866,9 @@ export class Router {
     if (session && !this.feedbackDesk.admit(persona, session.id)) return;
     if (scouting && !this.scoutingDesk.admit(persona, scouting.id)) return;
     if (training && !this.trainingDesk.admit(persona, training.id)) return;
+    if (brainstorm && !this.brainstormDesk.admit(persona, brainstorm.id)) return;
     // Ticket and session channels keep a transcript: activity lines, and the final reply as activity.
-    const team = ticket !== undefined || session !== undefined || scouting !== undefined || training !== undefined;
+    const team = ticket !== undefined || session !== undefined || scouting !== undefined || training !== undefined || brainstorm !== undefined;
     const cwd = ticket?.worktree ?? d.repoRoot;
     if (ticket?.worktree && !fs.existsSync(cwd)) {
       this.post({
@@ -799,7 +890,7 @@ export class Router {
       : [];
     fs.writeFileSync(promptFile, iv
       ? buildInterviewPrompt(persona, { key: iv.key, role: iv.role, team: d.personas, teams: loadTeams(d.personasDir).teams, ...this.interviewDesk.briefing(iv, persona.id) })
-      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, training, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
+      : buildSystemPrompt(persona, d.agreements.accepted(persona.id), { ticket, feedback: session, scouting, training, brainstorm, channel, digest, team: d.personas, teams: loadTeams(d.personasDir).teams }));
     let mcpConfigFile: string;
     if (iv) {
       mcpConfigFile = path.join(d.runDir, `${persona.id}-${channel}.mcp.json`);
@@ -817,6 +908,7 @@ export class Router {
       if (session) this.feedbackDesk.countTurn(session.id);
       if (scouting) this.scoutingDesk.countTurn(scouting.id);
       if (training) this.trainingDesk.countTurn(training.id);
+      if (brainstorm) this.brainstormDesk.countTurn(brainstorm.id);
       const s = d.sessions.get(persona.id, channel);
       return d.run({
         bin: d.bin,

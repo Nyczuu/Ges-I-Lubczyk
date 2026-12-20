@@ -1,5 +1,5 @@
 // UI state and its reducer. No JSX and no DOM access: test/ui-state.test.ts imports this under node --test.
-import type { AieCard, Agreement, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Recruitment, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket, TrainingCard, TrainingSession } from '../../src/types.ts';
+import type { AieCard, Agreement, BrainstormCard, BrainstormSession, GapCard, GapRecord, Approval, MemoryItem, PersonaStatsRecord, TeamSettings, TuningItem, ChangeProposal, FeedbackSession, Message, OfferGroup, Persona, Recruitment, ScoutingSession, Stage, SuggestionCard, TeamEvent, Ticket, TrainingCard, TrainingSession } from '../../src/types.ts';
 // The open-question rule is shared with the server: src/team/questions.ts is its one definition.
 import { closesQuestion, isCapCard, isQuestionToYou } from '../../src/team/questions.ts';
 import { STAGES, ticketStage } from '../../src/team/stage.ts';
@@ -44,6 +44,10 @@ export interface UiState {
   training: Record<string, TrainingSession>;
   /** Every training or recruit card, by id, decided and superseded ones included. */
   trainingCards: Record<string, TrainingCard>;
+  /** Every brainstorm session the UI has seen, by channel id (`bs-001`). */
+  brainstorms: Record<string, BrainstormSession>;
+  /** Every brainstorm proposal, line-up and outcome card, by id, decided and superseded ones included. */
+  brainstormCards: Record<string, BrainstormCard>;
   /** Every AI Engineer card, by id, decided and superseded ones included; cards with a pending item are listed in Needs you. */
   aieCards: Record<string, AieCard>;
   /** Every gap card, by id, decided and superseded ones included. */
@@ -79,6 +83,7 @@ export type UiAction =
     type: 'loaded'; personas: PersonaView[]; messages: Record<string, Message[]>; pending: Agreement[]; accepted: Agreement[];
     tickets: Ticket[]; questions: Message[]; approvals?: Approval[]; offers?: OfferGroup[]; interviews?: Recruitment[]; feedback?: FeedbackSession[]; proposals?: ChangeProposal[];
     scouting?: ScoutingSession[]; cards?: SuggestionCard[]; training?: TrainingSession[]; trainingCards?: TrainingCard[];
+    brainstorms?: BrainstormSession[]; brainstormCards?: BrainstormCard[];
     aieCards?: AieCard[]; gapCards?: GapCard[]; gaps?: GapRecord[]; settings?: TeamSettings; defaults?: TeamSettings; stats?: PersonaStatsRecord[];
     /** Retired and promoted agreements (the rest of `status=all`): a merge card shows the rules it merged. */
     inactive?: Agreement[];
@@ -94,7 +99,7 @@ export type UiAction =
 
 export function initialState(): UiState {
   return {
-    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, interviews: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, training: {}, trainingCards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
+    personas: [], messages: {}, status: {}, activity: {}, pending: [], agreements: {}, approvals: {}, offers: {}, interviews: {}, feedback: {}, proposals: {}, scouting: {}, cards: {}, training: {}, trainingCards: {}, brainstorms: {}, brainstormCards: {}, aieCards: {}, gapCards: {}, gaps: {}, org: null, orgStale: false, settings: null, defaults: null, stats: {}, loaded: false, unread: {}, open: '',
     tickets: {}, questions: [], feed: {},
   };
 }
@@ -351,14 +356,33 @@ export function trainingSessions(s: Pick<UiState, 'training'>): TrainingSession[
   return Object.values(s.training).sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
 }
 
+/** Brainstorm cards still waiting on the developer, oldest first. A superseded card, or one whose session is known to be closed, no longer waits. */
+export function pendingBrainstorm(s: Pick<UiState, 'brainstorms' | 'brainstormCards'>): BrainstormCard[] {
+  return Object.values(s.brainstormCards)
+    .filter((c) => c.status === 'pending' && (c.session === undefined || s.brainstorms[c.session]?.phase !== 'closed'))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Brainstorm sessions for the channel list: live ones first, then newest first. */
+export function brainstormSessions(s: Pick<UiState, 'brainstorms'>): BrainstormSession[] {
+  const live = (x: BrainstormSession) => (x.phase === 'closed' ? 1 : 0);
+  return Object.values(s.brainstorms).sort((a, b) => live(a) - live(b) || b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+}
+
+/** Who a pending brainstorm card waits with: the proposer of a proposal, the lead of a line-up or outcome card. */
+export function brainstormCardPersona(s: Pick<UiState, 'brainstorms'>, c: BrainstormCard): string | undefined {
+  return c.kind === 'proposal' ? c.by : c.session ? s.brainstorms[c.session]?.lead : undefined;
+}
+
 /**
- * Personas with a card waiting on the developer (an AI Engineer card, a gap card, or the HR of a training session with
- * a pending card): their row shows the waiting dot.
+ * Personas with a card waiting on the developer (an AI Engineer card, a gap card, the HR of a training session with a
+ * pending card, or the proposer or lead of a pending brainstorm card): their row shows the waiting dot.
  */
-export function waitingPersonas(s: Pick<UiState, 'aieCards' | 'gapCards' | 'training' | 'trainingCards'>): Set<string> {
+export function waitingPersonas(s: Pick<UiState, 'aieCards' | 'gapCards' | 'training' | 'trainingCards' | 'brainstorms' | 'brainstormCards'>): Set<string> {
   return new Set([
     ...pendingAie(s).map((c) => c.by), ...pendingGaps(s).map((c) => c.by),
     ...pendingTraining(s).flatMap((c) => (s.training[c.session] ? [s.training[c.session]!.hr] : [])),
+    ...pendingBrainstorm(s).flatMap((c) => brainstormCardPersona(s, c) ?? []),
   ]);
 }
 
@@ -483,6 +507,8 @@ export function reduce(s: UiState, e: UiAction): UiState {
         cards: { ...s.cards, ...byId(e.cards ?? []) },
         training: { ...s.training, ...byId(e.training ?? []) },
         trainingCards: { ...s.trainingCards, ...byId(e.trainingCards ?? []) },
+        brainstorms: { ...s.brainstorms, ...byId(e.brainstorms ?? []) },
+        brainstormCards: { ...s.brainstormCards, ...byId(e.brainstormCards ?? []) },
         aieCards: { ...s.aieCards, ...byId(e.aieCards ?? []) },
         gapCards: { ...s.gapCards, ...byId(e.gapCards ?? []) },
         gaps: { ...s.gaps, ...byId(e.gaps ?? []) },
@@ -550,6 +576,12 @@ export function reduce(s: UiState, e: UiAction): UiState {
         ...s,
         training: { ...s.training, [e.session.id]: e.session },
         trainingCards: e.card ? { ...s.trainingCards, [e.card.id]: e.card } : s.trainingCards,
+      };
+    case 'brainstorm':
+      return {
+        ...s,
+        brainstorms: e.session ? { ...s.brainstorms, [e.session.id]: e.session } : s.brainstorms,
+        brainstormCards: { ...s.brainstormCards, ...byId(e.superseded ?? []), ...(e.card ? { [e.card.id]: e.card } : {}) },
       };
     case 'gap':
       return { ...s, gapCards: { ...s.gapCards, [e.card.id]: e.card } };

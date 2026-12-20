@@ -110,6 +110,7 @@ export function createServer(deps: ServerDeps): http.Server {
     if (channel.startsWith('fb-')) return deps.router.feedbackSession(channel) !== undefined;
     if (channel.startsWith('sc-')) return deps.router.scoutingSession(channel) !== undefined;
     if (channel.startsWith('tr-')) return deps.router.trainingSession(channel) !== undefined;
+    if (channel.startsWith('bs-')) return deps.router.brainstormSession(channel) !== undefined;
     if (channel.startsWith('iv-')) return deps.router.interviewSession(channel) !== undefined;
     return ticketOf(channel) !== undefined;
   };
@@ -256,7 +257,7 @@ export function createServer(deps: ServerDeps): http.Server {
         const b = object(await readBody(req));
         const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
         if (!persona) throw new HttpError(400, 'unknown persona');
-        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel) && !deps.router.scoutingSession(b.channel) && !deps.router.trainingSession(b.channel))) {
+        if (typeof b.channel !== 'string' || (!ticketOf(b.channel) && !deps.router.feedbackSession(b.channel) && !deps.router.scoutingSession(b.channel) && !deps.router.trainingSession(b.channel) && !deps.router.brainstormSession(b.channel))) {
           throw new HttpError(400, 'unknown channel');
         }
         const r = deps.router.postTeam(persona.id, b.channel, b.message);
@@ -289,6 +290,38 @@ export function createServer(deps: ServerDeps): http.Server {
         const r = deps.router.closeFeedback(persona.id, typeof b.channel === 'string' ? b.channel : '', b.reason);
         if (!r.ok) return send(res, r.status, { error: r.error });
         return send(res, 200, { session: r.session });
+      }
+      if (method === 'POST' && seg.length === 3 && seg[1] === 'brainstorm') {
+        const b = object(await readBody(req));
+        const persona = typeof b.persona === 'string' ? personaById(b.persona) : undefined;
+        if (!persona) throw new HttpError(400, 'unknown persona');
+        const channel = typeof b.channel === 'string' ? b.channel : '';
+        const r = deps.router;
+        // Each tool checks the caller's role, membership and the session's phase itself.
+        switch (seg[2]) {
+          case 'propose': {
+            const x = r.proposeBrainstorm(persona.id, channel, b.input);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'lineup': {
+            const x = r.setLineup(persona.id, channel, b.input);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'ideas': {
+            const x = r.submitIdeas(persona.id, channel, b.input);
+            return x.ok ? send(res, 200, { session: x.session }) : send(res, x.status, { error: x.error });
+          }
+          case 'outcome': {
+            const x = r.proposeOutcome(persona.id, channel, b.input);
+            return x.ok ? send(res, 201, { card: x.card }) : send(res, x.status, { error: x.error });
+          }
+          case 'close': {
+            const x = r.closeBrainstorm(persona.id, channel, b.reason);
+            return x.ok ? send(res, 200, { session: x.session }) : send(res, x.status, { error: x.error });
+          }
+          default:
+            return send(res, 404, { error: 'not found' });
+        }
       }
       if (method === 'POST' && seg.length === 3 && seg[1] === 'training') {
         const b = object(await readBody(req));
@@ -589,6 +622,41 @@ export function createServer(deps: ServerDeps): http.Server {
         throw e;
       }
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'brainstorms') return send(res, 200, deps.router.brainstormSessions());
+    if (method === 'POST' && seg.length === 2 && seg[1] === 'brainstorms') {
+      const b = object(await readBody(req));
+      if (typeof b.topic !== 'string') throw new HttpError(400, 'topic must be a string');
+      if (b.context !== undefined && typeof b.context !== 'string') throw new HttpError(400, 'context must be a string');
+      let question: { ticket: string; message: string } | undefined;
+      if (b.question !== undefined) {
+        const q = object(b.question);
+        if (typeof q.ticket !== 'string' || typeof q.message !== 'string') throw new HttpError(400, 'question must be { ticket, message }');
+        question = { ticket: q.ticket, message: q.message };
+      }
+      return send(res, 201, deps.router.startBrainstorm({ topic: b.topic, ...(b.context !== undefined ? { context: b.context as string } : {}), ...(question ? { question } : {}) }));
+    }
+    if (method === 'GET' && seg.length === 3 && seg[1] === 'brainstorms' && seg[2] === 'cards') {
+      // No status: every card, decided and superseded ones included, so a reload can still show them.
+      const status = url.searchParams.get('status');
+      if (status === null) return send(res, 200, deps.router.brainstormCards());
+      if (status !== 'pending') throw new HttpError(400, 'only status=pending is supported');
+      return send(res, 200, deps.router.pendingBrainstormCards());
+    }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'brainstorms' && seg[2] === 'cards') {
+      const b = object(await readBody(req));
+      const action = b.action;
+      if (action !== 'start' && action !== 'decline' && action !== 'confirm' && action !== 'accept' && action !== 'drop') {
+        throw new HttpError(400, 'action must be start, decline, confirm, accept or drop');
+      }
+      if (b.members !== undefined && (!Array.isArray(b.members) || b.members.some((m) => typeof m !== 'string'))) throw new HttpError(400, 'members must be a list of persona ids');
+      if (b.option !== undefined && !Number.isInteger(b.option)) throw new HttpError(400, 'option must be an option index');
+      return send(res, 200, deps.router.decideBrainstorm(seg[3]!, action, {
+        ...(b.members !== undefined ? { members: b.members as string[] } : {}), ...(b.option !== undefined ? { option: b.option as number } : {}),
+      }));
+    }
+    if (method === 'POST' && seg.length === 4 && seg[1] === 'brainstorms' && seg[3] === 'close') {
+      return send(res, 200, deps.router.closeBrainstormByDeveloper(seg[2]!));
+    }
     if (method === 'GET' && seg.length === 2 && seg[1] === 'training') return send(res, 200, deps.router.trainingSessions());
     if (method === 'POST' && seg.length === 2 && seg[1] === 'training') {
       const b = object(await readBody(req));
@@ -676,6 +744,11 @@ export function createServer(deps: ServerDeps): http.Server {
       }
       for (const s of [...deps.router.feedbackSessions(), ...deps.router.scoutingSessions(), ...deps.router.trainingSessions()]) {
         if (s.status !== 'open' && s.status !== 'proposed') continue;
+        const log = deps.log.list(s.id);
+        open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
+      }
+      for (const s of deps.router.brainstormSessions()) {
+        if (s.phase === 'closed') continue;
         const log = deps.log.list(s.id);
         open.push(...log.filter((m) => isOpenQuestionToYou(m, log)));
       }

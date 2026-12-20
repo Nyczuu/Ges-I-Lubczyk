@@ -1,9 +1,9 @@
 import type { HealthRow, HealthWindow } from '../../src/types.ts';
-import { pendingAie, pendingCards, pendingGaps, pendingOffers, pendingProposals, pendingTraining, type PersonaView, type UiState } from './state.ts';
+import { brainstormCardPersona, pendingAie, pendingBrainstorm, pendingCards, pendingGaps, pendingOffers, pendingProposals, pendingTraining, type PersonaView, type UiState } from './state.ts';
 
 /** One line of the health view's NEEDS YOU queue: an HR or AI card waiting on the developer. */
 export interface QueueLine {
-  kind: 'aie' | 'skills' | 'gap' | 'offer' | 'change' | 'training';
+  kind: 'aie' | 'skills' | 'gap' | 'offer' | 'change' | 'training' | 'brainstorm';
   id: string;
   key: string;
   /** The persona the card is about, when it names one. */
@@ -55,6 +55,14 @@ export function healthQueue(s: UiState): QueueLine[] {
       text: c.kind === 'recruit' ? `recruit instead: ${c.reason ?? ''}` : `training: ${(c.duties ?? '').slice(0, 80)}`,
       channel: c.session, at: c.at,
     })),
+    ...pendingBrainstorm(s).map((c): QueueLine => {
+      const persona = brainstormCardPersona(s, c);
+      const session = c.session ? s.brainstorms[c.session] : undefined;
+      const text = c.kind === 'proposal' ? `proposal: ${(c.topic ?? '').slice(0, 80)}`
+        : c.kind === 'lineup' ? `line-up: ${(c.members ?? []).join(', ')}`
+        : `outcome: ${(c.summary ?? '').slice(0, 80)}`;
+      return { kind: 'brainstorm', id: c.id, key: session?.key ?? 'proposal', ...(persona ? { persona } : {}), text, channel: c.channel, at: c.at };
+    }),
   ];
   return lines.sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -142,7 +150,7 @@ export function age(iso: string | null, now: number = Date.now()): string {
 
 /** The id of the message in the line's channel that carries its card, for `o` to scroll to; '' when it is not loaded. */
 export function cardMessageId(s: Pick<UiState, 'messages'>, line: QueueLine): string {
-  const field = { aie: 'aieCardId', skills: 'cardId', gap: 'gapCardId', offer: 'offerGroup', change: 'proposalId', training: 'trainingCardId' } as const;
+  const field = { aie: 'aieCardId', skills: 'cardId', gap: 'gapCardId', offer: 'offerGroup', change: 'proposalId', training: 'trainingCardId', brainstorm: 'brainstormCardId' } as const;
   const key = field[line.kind];
   return (s.messages[line.channel] ?? []).find((m) => m[key] === line.id)?.id ?? '';
 }

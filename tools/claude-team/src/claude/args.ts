@@ -30,7 +30,8 @@ export function interviewTools(tools: string[]): string[] {
  * searches the marketplaces and GitHub, and the AI Engineer fetches and reviews sources and searches the installed
  * skills for overlap; the AI Engineer also reads the stats and a persona's agreements and proposes memory-cleanup and
  * tuning cards, and reviews the tools a training card adds. Every persona may record a fit verdict as a trained persona's
- * team lead. The backend checks every role again.
+ * team lead, propose a brainstorm and submit ideas in one; the PO leads brainstorms (line-up, outcome card, close).
+ * The backend checks every role again.
  */
 export function teamTools(p: Persona): string[] {
   return [
@@ -39,7 +40,10 @@ export function teamTools(p: Persona): string[] {
     'mcp__team__read_channel',
     'mcp__team__request_approval',
     'mcp__team__record_fit',
+    'mcp__team__propose_brainstorm',
+    'mcp__team__submit_ideas',
     ...(p.role === 'PM' ? ['mcp__team__open_ticket', 'mcp__team__retitle_ticket', 'mcp__team__open_draft_pr'] : ['mcp__team__note_direct_task']),
+    ...(p.role === 'PO' ? ['mcp__team__set_lineup', 'mcp__team__propose_outcome', 'mcp__team__close_brainstorm'] : []),
     ...(p.role === 'Developer' ? ['mcp__team__declare_files'] : []),
     ...(p.role === 'HR' ? [
       'mcp__team__list_skills', 'mcp__team__make_candidates', 'mcp__team__propose_change', 'mcp__team__close_feedback',

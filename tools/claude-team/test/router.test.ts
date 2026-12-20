@@ -16,6 +16,7 @@ import { statePaths } from '../src/state/paths.ts';
 import { TicketStore } from '../src/state/tickets.ts';
 import { ScoutingStore } from '../src/state/scouting.ts';
 import { TrainingStore } from '../src/state/training.ts';
+import { BrainstormStore } from '../src/state/brainstorm.ts';
 import { SnapshotStore } from '../src/state/snapshots.ts';
 import { SettingsStore } from '../src/state/settings.ts';
 import { StatsStore } from '../src/state/stats.ts';
@@ -36,7 +37,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
 const scoutingDeps = (root: string) => ({
-  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }),
+  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }), brainstorm: new BrainstormStore({ sessions: path.join(root, 'bs', 'sessions.json'), cards: path.join(root, 'bs', 'cards.json') }),
   scouting: new ScoutingStore({
     sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
     fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),
@@ -1707,6 +1708,8 @@ test('hiring one candidate declines the rest and the hire can be messaged', asyn
     s.log.list('dm-hania').at(-1)!.text,
     'Hired Zosia (QA). personas/qa-two.md is written; commit it to keep Zosia. Not hired: Basia.',
   );
+  // HR hears about the hire with its next turn, as it hears about a rejection.
+  assert.deepEqual(new NoteStore(s.p.notesFile).take('hania::dm-hania'), ['[team note] The developer hired Zosia (id qa-two, QA); Zosia is on the team now. Not hired: Basia.']);
   s.router.send('dm-qa-two', 'hi');
   await s.router.idle();
   const args = s.calls[0]!.args;
@@ -2570,6 +2573,7 @@ test('hire from the interview writes the persona and carries the session', async
   assert.deepEqual(personaFiles(s.root), ['qa-two.md']);
   assert.deepEqual(s.sessions.get('qa-two', 'dm-qa-two'), { sessionId: interviewSession.sessionId, started: true });
   assert.equal(s.log.list('iv-001').at(-1)!.text, 'Hired Zosia.');
+  assert.deepEqual(new NoteStore(s.p.notesFile).take('hania::dm-hania'), ['[team note] The developer hired Zosia (id qa-two, QA); Zosia is on the team now. Not hired: Basia.']);
   s.router.send('dm-qa-two', 'x');
   await s.router.idle();
   const args = s.calls.at(-1)!.args;
@@ -2710,4 +2714,48 @@ test('a training channel turn carries the training protocol; developer messages 
   assert.equal(s.router.trainingSession('tr-001')!.turnsUsed, 2);
   assert.ok(s.router.canRead('hania', 'tr-001'));
   assert.ok(!s.router.canRead('ola', 'tr-001'));
+});
+
+// ---- team brainstorm ----
+
+test('a brainstorm turn carries the brainstorm protocol; developer messages reach the lead', async () => {
+  const s = setup(() => ({}));
+  const session = s.router.startBrainstorm({ topic: 'Should we cache prices?' });
+  await s.router.idle();
+  assert.equal(session.id, 'bs-001');
+  assert.ok(promptOf(s.calls[0]!).includes('## Brainstorm\n'));
+  assert.ok(!promptOf(s.calls[0]!).includes('## Ticket protocol'));
+  assert.equal(s.router.send('bs-001', 'Keep it small.').to, 'ola');
+  await s.router.idle();
+  assert.equal(s.calls.length, 2);
+  assert.equal(s.router.brainstormSession('bs-001')!.turnsUsed, 2);
+  assert.ok(s.router.canRead('ola', 'bs-001'));
+  assert.ok(!s.router.canRead('kasia', 'bs-001'));
+});
+
+test('answering a bound question in its ticket closes the brainstorm', async () => {
+  const s = setup(() => ({}));
+  const ticket = s.tickets.open({ key: 'GIL-012', title: 'Price cache', openedBy: 'piotr', turnCap: 60 });
+  s.tickets.addMember(ticket.id, 'bartek');
+  const q = s.log.append({ channel: ticket.id, author: 'bartek', kind: 'team', type: 'question', to: 'you', blocking: true, text: 'Cache?' });
+  s.router.startBrainstorm({ topic: 'Cache?', question: { ticket: ticket.id, message: q.id } });
+  await s.router.idle();
+  s.router.send(ticket.id, 'Yes, per store.', q.id);
+  await s.router.idle();
+  const after = s.router.brainstormSession('bs-001')!;
+  assert.deepEqual([after.phase, after.closedReason], ['closed', 'No outcome: the question was answered by hand']);
+});
+
+test('an ideas turn that fails before it runs still counts as a pass', async () => {
+  const s = setup(() => ({}));
+  s.router.startBrainstorm({ topic: 'Cache?' });
+  await s.router.idle();
+  assert.equal(s.router.setLineup('ola', 'bs-001', { members: [], why: 'small' }).ok, true);
+  // Every ideas turn now fails while the router prepares it, before the run starts.
+  (s.router as unknown as { deps: { mcpConfig: () => string } }).deps.mcpConfig = () => { throw new Error('no config'); };
+  s.router.decideBrainstorm(s.router.pendingBrainstormCards()[0]!.id, 'confirm');
+  await s.router.idle();
+  const after = s.router.brainstormSession('bs-001')!;
+  assert.deepEqual(after.ideas, { ola: 'passed', tomek: 'passed' });
+  assert.equal(after.phase, 'discussion');
 });
