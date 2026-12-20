@@ -251,8 +251,8 @@ export class BrainstormDesk {
     }
     const lines = s.members.flatMap((m) => {
       const ideas = s.ideas[m];
-      if (ideas === 'passed' || ideas === undefined || ideas.length === 0) return [`**${this.name(m)}**: passed`];
-      return ideas.map((i) => `**${this.name(m)}**: ${i.title} — ${i.text}`);
+      if (ideas === 'passed' || ideas === undefined || ideas.length === 0) return [`${this.name(m)}: passed`];
+      return ideas.map((i) => `${this.name(m)}: ${i.title} — ${i.text}`);
     });
     const after = this.d.brainstorm.setPhase(id, 'discussion');
     this.emit({ session: after });

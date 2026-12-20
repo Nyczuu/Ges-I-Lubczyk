@@ -1,4 +1,4 @@
-import type { AieCard, Agreement, Approval, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, HealthView, HealthWindow, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket, TrainingCard, TrainingSession } from '../../src/types.ts';
+import type { AieCard, Agreement, Approval, BrainstormCard, BrainstormSession, Change, ChangeProposal, FeedbackSession, GapCard, GapRecord, HealthView, HealthWindow, Message, OfferGroup, PersonaEdit, PersonaStatsRecord, Recruitment, RunDetail, RunSummary, ScoutingSession, SuggestionCard, TeamEvent, TeamSettings, Ticket, TrainingCard, TrainingSession } from '../../src/types.ts';
 import type { OrgView } from '../../src/team/gap-desk.ts';
 import type { PersonaView } from './state.ts';
 
@@ -87,6 +87,16 @@ export const api = {
   /** Decides a training or recruit card; the WS `training` event (and `persona` after an apply) updates state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
   decideTraining: (card: string, action: 'apply' | 'drop' | 'recruit' | 'dismiss') =>
     call<TrainingCard>('POST', `/api/training/cards/${enc(card)}`, { action }),
+  brainstormSessions: () => call<BrainstormSession[]>('GET', '/api/brainstorms'),
+  /** Every brainstorm proposal, line-up and outcome card, decided and superseded ones included. */
+  brainstormCards: () => call<BrainstormCard[]>('GET', '/api/brainstorms/cards'),
+  /** Starts a brainstorm on a topic, or on an open question in a ticket; rejects with the server's reason (409 when the PO, TechLead or PM is missing). */
+  startBrainstorm: (o: { topic: string; context?: string; question?: { ticket: string; message: string } }) => call<BrainstormSession>('POST', '/api/brainstorms', o),
+  /** Closes a live brainstorm in any phase. */
+  closeBrainstorm: (id: string) => call<BrainstormSession>('POST', `/api/brainstorms/${enc(id)}/close`, {}),
+  /** Decides a brainstorm card; the WS `brainstorm` event updates state. 409 and 404 mean reload. */
+  decideBrainstorm: (card: string, action: 'start' | 'decline' | 'confirm' | 'accept' | 'drop', o: { members?: string[]; option?: number } = {}) =>
+    call<BrainstormCard>('POST', `/api/brainstorms/cards/${enc(card)}`, { action, ...o }),
   /** Adds or skips one suggested skill; the WS `scouting` event (and `persona` after an add) updates state. 409 and 404 mean reload; 422 carries why the persona file cannot be edited. */
   decideItem: (card: string, item: string, action: 'add' | 'skip') =>
     call<SuggestionCard>('POST', `/api/scouting/cards/${enc(card)}/items/${enc(item)}`, { action }),

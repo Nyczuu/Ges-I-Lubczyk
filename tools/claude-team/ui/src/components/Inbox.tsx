@@ -1,4 +1,4 @@
-import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, SuggestionCard as Card, ScoutingSession, Ticket, TrainingCard as TrainingCardData, TrainingSession } from '../../../src/types.ts';
+import type { AieCard as AieCardData, Agreement, Approval, BrainstormCard as BrainstormCardData, BrainstormSession, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, SuggestionCard as Card, ScoutingSession, Ticket, TrainingCard as TrainingCardData, TrainingSession } from '../../../src/types.ts';
 import { isCapCard, recruitmentFor, time, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
@@ -8,6 +8,7 @@ import { AieCard, type AieAction } from './AieCard.tsx';
 import { GapCard, type GapAction } from './GapCard.tsx';
 import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
 import { TrainingCard, type TrainingAction } from './TrainingCard.tsx';
+import { BrainstormCard, type BrainstormDecide } from './BrainstormCard.tsx';
 import { Icon } from './icons.tsx';
 
 interface Props {
@@ -27,6 +28,10 @@ interface Props {
   trainingCards?: TrainingCardData[];
   training?: Record<string, TrainingSession>;
   onDecideTraining?: (cardId: string, action: TrainingAction) => void | Promise<void>;
+  /** Pending brainstorm proposal, line-up and outcome cards. */
+  brainstormCards?: BrainstormCardData[];
+  brainstorms?: Record<string, BrainstormSession>;
+  onDecideBrainstorm?: BrainstormDecide;
   /** Pending gap cards. */
   gapCards: GapCardData[];
   /** Every gap record seen, so a gap card shows its gap's detail. */
@@ -52,11 +57,11 @@ interface Props {
 }
 
 /** Needs you: pending agreements, then open questions grouped by ticket. */
-export function Inbox({ pending, approvals, offers, interviews, proposals, feedback, cards, scouting, trainingCards = [], training = {}, onDecideTraining, aieCards, gapCards, gaps, agreements, questions, tickets, personas, onDecide, onDecideApproval, onInterview, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onDecideAie, onDecideGap, onOpenQuestion }: Props) {
+export function Inbox({ pending, approvals, offers, interviews, proposals, feedback, cards, scouting, trainingCards = [], training = {}, onDecideTraining, brainstormCards = [], brainstorms = {}, onDecideBrainstorm, aieCards, gapCards, gaps, agreements, questions, tickets, personas, onDecide, onDecideApproval, onInterview, onDiscardOffer, onEditOffer, onDecideProposal, onEditProposal, onDecideItem, onDecideAie, onDecideGap, onOpenQuestion }: Props) {
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
   const groups = new Map<string, Message[]>();
   for (const q of questions) groups.set(q.channel, [...(groups.get(q.channel) ?? []), q]);
-  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && cards.length === 0 && trainingCards.length === 0 && aieCards.length === 0 && gapCards.length === 0 && questions.length === 0;
+  const empty = pending.length === 0 && approvals.length === 0 && offers.length === 0 && proposals.length === 0 && cards.length === 0 && trainingCards.length === 0 && brainstormCards.length === 0 && aieCards.length === 0 && gapCards.length === 0 && questions.length === 0;
 
   return (
     <main class="chat inbox" aria-label="inbox">
@@ -135,6 +140,18 @@ export function Inbox({ pending, approvals, offers, interviews, proposals, feedb
               {trainingCards.map((c) => (
                 <li key={c.id}>
                   <TrainingCard card={c} loaded subject={nameOf(c.persona)} nameOf={nameOf} source={training[c.session]?.key ?? c.session} onDecide={onDecideTraining} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {brainstormCards.length > 0 && onDecideBrainstorm && (
+          <section aria-label="brainstorm cards">
+            <h2 class="h">brainstorm</h2>
+            <ol class="col" aria-live="polite">
+              {brainstormCards.map((c) => (
+                <li key={c.id}>
+                  <BrainstormCard card={c} loaded session={c.session ? brainstorms[c.session] : undefined} people={personas} onDecide={onDecideBrainstorm} />
                 </li>
               ))}
             </ol>

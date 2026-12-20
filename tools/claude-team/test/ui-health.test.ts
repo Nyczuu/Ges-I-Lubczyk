@@ -126,3 +126,19 @@ test('the health queue lists pending training and recruit cards; a, s and r do n
   for (const key of ['a', 's', 'r']) assert.equal(healthKey({ key, typing: false, ctrl: false }, ctx({ onQueue: q[1]! })), null, key);
   assert.deepEqual(healthKey({ key: 'o', typing: false, ctrl: false }, ctx({ onQueue: q[1]! })), { type: 'open', channel: 'tr-001' });
 });
+
+test('the health queue lists pending brainstorm cards; a, s and r do nothing on them', () => {
+  const bs = { id: 'bs-001', key: 'BS-001', topic: 'Cache prices?', origin: 'developer' as const, outcome: { kind: 'ticket' as const }, lead: 'ola', techLead: 'tomek', members: ['ola', 'tomek', 'kasia'], suggested: [], phase: 'proposed' as const, ideas: {}, turnsUsed: 3, turnCap: 18, at: at(1) };
+  const q = healthQueue(state({
+    brainstorms: { 'bs-001': bs },
+    brainstormCards: {
+      o1: { id: 'o1', kind: 'outcome', channel: 'bs-001', session: 'bs-001', summary: 'Whether to cache prices per store or read them every time.', status: 'pending', at: at(3) },
+      p1: { id: 'p1', kind: 'proposal', channel: 'gil-012', by: 'bartek', topic: 'Flaky tests', why: 'w', status: 'pending', at: at(2) },
+    },
+  }));
+  assert.deepEqual(q.map((l) => [l.kind, l.key, l.persona, l.channel]), [['brainstorm', 'BS-001', 'ola', 'bs-001'], ['brainstorm', 'proposal', 'bartek', 'gil-012']]);
+  assert.equal(q[0]!.text, 'outcome: Whether to cache prices per store or read them every time.');
+  assert.equal(q[1]!.text, 'proposal: Flaky tests');
+  for (const key of ['a', 's', 'r']) assert.equal(healthKey({ key, typing: false, ctrl: false }, ctx({ onQueue: q[0]! })), null, key);
+  assert.deepEqual(healthKey({ key: 'o', typing: false, ctrl: false }, ctx({ onQueue: q[0]! })), { type: 'open', channel: 'bs-001' });
+});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { AieCard as AieCardData, Agreement, Approval, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, ScoutingSession, SuggestionCard as Card, Ticket, TrainingCard as TrainingCardData, TrainingSession } from '../../../src/types.ts';
+import type { AieCard as AieCardData, Agreement, Approval, BrainstormCard as BrainstormCardData, BrainstormSession, ChangeProposal, FeedbackSession, GapCard as GapCardData, GapRecord, Message, OfferGroup, Recruitment, ScoutingSession, SuggestionCard as Card, Ticket, TrainingCard as TrainingCardData, TrainingSession } from '../../../src/types.ts';
 import { cardOutcome, mirrorTicket, proposalOutcome, recruitmentFor, time, visibleMessages, type FeedMode, type PersonaView } from '../state.ts';
 import { AgreementCard, type Decision } from './AgreementCard.tsx';
 import { ApprovalCard, type ApprovalDecision } from './ApprovalCard.tsx';
@@ -10,6 +10,7 @@ import { AieCard, type AieAction } from './AieCard.tsx';
 import { GapCard, type GapAction } from './GapCard.tsx';
 import { SuggestionCard, type ItemAction } from './SuggestionCard.tsx';
 import { TrainingCard, type TrainingAction } from './TrainingCard.tsx';
+import { BrainstormCard, type BrainstormDecide } from './BrainstormCard.tsx';
 import { TeamMessage, type CapAction, type OverlapAction } from './TeamMessage.tsx';
 import { Mentions } from './Mentions.tsx';
 import { TicketHeader } from './TicketHeader.tsx';
@@ -25,6 +26,8 @@ interface Props {
   scoutingSession?: ScoutingSession;
   /** The session of a training channel (`tr-NNN`). */
   trainingSession?: TrainingSession;
+  /** The session of a brainstorm channel (`bs-NNN`). */
+  brainstormSession?: BrainstormSession;
   personas: PersonaView[];
   tickets: Record<string, Ticket>;
   messages: Message[];
@@ -47,6 +50,13 @@ interface Props {
   trainingCards?: Record<string, TrainingCardData>;
   training?: Record<string, TrainingSession>;
   onDecideTraining?: (cardId: string, action: TrainingAction) => void | Promise<void>;
+  brainstormCards?: Record<string, BrainstormCardData>;
+  brainstorms?: Record<string, BrainstormSession>;
+  onDecideBrainstorm?: BrainstormDecide;
+  onCloseBrainstorm?: (id: string) => void | Promise<void>;
+  /** Starts a brainstorm on an open question of this ticket. */
+  onBrainstormQuestion?: (m: Message) => void | Promise<void>;
+  onOpenChannel?: (id: string) => void;
   loaded: boolean;
   /** Ids of the open questions to the developer. */
   openQuestions: ReadonlySet<string>;
@@ -119,6 +129,9 @@ interface ItemProps {
   scouting: Record<string, ScoutingSession>;
   trainingCards: Record<string, TrainingCardData>;
   onDecideTraining: NonNullable<Props['onDecideTraining']>;
+  brainstormCards: Record<string, BrainstormCardData>;
+  brainstorms: Record<string, BrainstormSession>;
+  onDecideBrainstorm: BrainstormDecide;
   loaded: boolean;
   onDecideAie: Props['onDecideAie'];
   onDecideGap: Props['onDecideGap'];
@@ -134,7 +147,7 @@ interface ItemProps {
   onOpenPersona: Props['onOpenPersona'];
 }
 
-function Item({ m, personas, tickets, agreements, approvals, offers, interviews, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, trainingCards, onDecideTraining, loaded, onDecide, onDecideApproval, onInterview, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
+function Item({ m, personas, tickets, agreements, approvals, offers, interviews, proposals, feedback, cards, aieCards, gapCards, gaps, scouting, trainingCards, onDecideTraining, brainstormCards, brainstorms, onDecideBrainstorm, loaded, onDecide, onDecideApproval, onInterview, onDiscardOffer, onDecideProposal, onDecideItem, onDecideAie, onDecideGap, onEdit, onOpenTicket, onOpenPersona }: ItemProps) {
   if (m.kind === 'status' || m.kind === 'activity') {
     const mirror = mirrorTicket(m, tickets);
     const who = m.kind === 'activity' ? personas.find((p) => p.id === m.author)?.name ?? m.author : '';
@@ -169,6 +182,14 @@ function Item({ m, personas, tickets, agreements, approvals, offers, interviews,
           nameOf={(id) => personas.find((p) => p.id === id)?.name ?? id}
           onDecide={onDecideTraining}
         />
+      ) : m.kind === 'brainstorm' ? (
+        <BrainstormCard
+          card={m.brainstormCardId ? brainstormCards[m.brainstormCardId] : undefined}
+          loaded={loaded}
+          session={(() => { const id = brainstormCards[m.brainstormCardId ?? '']?.session; return id ? brainstorms[id] : undefined; })()}
+          people={personas}
+          onDecide={onDecideBrainstorm}
+        />
       ) : m.kind === 'aie' ? (
         <AieCard card={m.aieCardId ? aieCards[m.aieCardId] : undefined} loaded={loaded} personas={personas} agreements={agreements} onDecide={onDecideAie} />
       ) : m.kind === 'gap' ? (
@@ -191,11 +212,16 @@ function Live({ working, idle }: { working: boolean; idle: string }) {
 }
 
 export function Chat(props: Props) {
-  const { persona, ticket, session, scoutingSession, trainingSession, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
+  const { persona, ticket, session, scoutingSession, trainingSession, brainstormSession, personas, tickets, messages, mode, working, activity, openQuestions, focusId } = props;
   const feed = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const channel = ticket?.id ?? session?.id ?? scoutingSession?.id ?? trainingSession?.id ?? persona?.channel ?? '';
+  const channel = ticket?.id ?? session?.id ?? scoutingSession?.id ?? trainingSession?.id ?? brainstormSession?.id ?? persona?.channel ?? '';
+  // Live brainstorms bound to a question of this ticket: the question shows their key instead of a brainstorm button.
+  const boundTo = new Map(Object.values(props.brainstorms ?? {}).flatMap((x) => (
+    x.phase !== 'closed' && x.outcome.kind === 'answer' && x.outcome.ticket === ticket?.id ? [[x.outcome.question, { id: x.id, key: x.key }] as const] : []
+  )));
+  const ideasIn = brainstormSession ? Object.keys(brainstormSession.ideas).length : 0;
   const shown = ticket ? visibleMessages(messages, mode) : messages;
   const nameOf = (id: string): string => personas.find((p) => p.id === id)?.name ?? id;
 
@@ -225,7 +251,7 @@ export function Chat(props: Props) {
   const pm = ticket ? nameOf(ticket.members[0] ?? '') : '';
   const subjectName = session ? nameOf(session.persona) : '';
   const scoutNames = scoutingSession ? scoutingSession.personas.map(nameOf).join(', ') : '';
-  const label = ticket ? `ticket ${ticket.key}` : session ? `feedback ${session.key}` : scoutingSession ? `scouting ${scoutingSession.key}` : trainingSession ? `training ${trainingSession.key}` : `chat with ${persona?.name ?? ''}`;
+  const label = ticket ? `ticket ${ticket.key}` : session ? `feedback ${session.key}` : scoutingSession ? `scouting ${scoutingSession.key}` : trainingSession ? `training ${trainingSession.key}` : brainstormSession ? `brainstorm ${brainstormSession.key}` : `chat with ${persona?.name ?? ''}`;
 
   return (
     <main class="chat" aria-label={label} ref={root}>
@@ -249,12 +275,24 @@ export function Chat(props: Props) {
           <span class="sub">training with {nameOf(trainingSession.hr)}</span>
           <Live working={working} idle={trainingSession.status} />
         </header>
+      ) : brainstormSession ? (
+        <header class="hd">
+          <h1>{brainstormSession.key} · {brainstormSession.topic}</h1>
+          <span class="sub">{brainstormSession.phase} · led by {nameOf(brainstormSession.lead)} · turns {brainstormSession.turnsUsed}/{brainstormSession.turnCap}</span>
+          {brainstormSession.phase !== 'closed' && props.onCloseBrainstorm && (
+            <button type="button" class="b sm g" onClick={() => void props.onCloseBrainstorm?.(brainstormSession.id)}>close</button>
+          )}
+          <Live working={working} idle={brainstormSession.phase} />
+        </header>
       ) : (
         <header class="hd">
           <h1>{persona?.name}</h1>
           <span class="sub">{persona?.role}</span>
           <Live working={working} idle="idle" />
         </header>
+      )}
+      {brainstormSession?.phase === 'ideas' && (
+        <div class="mono bswait" aria-live="polite">waiting for ideas: {ideasIn}/{brainstormSession.members.length}</div>
       )}
       <div class="feed" ref={feed}>
         <ol class="col" aria-live="polite" aria-relevant="additions">
@@ -271,20 +309,23 @@ export function Chat(props: Props) {
               onGate={props.onGate}
               onOverlap={props.onOverlap}
               onOpenPersona={props.onOpenPersona}
+              bound={boundTo.get(m.id)}
+              onBrainstorm={ticket && props.onBrainstormQuestion ? (q) => void props.onBrainstormQuestion?.(q) : undefined}
+              onOpenChannel={props.onOpenChannel}
             />
           ) : (
-            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} interviews={props.interviews} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} trainingCards={props.trainingCards ?? {}} onDecideTraining={props.onDecideTraining ?? (() => {})} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onInterview={props.onInterview} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
+            <Item key={m.id} m={m} personas={personas} tickets={tickets} agreements={props.agreements} approvals={props.approvals} offers={props.offers} interviews={props.interviews} proposals={props.proposals} feedback={props.feedback} cards={props.cards} aieCards={props.aieCards} gapCards={props.gapCards} gaps={props.gaps} scouting={props.scouting} trainingCards={props.trainingCards ?? {}} onDecideTraining={props.onDecideTraining ?? (() => {})} brainstormCards={props.brainstormCards ?? {}} brainstorms={props.brainstorms ?? {}} onDecideBrainstorm={props.onDecideBrainstorm ?? (() => {})} loaded={props.loaded} onDecide={props.onDecide} onDecideApproval={props.onDecideApproval} onInterview={props.onInterview} onDiscardOffer={props.onDiscardOffer} onDecideProposal={props.onDecideProposal} onDecideItem={props.onDecideItem} onDecideAie={props.onDecideAie} onDecideGap={props.onDecideGap} onEdit={focusComposer} onOpenTicket={props.onOpenTicket} onOpenPersona={props.onOpenPersona} />
           ))}
         </ol>
         {shown.length === 0 && (
-          <p class="empty">{ticket || session || scoutingSession || trainingSession ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
+          <p class="empty">{ticket || session || scoutingSession || trainingSession || brainstormSession ? 'no messages yet.' : `no messages yet. say hello to ${persona?.name ?? ''}.`}</p>
         )}
       </div>
       {working && <div class="activity mono" aria-live="polite">{activity ?? 'working…'}</div>}
       <Composer
         key={channel}
-        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : session ? `reply in ${session.key.toLowerCase()}` : scoutingSession ? `reply in ${scoutingSession.key.toLowerCase()}` : trainingSession ? `reply in ${trainingSession.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
-        hint={ticket ? `to ${pm} · @name to address someone` : session ? `to ${nameOf(session.hr)} · @name to address someone` : scoutingSession ? `to ${nameOf(scoutingSession.hr)}` : trainingSession ? `to ${nameOf(trainingSession.hr)} · @name to address someone` : undefined}
+        placeholder={ticket ? `message ${ticket.key.toLowerCase()}` : session ? `reply in ${session.key.toLowerCase()}` : scoutingSession ? `reply in ${scoutingSession.key.toLowerCase()}` : trainingSession ? `reply in ${trainingSession.key.toLowerCase()}` : brainstormSession ? `reply in ${brainstormSession.key.toLowerCase()}` : `message ${persona?.name ?? ''}`}
+        hint={ticket ? `to ${pm} · @name to address someone` : session ? `to ${nameOf(session.hr)} · @name to address someone` : scoutingSession ? `to ${nameOf(scoutingSession.hr)}` : trainingSession ? `to ${nameOf(trainingSession.hr)} · @name to address someone` : brainstormSession ? `to ${nameOf(brainstormSession.lead)}` : undefined}
         replyingTo={replyTo ? nameOf(replyTo.author) : undefined}
         onCancelReply={() => setReplyTo(null)}
         onSend={send}

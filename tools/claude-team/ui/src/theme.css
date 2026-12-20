@@ -329,3 +329,15 @@ button.gapb:hover { color: var(--txt); }
 .spark { color: var(--sub-txt); font-size: 9px; margin-left: 4px; letter-spacing: -0.5px; }
 .hdetail { margin: 6px 0 4px 12px; font-size: 12px; color: var(--sub-txt); display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
 .hfoot { margin-top: auto; padding-top: 8px; }
+
+/* brainstorm */
+.list .h.hrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bsnew { display: grid; gap: 6px; padding: 6px 10px 10px; }
+.bsnew input, .bsnew textarea { width: 100%; font: inherit; }
+.bsnew .err { font-size: 12px; color: var(--danger, #c0392b); overflow-wrap: anywhere; }
+.bscard .plain { list-style: none; margin: 6px 0 0; padding: 0; }
+.bscard .plain li { margin-top: 6px; overflow-wrap: anywhere; }
+.bscard .options li { padding: 6px 8px; border-radius: 6px; }
+.bscard .options li.on { background: var(--alt); border-left: 3px solid var(--main); }
+.bscard .note { font-size: 12px; color: var(--sub-txt); }
+.bswait { padding: 4px 16px; font-size: 12px; color: var(--sub-txt); }

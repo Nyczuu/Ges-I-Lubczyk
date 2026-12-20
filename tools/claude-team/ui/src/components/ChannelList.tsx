@@ -1,6 +1,6 @@
 import type { Ref } from 'preact';
 import { useState } from 'preact/hooks';
-import type { FeedbackSession, Recruitment, ScoutingSession, Ticket, TrainingSession } from '../../../src/types.ts';
+import type { BrainstormSession, FeedbackSession, Recruitment, ScoutingSession, Ticket, TrainingSession } from '../../../src/types.ts';
 import type { PersonaStatus, PersonaView } from '../state.ts';
 
 interface Props {
@@ -27,6 +27,11 @@ interface Props {
   /** Training sessions, newest first; empty or absent to hide the group. */
   training?: TrainingSession[];
   onSelectTraining?: (s: TrainingSession) => void;
+  /** Brainstorm sessions, live first; the group shows while `onNewBrainstorm` is given, so a first one can be started. */
+  brainstorms?: BrainstormSession[];
+  onSelectBrainstorm?: (s: BrainstormSession) => void;
+  /** Starts a brainstorm from the group's form; rejects with the server's reason. */
+  onNewBrainstorm?: (topic: string, context: string) => Promise<void>;
   /** Recruitment interviews, newest first; empty to hide the group. */
   recruitments: Recruitment[];
   onSelectRecruitment: (r: Recruitment) => void;
@@ -38,8 +43,10 @@ interface Props {
 }
 
 export function ChannelList(props: Props) {
-  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, training = [], onSelectTraining, recruitments, onSelectRecruitment, waitingPersonas, orgRow, filterRef } = props;
+  const { heading, personas, tickets, waiting, status, unread, selected, onSelect, onSelectTicket, sessions, onSelectSession, scouting, onSelectScouting, training = [], onSelectTraining, brainstorms = [], onSelectBrainstorm, onNewBrainstorm, recruitments, onSelectRecruitment, waitingPersonas, orgRow, filterRef } = props;
   const [filter, setFilter] = useState('');
+  const [form, setForm] = useState<{ topic: string; context: string; error: string } | null>(null);
+  const [starting, setStarting] = useState(false);
   const q = filter.trim().toLowerCase();
   const shown = q ? personas.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) : personas;
   const shownTickets = q ? tickets.filter((t) => t.key.toLowerCase().includes(q) || t.title.toLowerCase().includes(q)) : tickets;
@@ -53,6 +60,19 @@ export function ChannelList(props: Props) {
   const shownTraining = q
     ? training.filter((x) => x.key.toLowerCase().includes(q) || nameOf(x.persona).toLowerCase().includes(q))
     : training;
+  const shownBrainstorms = q ? brainstorms.filter((x) => x.key.toLowerCase().includes(q) || x.topic.toLowerCase().includes(q)) : brainstorms;
+  const submitBrainstorm = async (): Promise<void> => {
+    if (!form || !onNewBrainstorm || starting || form.topic.trim() === '') return;
+    setStarting(true);
+    try {
+      await onNewBrainstorm(form.topic.trim(), form.context.trim());
+      setForm(null);
+    } catch (e) {
+      setForm({ ...form, error: (e as Error).message });
+    } finally {
+      setStarting(false);
+    }
+  };
   const shownRecruitments = q
     ? recruitments.filter((r) => r.key.toLowerCase().includes(q) || r.role.toLowerCase().includes(q) || r.candidates.some((c) => c.name.toLowerCase().includes(q)))
     : recruitments;
@@ -149,6 +169,51 @@ export function ChannelList(props: Props) {
                     <span class={`st${x.status === 'proposed' ? ' wait' : ' none'}`} aria-hidden="true" />
                     <span class="ttl">{x.key} · {nameOf(x.persona)}</span>
                     <span class="st-word mono">{x.status}</span>
+                    {isUnread && <span class="u" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {onNewBrainstorm && onSelectBrainstorm && (
+        <>
+          <div class="h hrow">
+            brainstorms
+            <button type="button" class="b sm g" aria-label="new brainstorm" aria-expanded={form !== null} onClick={() => setForm(form ? null : { topic: '', context: '', error: '' })}>
+              {form ? 'cancel' : 'new'}
+            </button>
+          </div>
+          {form && (
+            <form class="bsnew" aria-label="new brainstorm" onSubmit={(e) => { e.preventDefault(); void submitBrainstorm(); }}>
+              <input
+                type="text" maxLength={300} placeholder="topic" aria-label="brainstorm topic" value={form.topic}
+                onInput={(e) => setForm({ ...form, topic: e.currentTarget.value })}
+              />
+              <textarea
+                maxLength={2000} rows={3} placeholder="context (optional)" aria-label="brainstorm context" value={form.context}
+                onInput={(e) => setForm({ ...form, context: e.currentTarget.value })}
+              />
+              {form.error && <div class="err mono" role="alert">{form.error}</div>}
+              <button type="submit" class="b sm p" disabled={starting || form.topic.trim() === ''}>start</button>
+            </form>
+          )}
+          <ul class="grp">
+            {shownBrainstorms.map((x) => {
+              const isUnread = unread[x.id] === true;
+              return (
+                <li key={x.id}>
+                  <button
+                    type="button"
+                    class={`c${x.id === selected ? ' on' : ''}`}
+                    aria-current={x.id === selected ? 'true' : undefined}
+                    aria-label={`${x.key}, brainstorm on ${x.topic}, ${x.phase}${isUnread ? ', unread' : ''}`}
+                    onClick={() => onSelectBrainstorm(x)}
+                  >
+                    <span class={`st${x.phase === 'proposed' || x.phase === 'lineup' ? ' wait' : ' none'}`} aria-hidden="true" />
+                    <span class="ttl">{x.key} · {x.topic.length > 40 ? `${x.topic.slice(0, 40)}…` : x.topic}</span>
+                    <span class="st-word mono">{x.phase}</span>
                     {isUnread && <span class="u" aria-hidden="true" />}
                   </button>
                 </li>

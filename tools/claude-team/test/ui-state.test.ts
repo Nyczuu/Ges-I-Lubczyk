@@ -931,3 +931,40 @@ test('pendingTraining skips superseded cards and closed sessions; HR waits while
   const inbox = fs.readFileSync(new URL('../ui/src/components/Inbox.tsx', import.meta.url), 'utf8');
   assert.ok(inbox.includes('<TrainingCard'));
 });
+
+// ---- team brainstorm ----
+
+const bsSession = (id: string, phase: 'lineup' | 'ideas' | 'discussion' | 'proposed' | 'closed', h = 1) => ({
+  id, key: id.toUpperCase(), topic: 'Cache prices?', origin: 'developer' as const, outcome: { kind: 'ticket' as const },
+  lead: 'ola', techLead: 'tomek', members: ['ola', 'tomek'], suggested: [], phase, ideas: {}, turnsUsed: 1, turnCap: 12, at: `2026-12-20T0${h}:00:00.000Z`,
+});
+const bsCard = (id: string, kind: 'proposal' | 'lineup' | 'outcome', status: 'pending' | 'superseded' | 'accepted', o: { session?: string; channel?: string; by?: string; h?: number } = {}) => ({
+  id, kind, channel: o.channel ?? o.session ?? 'gil-012', ...(o.session ? { session: o.session } : {}), ...(o.by ? { by: o.by } : {}),
+  topic: 'Cache prices?', summary: 'Whether to cache.', members: ['ola', 'tomek'], status, at: `2026-12-20T0${o.h ?? 2}:00:00.000Z`,
+});
+
+test('the reducer merges brainstorm events, superseded cards and the initial load', async () => {
+  const { brainstormSessions } = await import('../ui/src/state.ts');
+  let s = reduce(initialState(), { type: 'brainstorm', session: bsSession('bs-001', 'lineup') });
+  assert.equal(s.brainstorms['bs-001']!.phase, 'lineup');
+  s = reduce(s, { type: 'brainstorm', card: bsCard('l1', 'lineup', 'pending', { session: 'bs-001' }) });
+  assert.equal(s.brainstormCards.l1!.status, 'pending');
+  s = reduce(s, { type: 'brainstorm', card: bsCard('l2', 'lineup', 'pending', { session: 'bs-001', h: 3 }), superseded: [bsCard('l1', 'lineup', 'superseded', { session: 'bs-001' })] });
+  assert.equal(s.brainstormCards.l1!.status, 'superseded');
+  s = reduce(s, { type: 'loaded', personas: [], messages: {}, pending: [], accepted: [], tickets: [], questions: [], brainstorms: [bsSession('bs-002', 'closed', 3)], brainstormCards: [bsCard('o1', 'outcome', 'accepted', { session: 'bs-002' })] });
+  assert.deepEqual(Object.keys(s.brainstormCards).sort(), ['l1', 'l2', 'o1']);
+  assert.deepEqual(brainstormSessions(s).map((x) => x.id), ['bs-001', 'bs-002']);
+});
+
+test('pendingBrainstorm skips superseded cards and closed sessions; the lead and the proposer wait', async () => {
+  const { pendingBrainstorm } = await import('../ui/src/state.ts');
+  let s = initialState();
+  s = reduce(s, { type: 'brainstorm', session: bsSession('bs-001', 'lineup'), card: bsCard('l1', 'lineup', 'pending', { session: 'bs-001', h: 3 }) });
+  s = reduce(s, { type: 'brainstorm', card: bsCard('p1', 'proposal', 'pending', { by: 'bartek', h: 2 }) });
+  s = reduce(s, { type: 'brainstorm', card: bsCard('old', 'lineup', 'superseded', { session: 'bs-001', h: 1 }) });
+  s = reduce(s, { type: 'brainstorm', session: bsSession('bs-002', 'closed'), card: bsCard('gone', 'outcome', 'pending', { session: 'bs-002', h: 1 }) });
+  assert.deepEqual(pendingBrainstorm(s).map((c) => c.id), ['p1', 'l1']);
+  assert.deepEqual([...waitingPersonas(s)].sort(), ['bartek', 'ola']);
+  const inbox = fs.readFileSync(new URL('../ui/src/components/Inbox.tsx', import.meta.url), 'utf8');
+  assert.ok(inbox.includes('<BrainstormCard'));
+});
