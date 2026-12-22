@@ -24,6 +24,7 @@ import { OfferStore } from './state/offers.ts';
 import { ScoutingStore } from './state/scouting.ts';
 import { TrainingStore } from './state/training.ts';
 import { BrainstormStore } from './state/brainstorm.ts';
+import { PreferencesStore } from './state/preferences.ts';
 import { SnapshotStore } from './state/snapshots.ts';
 import { SettingsStore, overrideNotes, watchSettings } from './state/settings.ts';
 import { StatsStore } from './state/stats.ts';
@@ -163,7 +164,7 @@ const aieCards = new AieCardStore(path.join(stateRoot, 'aie-cards.json'));
 const gaps = new GapStore(path.join(stateRoot, 'gaps.json'));
 const gapCards = new GapCardStore(path.join(stateRoot, 'gap-cards.json'));
 const router = new Router({
-  personas, log, sessions, agreements, approvals, tickets, offers, feedback, interviews, changes, scouting, training, brainstorm, snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
+  personas, log, sessions, agreements, approvals, tickets, offers, feedback, interviews, changes, scouting, training, brainstorm, preferences: new PreferencesStore(path.join(stateRoot, 'preferences.json')), snapshots, runner: realRunner, scoutCache, scoutMaxKb, pluginsDir, personasDir, specsDir, ticketPrefix, settings, stats, aieCards, gaps, gapCards,
   runDir: paths.runDir,
   notesFile: paths.notesFile,
   repoRoot, git,

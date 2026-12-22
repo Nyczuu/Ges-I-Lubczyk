@@ -328,3 +328,13 @@ test("the run result carries the result event's total cost", async () => {
   const { r } = await run('stream-ok.jsonl', {});
   assert.equal(r.costUsd, 0.01);
 });
+
+test('Ola may commit her specs and nothing else', async () => {
+  const { loadPersonas } = await import('../src/personas.ts');
+  const all = loadPersonas(fileURLToPath(new URL('../personas', import.meta.url)));
+  const ola = all.find((p) => p.id === 'ola')!;
+  assert.ok(ola.tools.includes('Bash(git add Docs/Specs/:*)'));
+  assert.ok(ola.tools.includes('Bash(git commit Docs/Specs/:*)'));
+  assert.ok(!ola.tools.some((t) => t === 'Bash(git add:*)' || t === 'Bash(git commit:*)' || t === 'Bash'));
+  assert.match(ola.duties, /git commit Docs\/Specs\/<KEY>-<slug>\/ -m/);
+});

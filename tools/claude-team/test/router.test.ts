@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadPersonas } from '../src/personas.ts';
 import { ChannelLog } from '../src/state/channels.ts';
+import { PreferencesStore } from '../src/state/preferences.ts';
 import { SessionMap } from '../src/state/sessions.ts';
 import { AgreementStore } from '../src/state/agreements.ts';
 import { ApprovalStore } from '../src/state/approvals.ts';
@@ -37,7 +38,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Scouting deps for a Router under `root`; the runner is never reached in these tests. */
 const scoutingDeps = (root: string) => ({
-  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }), brainstorm: new BrainstormStore({ sessions: path.join(root, 'bs', 'sessions.json'), cards: path.join(root, 'bs', 'cards.json') }),
+  training: new TrainingStore({ sessions: path.join(root, 'tr', 'sessions.json'), cards: path.join(root, 'tr', 'cards.json') }), brainstorm: new BrainstormStore({ sessions: path.join(root, 'bs', 'sessions.json'), cards: path.join(root, 'bs', 'cards.json') }), preferences: new PreferencesStore(path.join(root, 'preferences.json')),
   scouting: new ScoutingStore({
     sessions: path.join(root, 'scouting', 'sessions.json'), cards: path.join(root, 'scouting', 'cards.json'), skips: path.join(root, 'scouting', 'skips.json'),
     fetches: path.join(root, 'scouting', 'fetches.json'), reviews: path.join(root, 'scouting', 'reviews.json'),
@@ -2758,4 +2759,14 @@ test('an ideas turn that fails before it runs still counts as a pass', async () 
   const after = s.router.brainstormSession('bs-001')!;
   assert.deepEqual(after.ideas, { ola: 'passed', tomek: 'passed' });
   assert.equal(after.phase, 'discussion');
+});
+
+test('the language preference reaches the turn prompt', async () => {
+  const s = setup(() => ({}));
+  const prefs = new PreferencesStore(path.join(s.root, 'preferences.json'));
+  prefs.set({ language: 'Polish' });
+  (s.router as unknown as { deps: { preferences: PreferencesStore } }).deps.preferences = prefs;
+  s.router.send('dm-ada', 'hej');
+  await s.router.idle();
+  assert.ok(promptOf(s.calls[0]!).includes('Write to the developer in Polish;'));
 });

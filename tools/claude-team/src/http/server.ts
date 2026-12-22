@@ -561,6 +561,8 @@ export function createServer(deps: ServerDeps): http.Server {
       if (w !== '7d' && w !== '30d' && w !== 'all') throw new HttpError(400, 'window must be 7d, 30d or all');
       return send(res, 200, deps.router.health(w));
     }
+    if (method === 'GET' && seg.length === 2 && seg[1] === 'preferences') return send(res, 200, deps.router.preferences());
+    if (method === 'PATCH' && seg.length === 2 && seg[1] === 'preferences') return send(res, 200, deps.router.setPreferences(object(await readBody(req))));
     if (method === 'GET' && seg.length === 2 && seg[1] === 'settings') {
       return send(res, 200, { ...deps.settings.get(), defaults: deps.settings.defaults() });
     }

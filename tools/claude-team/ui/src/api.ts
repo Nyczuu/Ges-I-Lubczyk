@@ -118,6 +118,10 @@ export const api = {
   /** Promotes an accepted agreement's rule into a knowledge-base file; the WS `agreement` event updates state. 409 when it is no longer accepted. */
   promote: (persona: string, agreement: string, file: string) =>
     call<{ agreement: Agreement; file: string }>('POST', `/api/personas/${enc(persona)}/agreements/${enc(agreement)}/promote`, { file }),
+  /** The developer's own choices: the language personas write to them in. */
+  preferences: () => call<{ language: string }>('GET', '/api/preferences'),
+  /** Sets the language; rejects with the server's reason for a bad name. */
+  setPreferences: (language: string) => call<{ language: string }>('PATCH', '/api/preferences', { language }),
   /** The live team settings and their defaults. */
   settings: () => call<TeamSettings & { defaults: TeamSettings }>('GET', '/api/settings'),
   /** The team-wide change log (AI Engineer tuning), newest first. */

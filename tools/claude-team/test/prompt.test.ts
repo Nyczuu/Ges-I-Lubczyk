@@ -147,7 +147,7 @@ test('renders identity, character, duties and harness pointers in order', () => 
 test('team protocol text is exact', () => {
   const prompt = buildSystemPrompt(persona('kasia'), []);
   assert.ok(prompt.endsWith(
-    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool. When a question you asked the developer deserves several views, propose a brainstorm on it with propose_brainstorm and the question\'s id.',
+    'When the developer asks you to change an approach you chose, ask why and give your reasons before changing it. When you and the developer settle how something should be done from now on, call the propose_agreement tool with the rule and the reason; the developer accepts or rejects it. Never re-open an agreement listed above. Anything too costly to lose must be a message or an agreement, not only context. Keep replies short and concrete. If a tool you need is not allowed, call request_approval with the exact tool pattern and why; never work around a denied tool. When a question you asked the developer deserves several views, propose a brainstorm on it with propose_brainstorm and the question\'s id. Write to the developer in English; everything you write into the repository (specs, code, comments, commit messages, docs) stays in English.',
   ));
 });
 
@@ -372,4 +372,11 @@ test('a member gets submit_ideas in the ideas round and answers the lead in the 
 
 test('every persona is told about propose_brainstorm', () => {
   for (const id of ['bartek', 'hania', 'ola']) assert.ok(buildSystemPrompt(persona(id), [], { digest: '- none', team: personas }).includes('propose_brainstorm'), id);
+});
+
+test('the language setting reaches every prompt; the repository stays in English', () => {
+  const rule = 'Write to the developer in Polish; everything you write into the repository (specs, code, comments, commit messages, docs) stays in English.';
+  assert.ok(buildSystemPrompt(persona('ola'), [], { digest: '- none', team: personas, language: 'Polish' }).includes(rule));
+  const text = buildInterviewPrompt(persona('kasia'), { key: 'IV-001', role: 'QA', team: personas, teams: [], rivals: [], turnCap: 12, language: 'Polish' });
+  assert.ok(text.includes('Write to the developer in Polish; everything you write into the repository (specs, code, comments, commit messages, docs) stays in English.'));
 });
